@@ -1,18 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { db, showError, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
+import { db, showError, useAreas, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
-import { AreaHeading, GoalCard, ProjectCard } from "@/components/plan-ui";
-
-const add = "flex min-h-28 items-center justify-center rounded-xl border border-dashed border-line text-sm text-muted/60 hover:border-accent hover:text-text";
+import { AreaHeading, fmtDate } from "@/components/plan-ui";
 
 export default function ProjectsPage() {
   const router = useRouter();
   const { areas } = useAreas();
   const { projects } = useProjects();
-  const { goals } = useGoals();
-  const { items } = useItems();
 
   async function newProject(area_id: string) {
     const { data, error } = await db()
@@ -23,44 +20,48 @@ export default function ProjectsPage() {
     if (error) return showError(error.message);
     router.push(`/projects/${data.id}?new=1`);
   }
-  async function newGoal(area_id: string) {
-    const { data, error } = await db()
-      .from("goals")
-      .insert({ area_id, goal: "New goal", target_date: addDays(today(), 90) })
-      .select("id")
-      .single();
-    if (error) return showError(error.message);
-    router.push(`/goals/${data.id}?new=1`);
-  }
 
   return (
-    <div className="max-w-4xl space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Projects</h1>
-        <p className="mt-1 text-sm text-muted/60">A project holds related goals and the recurring time you give them every week. A goal can also stand on its own.</p>
-      </div>
+    <div className="max-w-3xl space-y-8">
+      <h1 className="font-serif text-2xl font-semibold tracking-tight text-heading">Projects</h1>
+
       {areas.map((a) => {
         const ps = projects.filter((p) => p.area_id === a.id && p.status !== "done");
-        const loose = goals.filter((g) => g.area_id === a.id && !g.project_id && g.status === "active");
         return (
-          <section key={a.id} aria-label={a.name} className="space-y-3">
-            <AreaHeading area={a} />
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {ps.map((p) => (
-                <ProjectCard key={p.id} project={p} area={a} goals={goals} />
-              ))}
-              {loose.map((g) => (
-                <GoalCard key={g.id} goal={g} area={a} items={items} />
-              ))}
-              <div className="grid grid-cols-2 gap-3 sm:col-span-1">
-                <button onClick={() => newProject(a.id)} className={add} aria-label={`New project in ${a.name}`}>
-                  + Project
-                </button>
-                <button onClick={() => newGoal(a.id)} className={add} aria-label={`New goal in ${a.name}`}>
-                  + Goal
-                </button>
-              </div>
+          <section key={a.id} aria-label={a.name} className="space-y-2.5">
+            <div className="flex items-center justify-between border-b border-line pb-2">
+              <AreaHeading area={a} />
+              <button
+                onClick={() => newProject(a.id)}
+                className="rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-heading hover:border-button"
+              >
+                + Project
+              </button>
             </div>
+
+            {ps.length === 0 ? (
+              <p className="py-1 text-sm text-muted">No active projects.</p>
+            ) : (
+              <div className="divide-y divide-line rounded-xl border border-line bg-white">
+                {ps.map((p) => (
+                  <Link
+                    key={p.id}
+                    href={`/projects/${p.id}`}
+                    className="flex items-center justify-between px-4 py-3 transition hover:bg-surface"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-heading">{p.title}</div>
+                      {p.finish_date && (
+                        <div className="text-xs text-muted">Target: {fmtDate(p.finish_date)}</div>
+                      )}
+                    </div>
+                    <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium text-muted">
+                      {p.status}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
           </section>
         );
       })}

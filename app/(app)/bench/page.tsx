@@ -24,9 +24,9 @@ export default function BenchPage() {
   return (
     <div className="max-w-2xl space-y-6">
       <div className="flex items-baseline justify-between">
-        <h1 className="text-xl font-semibold tracking-tight">Work bench</h1>
-        <Link href="/areas" className="text-sm text-muted/50 hover:text-text">
-          Areas
+        <h1 className="font-serif text-2xl font-semibold tracking-tight text-heading">Notes</h1>
+        <Link href="/areas" className="text-sm text-muted hover:text-text">
+          Life Plan
         </Link>
       </div>
       <div className="flex flex-wrap gap-2">

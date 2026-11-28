@@ -147,7 +147,9 @@ function AreaLinks({ path }: { path: string }) {
             path === `/areas/${a.id}` ? "bg-[#153447] text-white" : "text-[#BAC8CE] hover:bg-[#153447] hover:text-white"
           }`}
         >
-          <AreaIcon icon={a.icon} color={a.color} className="size-4" />
+          <span className={a.color === "ink" ? "text-[#BAC8CE]" : ""}>
+            <AreaIcon icon={a.icon} color={a.color === "ink" ? undefined : a.color} className="size-4" />
+          </span>
           {a.name}
         </Link>
       ))}

@@ -134,13 +134,48 @@ class PushTestPayload(BaseModel):
     url: str = "/actions"
 
 
-# --- Anthropic Helper --------------------------------------------------------
+# --- LLM Helper (Vercel AI Gateway primary, Anthropic direct fallback) -------
 
-def _call_claude(system: str, user_content: str | list[dict], max_tokens: int = 1024) -> str:
+TASK_MODELS = {
+    "ask": ("HELM_MODEL_ASK", "anthropic/claude-sonnet-4"),
+    "triage": ("HELM_MODEL_TRIAGE", "openai/gpt-4o-mini"),
+    "chunk": ("HELM_MODEL_CHUNK", "anthropic/claude-sonnet-4"),
+    "vision": ("HELM_MODEL_VISION", "anthropic/claude-sonnet-4"),
+}
+
+
+def _call_llm(task: str, system: str, user_content: str | list[dict], max_tokens: int = 1024) -> str:
+    env_var, default_model = TASK_MODELS.get(task, ("HELM_MODEL_ASK", "anthropic/claude-sonnet-4"))
+    model = os.environ.get(env_var, default_model)
+
+    # 1. Preferred: Vercel AI Gateway (single key, switch models per task via env vars)
+    gateway_key = os.environ.get("AI_GATEWAY_API_KEY")
+    if gateway_key:
+        r = httpx.post(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {gateway_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": model,
+                "max_tokens": max_tokens,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user_content},
+                ],
+            },
+            timeout=30,
+        )
+        if r.status_code >= 400:
+            raise HTTPException(502, f"Vercel AI Gateway error: {r.text}")
+        return (r.json()["choices"][0]["message"]["content"] or "").strip()
+
+    # 2. Fallback: Direct Anthropic API
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
-        raise HTTPException(503, "ANTHROPIC_API_KEY is not configured in Vercel")
-    model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
+        raise HTTPException(503, "Set AI_GATEWAY_API_KEY (recommended) or ANTHROPIC_API_KEY in Vercel")
+    anthropic_model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
     r = httpx.post(
         "https://api.anthropic.com/v1/messages",
         headers={
@@ -149,7 +184,7 @@ def _call_claude(system: str, user_content: str | list[dict], max_tokens: int = 
             "content-type": "application/json",
         },
         json={
-            "model": model,
+            "model": anthropic_model,
             "max_tokens": max_tokens,
             "system": system,
             "messages": [{"role": "user", "content": user_content}],
@@ -168,8 +203,9 @@ def _call_claude(system: str, user_content: str | list[dict], max_tokens: int = 
 def health() -> dict:
     return {
         "ok": True,
+        "vercel_ai_gateway": bool(os.environ.get("AI_GATEWAY_API_KEY")),
         "anthropic": bool(os.environ.get("ANTHROPIC_API_KEY")),
-        "openai": bool(os.environ.get("OPENAI_API_KEY")),
+        "openai_whisper": bool(os.environ.get("OPENAI_API_KEY")),
         "google_calendar": bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")),
         "web_push": bool(os.environ.get("VAPID_PRIVATE_KEY") and os.environ.get("NEXT_PUBLIC_VAPID_PUBLIC_KEY")),
     }
@@ -311,7 +347,8 @@ def ai_ask(payload: AskPayload, token: str = Depends(current_token)) -> dict:
         areas = c.get("/areas", params={"select": "name", "limit": "20"}).json()
 
     context = json.dumps({"areas": areas, "projects": projects, "open_items": items}, default=str)
-    answer = _call_claude(
+    answer = _call_llm(
+        "ask",
         system=(
             "You are Helm, a calm personal command-center assistant. "
             "Answer concisely using only the user's provided context. "
@@ -329,7 +366,8 @@ def ai_triage_suggest(payload: TriagePayload, token: str = Depends(current_token
         areas = [a["name"] for a in c.get("/areas", params={"select": "name"}).json()]
         projects = [p["title"] for p in c.get("/projects", params={"select": "title"}).json()]
 
-    raw = _call_claude(
+    raw = _call_llm(
+        "triage",
         system=(
             "Classify the user's capture as JSON with keys: "
             '{"type": "task"|"note"|"project", "area": string, "project": string|null, "reason": string}. '
@@ -347,7 +385,8 @@ def ai_triage_suggest(payload: TriagePayload, token: str = Depends(current_token
 @app.post("/api/ai/chunk")
 def ai_chunk(payload: ChunkPayload, token: str = Depends(current_token)) -> dict:
     """Group raw brain-dump lines into ordered phases for a project."""
-    raw = _call_claude(
+    raw = _call_llm(
+        "chunk",
         system=(
             "Group the user's raw project action lines into 2-4 logical ordered phases. "
             'Return ONLY valid JSON: {"chunks": [{"title": string, "items": [string]}]}.'
@@ -382,16 +421,24 @@ async def ai_transcribe(file: UploadFile = File(...), token: str = Depends(curre
 
 @app.post("/api/ai/extract-image")
 async def ai_extract_image(file: UploadFile = File(...), token: str = Depends(current_token)) -> dict:
-    """Extract handwritten or photographed list items using Claude Vision."""
+    """Extract handwritten or photographed list items using Vision."""
     raw_bytes = await file.read()
     b64 = base64.b64encode(raw_bytes).decode("ascii")
     media_type = file.content_type or "image/jpeg"
-    text = _call_claude(
-        system="Extract every distinct list item or note from this image, one per line. No bullets or numbering.",
-        user_content=[
+    if os.environ.get("AI_GATEWAY_API_KEY"):
+        content = [
+            {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{b64}"}},
+            {"type": "text", "text": "Transcribe the items in this image, one per line."},
+        ]
+    else:
+        content = [
             {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": b64}},
             {"type": "text", "text": "Transcribe the items in this image, one per line."},
-        ],
+        ]
+    text = _call_llm(
+        "vision",
+        system="Extract every distinct list item or note from this image, one per line. No bullets or numbering.",
+        user_content=content,
     )
     lines = [ln.strip("-•* \t") for ln in text.splitlines() if ln.strip()]
     return {"lines": lines}

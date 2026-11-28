@@ -50,11 +50,6 @@ export function HelmHeader() {
               className="h-11 w-auto object-contain drop-shadow md:h-16"
             />
           </div>
-          <div className="flex items-end pb-3 pl-2 md:pb-3.5 md:pl-6">
-            <h1 className="font-serif text-xl font-semibold tracking-tight text-white md:text-2xl">
-              {title}
-            </h1>
-          </div>
         </div>
 
         <div className="flex items-end gap-2 pb-3 md:pb-3.5">

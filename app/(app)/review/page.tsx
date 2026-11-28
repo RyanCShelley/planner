@@ -1,186 +1,320 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
-import { useAreas, useBlocks, useCurrentFocuses, useDoneSince, useGoals, useItems, useProjects } from "@/lib/data";
+import { useEffect, useMemo, useState } from "react";
+import { db, mutate, useAreas, useBlocks, useItems, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
-import { AreaIcon } from "@/lib/icons";
-import type { Area, Goal } from "@/lib/types";
+import { askHelm, fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 
-const hrs = (min: number) => (min === 0 ? "0h" : `${Math.round((min / 60) * 10) / 10}h`);
-const plain = (html: string) =>
-  html
-    .replace(/<\/(p|h\d|li|blockquote)>/g, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .split("\n")
-    .map((l) => l.replace(/\s+/g, " ").trim())
-    .filter(Boolean)
-    .join(" · ");
-const quote = (s: string) => `“${s}”`;
-const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const STEPS = [
+  "Life Plan & Resolutions",
+  "Gather Loose Ends",
+  "Process Notes",
+  "Past Meetings",
+  "Upcoming Meetings",
+  "Review Projects",
+  "Someday / Maybe",
+  "Chunk & Calendar",
+  "Full Week & Launch",
+] as const;
 
-/**
- * Ten minutes on Sunday: does every active goal have something on the board for the next 7 days?
- * Shows each area's current focus, time blocked, goals with nothing scheduled, and what got done.
- */
+function mondayOfWeek(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const day = dt.getUTCDay(); // 0=Sun..6=Sat
+  const diff = day === 0 ? -6 : 1 - day;
+  dt.setUTCDate(dt.getUTCDate() + diff);
+  return dt.toISOString().slice(0, 10);
+}
+
+const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const HOURS = ["6 AM", "7 AM", "8 AM", "9 AM", "10 AM", "11 AM", "12 PM", "1 PM", "2 PM", "3 PM", "4 PM", "5 PM"];
+
 export default function ReviewPage() {
+  const [step, setStep] = useState(1);
+  const [looseText, setLooseText] = useState("");
+  const [aiScan, setAiScan] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [pastEvents, setPastEvents] = useState<CalendarEvent[]>([]);
+  const [nextEvents, setNextEvents] = useState<CalendarEvent[]>([]);
+
   const t = today();
-  const end = addDays(t, 6);
-  const { areas, loading } = useAreas();
-  const { blocks } = useBlocks(t, end);
-  const { items } = useItems(); // open actions
-  const { goals } = useGoals();
+  const thisMon = mondayOfWeek(t);
+  const nextMon = addDays(thisMon, 7);
+  const nextSun = addDays(nextMon, 6);
+
+  const { areas } = useAreas();
+  const { items } = useItems();
   const { projects } = useProjects();
-  const { focuses } = useCurrentFocuses();
-  const { done } = useDoneSince(`${addDays(t, -7)}T00:00:00`);
+  const { blocks } = useBlocks(nextMon, nextSun);
 
-  const r = useMemo(() => {
-    const weekBlocks = new Set(blocks.map((b) => b.id));
-    const active = goals.filter((g) => g.status === "active");
-    const scheduled = (g: Goal) => items.filter((i) => i.goal_id === g.id && i.block_id && weekBlocks.has(i.block_id)).length;
-    // A block counts toward its own area, or, if it has none, the area most of its actions are in.
-    const areaOf = (b: (typeof blocks)[number]) => {
-      if (b.area_id) return b.area_id;
-      const n = new Map<string, number>();
-      for (const i of items) if (i.block_id === b.id && i.area_id) n.set(i.area_id, (n.get(i.area_id) ?? 0) + 1);
-      return [...n].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
-    };
-    const blockArea = new Map(blocks.map((b) => [b.id, areaOf(b)]));
-    const minutes = (a: Area) => blocks.filter((b) => blockArea.get(b.id) === a.id).reduce((s, b) => s + b.length_min, 0);
-    const per = areas.map((a) => ({
-      area: a,
-      min: minutes(a),
-      goals: active.filter((g) => g.area_id === a.id).map((g) => ({ g, n: scheduled(g) })),
-      focus: focuses.find((f) => f.area_id === a.id),
-      done: done.filter((i) => i.area_id === a.id).length,
-    }));
-    const unplanned = per.flatMap((p) => p.goals.filter((x) => x.n === 0).map((x) => x.g));
-    const total = blocks.reduce((s, b) => s + b.length_min, 0);
-    const inbox = items.filter((i) => !i.area_id).length;
-    const loose = blocks.filter((b) => !blockArea.get(b.id)).length;
-    return { per, unplanned, total, inbox, loose };
-  }, [areas, blocks, items, goals, focuses, done]);
+  useEffect(() => {
+    fetchCalendarEvents(addDays(t, -7), t).then((r) => setPastEvents(r.events)).catch(() => {});
+    fetchCalendarEvents(nextMon, nextSun).then((r) => setNextEvents(r.events)).catch(() => {});
+  }, [t, nextMon, nextSun]);
 
-  if (loading) return null;
+  const inboxItems = useMemo(() => items.filter((i) => !i.area_id), [items]);
+  const unscheduledItems = useMemo(() => items.filter((i) => !i.due_date && i.area_id), [items]);
+  const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
 
-  const busiest = [...r.per].sort((a, b) => b.min - a.min)[0];
-  const empty = r.per.filter((p) => p.min === 0).map((p) => p.area.name);
-  const summary = [
-    `You have ${blocks.length} block${blocks.length === 1 ? "" : "s"} over the next 7 days (${hrs(r.total)}).`,
-    busiest && busiest.min > 0 ? `Most of that time goes to ${busiest.area.name} (${hrs(busiest.min)}).` : "",
-    r.loose ? `${r.loose} block${r.loose === 1 ? " isn't" : "s aren't"} tied to an area yet.` : "",
-    !empty.length || !blocks.length ? "" : empty.length <= 3 ? `${list(empty)} ${empty.length > 1 ? "have" : "has"} no blocks.` : `${empty.length} areas have no blocks.`,
-    r.unplanned.length > 3
-      ? `${r.unplanned.length} goals have nothing scheduled this week (marked below).`
-      : r.unplanned.length
-      ? `${list(r.unplanned.map((g) => quote(g.goal)))} ${r.unplanned.length > 1 ? "have" : "has"} nothing scheduled this week.`
-      : goals.some((g) => g.status === "active")
-        ? "Every active goal has something scheduled."
-        : "",
-    `You finished ${done.length} action${done.length === 1 ? "" : "s"} in the last 7 days.`,
-    r.inbox ? `${r.inbox} Inbox item${r.inbox === 1 ? "" : "s"} still need${r.inbox === 1 ? "s" : ""} an area.` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  async function addLoose() {
+    const title = looseText.trim();
+    if (!title) return;
+    setLooseText("");
+    await mutate(db().from("items").insert({ title }));
+  }
 
-  const stats: [number | string, string, string?][] = [
-    [blocks.length, "blocks planned", "/actions"],
-    [hrs(r.total), "blocked"],
-    [r.unplanned.length, "goals with nothing scheduled"],
-    [done.length, "done in the last 7 days"],
-    [r.inbox, "in Inbox", "/inbox"],
-  ];
+  async function scanNotes() {
+    setScanning(true);
+    try {
+      const ans = await askHelm("Review my open items and notes: are there any follow-up actions or commitments I might have missed? List them concisely.");
+      setAiScan(ans);
+    } catch {
+      setAiScan("Configure AI_GATEWAY_API_KEY or ANTHROPIC_API_KEY in Vercel to enable AI note scanning.");
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  function renderWeekGrid() {
+    const weekDates = Array.from({ length: 7 }, (_, i) => addDays(nextMon, i));
+    return (
+      <div className="overflow-x-auto rounded-xl border border-line bg-white">
+        <div className="min-w-[680px]">
+          <div className="grid grid-cols-[54px_repeat(7,1fr)] border-b border-line bg-surface text-center text-xs font-semibold text-heading">
+            <div className="p-2 text-muted">Time</div>
+            {weekDates.map((d, i) => (
+              <div key={d} className="border-l border-line p-2">
+                {DAY_LABELS[i]} {d.slice(8)}
+              </div>
+            ))}
+          </div>
+          {HOURS.map((hr, hIdx) => {
+            const hour24 = hIdx + 6;
+            return (
+              <div key={hr} className="grid min-h-10 grid-cols-[54px_repeat(7,1fr)] border-b border-line/60">
+                <div className="pr-2 pt-1 text-right text-[11px] text-muted">{hr}</div>
+                {weekDates.map((d) => {
+                  const dayEvents = nextEvents.filter((e) => e.start?.startsWith(d) && !e.all_day && new Date(e.start).getHours() === hour24);
+                  const dayBlocks = blocks.filter((b) => b.date === d && b.start_time && parseInt(b.start_time.slice(0, 2), 10) === hour24);
+                  return (
+                    <div key={d} className="space-y-1 border-l border-line/60 p-1">
+                      {dayEvents.map((e) => (
+                        <div key={e.id} className="truncate rounded border-l-2 border-[#B69B6C] bg-[#F8F4EC] px-1.5 py-0.5 text-[11px] font-medium text-heading">
+                          {e.title}
+                        </div>
+                      ))}
+                      {dayBlocks.map((b) => (
+                        <div key={b.id} className="truncate rounded border-l-2 border-[#1F4D45] bg-[#EAF1EF] px-1.5 py-0.5 text-[11px] font-medium text-[#1F4D45]">
+                          {b.title}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">Weekly review</h1>
-        <p className="text-sm text-muted/60">Ten minutes on Sunday. Make sure every goal has something on the board for the next 7 days.</p>
-      </div>
+    <div className="space-y-6">
+      <h1 className="font-serif text-2xl font-semibold tracking-tight text-heading">Weekly Review</h1>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5" role="list" aria-label="This week">
-        {stats.map(([n, label, href]) => {
-          const inner = (
-            <>
-              <b className="block text-xl font-semibold">{n}</b>
-              <span className="text-xs text-muted/60">{label}</span>
-            </>
-          );
-          const cls = "block rounded-xl border border-line bg-surface p-3";
-          return (
-            <div role="listitem" key={label} aria-label={`${n} ${label}`}>
-              {href ? (
-                <Link href={href} className={cls + " hover:border-accent"}>
-                  {inner}
-                </Link>
+      <div className="grid gap-6 lg:grid-cols-[230px_1fr]">
+        <nav className="flex gap-1.5 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
+          {STEPS.map((label, idx) => {
+            const n = idx + 1;
+            const active = step === n;
+            const done = step > n;
+            return (
+              <button
+                key={label}
+                onClick={() => setStep(n)}
+                className={`flex shrink-0 items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-xs font-medium transition ${
+                  active
+                    ? "border-button bg-white font-semibold text-heading shadow-xs"
+                    : "border-transparent bg-surface text-muted hover:text-heading"
+                }`}
+              >
+                <span
+                  className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${
+                    active ? "bg-button text-white" : done ? "bg-[#B69B6C] text-white" : "bg-line text-text"
+                  }`}
+                >
+                  {n}
+                </span>
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <section className="rounded-xl border border-line bg-white p-6">
+          {step === 1 && (
+            <div className="space-y-4">
+              <h2 className="font-serif text-xl font-semibold text-heading">1. Life Plan, Resolutions &amp; Think &amp; Grow Rich</h2>
+              <div className="rounded-lg border-l-4 border-[#B69B6C] bg-surface p-4 text-sm leading-relaxed text-heading">
+                Review your Resolutions, your Think &amp; Grow Rich financial focus, and your progress across {areas.length} areas before looking at tasks.
+              </div>
+              <Link href="/areas" className="inline-flex rounded-lg border border-line px-3.5 py-2 text-xs font-medium text-heading hover:bg-surface">
+                Open Life Plan &amp; Areas →
+              </Link>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-4">
+              <h2 className="font-serif text-xl font-semibold text-heading">2. Gather Loose Ends</h2>
+              <div className="flex gap-2">
+                <input
+                  value={looseText}
+                  onChange={(e) => setLooseText(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && addLoose()}
+                  placeholder="Add loose paper, thought, or leftover item..."
+                  className="flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-button"
+                />
+                <button onClick={addLoose} className="rounded-lg bg-button px-4 py-2 text-sm font-medium text-white">
+                  Add
+                </button>
+              </div>
+              <div className="space-y-2">
+                {inboxItems.map((i) => (
+                  <div key={i.id} className="rounded-lg border border-line px-3.5 py-2.5 text-sm">{i.title}</div>
+                ))}
+                {inboxItems.length === 0 && <p className="text-sm text-muted">Inbox is clear.</p>}
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-4">
+              <h2 className="font-serif text-xl font-semibold text-heading">3. Process Notes</h2>
+              <button
+                onClick={scanNotes}
+                disabled={scanning}
+                className="rounded-lg border border-[#B69B6C] bg-[#F8F4EC] px-4 py-2 text-xs font-medium text-heading hover:opacity-90 disabled:opacity-50"
+              >
+                {scanning ? "Scanning with Helm…" : "✦ Ask Helm for Missed Actions"}
+              </button>
+              {aiScan && <div className="whitespace-pre-wrap rounded-lg border border-line bg-surface p-4 text-sm">{aiScan}</div>}
+            </div>
+          )}
+
+          {step === 4 && (
+            <div className="space-y-3">
+              <h2 className="font-serif text-xl font-semibold text-heading">4. Past Week’s Meetings</h2>
+              {pastEvents.length === 0 ? (
+                <p className="text-sm text-muted">No past Google Calendar meetings loaded. Connect Google Calendar via Sync &amp; Alerts in the header.</p>
               ) : (
-                <div className={cls}>{inner}</div>
+                pastEvents.map((e) => (
+                  <div key={e.id} className="flex items-center justify-between rounded-lg border border-line px-3.5 py-2.5 text-sm">
+                    <span>{e.title}</span>
+                    <button
+                      onClick={() => mutate(db().from("items").insert({ title: `Follow up: ${e.title}` }))}
+                      className="rounded-md border border-line px-2.5 py-1 text-xs hover:bg-surface"
+                    >
+                      + Add Follow-up
+                    </button>
+                  </div>
+                ))
               )}
             </div>
-          );
-        })}
-      </div>
-
-      <section aria-label="Summary" className="rounded-xl border border-accent/40 bg-accent/5 p-4">
-        <h2 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-accent">Summary</h2>
-        <p className="text-sm leading-relaxed">{summary}</p>
-      </section>
-
-      {r.per.map(({ area, min, goals: gs, focus, done: d }) => (
-        <section
-          key={area.id}
-          aria-label={area.name}
-          className="space-y-3 rounded-xl border border-line bg-surface p-4"
-          style={{ borderTop: `3px solid var(--area-${area.color})` }}
-        >
-          <div className="flex items-center gap-2">
-            <AreaIcon icon={area.icon} color={area.color} className="size-4" />
-            <Link href={`/areas/${area.id}`} className="text-sm font-semibold hover:underline">
-              {area.name}
-            </Link>
-            <span className="ml-auto text-xs text-muted/60">
-              {hrs(min)} blocked · {d} done
-            </span>
-          </div>
-
-          <Link href={`/areas/${area.id}`} className="block rounded-lg bg-bg/60 px-3 py-2 text-sm hover:bg-bg">
-            <span className="mr-2 text-[11px] uppercase tracking-wide text-muted/50">Focus</span>
-            {focus && plain(focus.body) ? (
-              <span className="line-clamp-2">{plain(focus.body)}</span>
-            ) : (
-              <span className="text-muted/50">None set. Add one →</span>
-            )}
-          </Link>
-
-          {gs.length ? (
-            <ul className="divide-y divide-line">
-              {gs.map(({ g, n }) => {
-                const project = projects.find((p) => p.id === g.project_id);
-                return (
-                  <li key={g.id} aria-label={g.goal} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
-                    <span className="min-w-0 flex-1">
-                      {g.goal}
-                      {project && <span className="ml-2 text-xs text-muted/50">{project.title}</span>}
-                    </span>
-                    {n ? (
-                      <span className="text-xs text-accent">{n} scheduled</span>
-                    ) : (
-                      <span className="rounded-full bg-area-coral/15 px-2 py-0.5 text-[11px] text-area-coral">Nothing scheduled</span>
-                    )}
-                    <Link href={`/goals/${g.id}`} className="text-xs font-medium text-accent hover:underline">
-                      Plan it →
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="text-xs text-muted/50">No active goals. Day-to-day actions only.</p>
           )}
+
+          {step === 5 && (
+            <div className="space-y-3">
+              <h2 className="font-serif text-xl font-semibold text-heading">5. Upcoming Meetings</h2>
+              {nextEvents.length === 0 ? (
+                <p className="text-sm text-muted">No upcoming Google Calendar meetings loaded.</p>
+              ) : (
+                nextEvents.map((e) => (
+                  <div key={e.id} className="flex items-center justify-between rounded-lg border border-line px-3.5 py-2.5 text-sm">
+                    <span>{e.title}</span>
+                    <button
+                      onClick={() => mutate(db().from("items").insert({ title: `Prep: ${e.title}` }))}
+                      className="rounded-md bg-button px-2.5 py-1 text-xs text-white"
+                    >
+                      + Add Prep
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {step === 6 && (
+            <div className="space-y-3">
+              <h2 className="font-serif text-xl font-semibold text-heading">6. Review Projects</h2>
+              {activeProjects.map((p) => (
+                <Link key={p.id} href={`/projects/${p.id}`} className="flex items-center justify-between rounded-lg border border-line px-4 py-3 text-sm hover:bg-surface">
+                  <span className="font-medium text-heading">{p.title}</span>
+                  <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs text-muted">{p.status}</span>
+                </Link>
+              ))}
+              {activeProjects.length === 0 && <p className="text-sm text-muted">No active projects.</p>}
+            </div>
+          )}
+
+          {step === 7 && (
+            <div className="space-y-3">
+              <h2 className="font-serif text-xl font-semibold text-heading">7. Someday / Maybe</h2>
+              {unscheduledItems.map((i) => (
+                <div key={i.id} className="flex items-center justify-between rounded-lg border border-line px-3.5 py-2.5 text-sm">
+                  <span>{i.title}</span>
+                  <button
+                    onClick={() => mutate(db().from("items").update({ due_date: nextMon }).eq("id", i.id))}
+                    className="rounded-md bg-button px-2.5 py-1 text-xs text-white"
+                  >
+                    Move to This Week
+                  </button>
+                </div>
+              ))}
+              {unscheduledItems.length === 0 && <p className="text-sm text-muted">No parked items.</p>}
+            </div>
+          )}
+
+          {step === 8 && (
+            <div className="space-y-4">
+              <h2 className="font-serif text-xl font-semibold text-heading">8. Chunk &amp; Place on Calendar (Mon–Sun)</h2>
+              {renderWeekGrid()}
+            </div>
+          )}
+
+          {step === 9 && (
+            <div className="space-y-4">
+              <h2 className="font-serif text-xl font-semibold text-heading">9. Review Full Week &amp; Set in Motion (Mon–Sun)</h2>
+              {renderWeekGrid()}
+              <div className="pt-2">
+                <Link href="/actions" className="inline-flex rounded-lg bg-button px-4 py-2 text-sm font-medium text-white">
+                  Set Week in Motion ✓
+                </Link>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-6 flex items-center justify-between border-t border-line pt-4">
+            <button
+              onClick={() => setStep((s) => Math.max(1, s - 1))}
+              disabled={step === 1}
+              className="rounded-lg border border-line px-3.5 py-1.5 text-xs font-medium text-text disabled:opacity-40"
+            >
+              ← Back
+            </button>
+            {step < 9 && (
+              <button
+                onClick={() => setStep((s) => Math.min(9, s + 1))}
+                className="rounded-lg bg-button px-4 py-1.5 text-xs font-medium text-white"
+              >
+                Next: {STEPS[step]} →
+              </button>
+            )}
+          </div>
         </section>
-      ))}
+      </div>
     </div>
   );
 }
