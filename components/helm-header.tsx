@@ -1,26 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { usePathname } from "next/navigation";
 import { AskHelmDrawer } from "./ask-helm-drawer";
+import { HelmMark } from "./helm-mark";
 import { connectGoogleCalendar, enablePushNotifications, sendTestNotification } from "@/lib/integrations";
 
-const TITLES: Record<string, string> = {
-  "/inbox": "Inbox",
-  "/actions": "Today",
-  "/bench": "Notes",
-  "/projects": "Projects",
-  "/review": "Weekly Review",
-  "/areas": "Life Plan",
-};
-
 export function HelmHeader() {
-  const path = usePathname();
   const [askOpen, setAskOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-
-  const title = Object.entries(TITLES).find(([k]) => path.startsWith(k))?.[1] ?? "Today";
 
   async function handleEnablePush() {
     setStatusMsg("Enabling notifications…");
@@ -35,41 +23,31 @@ export function HelmHeader() {
 
   return (
     <>
-      <header
-        className="relative flex h-[74px] shrink-0 items-stretch justify-between border-b border-[#16374E] pr-4 md:h-[96px] md:pr-7"
-        style={{
-          background:
-            "linear-gradient(180deg, rgba(11,36,54,0.16) 0%, rgba(11,36,54,0.10) 52%, rgba(11,36,54,0.60) 100%), url('/brand/ocean-banner.png') center 78%/cover no-repeat",
-        }}
-      >
-        <div className="flex flex-1 items-stretch">
-          <div className="flex shrink-0 items-center justify-center px-3 md:w-60 md:px-0">
-            <img
-              src="/brand/helm-logo.png"
-              alt="Helm"
-              className="h-11 w-auto object-contain drop-shadow md:h-16"
-            />
-          </div>
+      <div className="relative flex h-14 shrink-0 items-center justify-between border-b border-line bg-white px-5 md:justify-end md:px-7">
+        <div className="flex items-center gap-2 font-semibold text-heading md:hidden">
+          <HelmMark className="h-6 w-9 text-[#0B2436]" />
+          <span className="text-lg tracking-tight">Helm</span>
         </div>
 
-        <div className="flex items-end gap-2 pb-3 md:pb-3.5">
+        <div className="flex items-center gap-2.5">
           <button
             onClick={() => setSetupOpen((v) => !v)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/25 bg-[#0B2436]/75 px-3 text-xs font-medium text-white backdrop-blur hover:bg-[#0B2436]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-[#F8F8F6] px-3.5 text-xs font-medium text-[#0B2436] transition hover:bg-surface"
           >
             Sync &amp; Alerts
           </button>
           <button
             onClick={() => setAskOpen(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-xs font-medium text-[#0B2436] shadow-sm hover:bg-surface"
+            className="inline-flex h-9 items-center gap-2 rounded-full bg-[#0B2436] px-3.5 text-xs font-medium text-white transition hover:bg-[#173C50]"
           >
-            <img src="/brand/helm-mark.png" alt="" className="h-4 w-4 object-contain" />
-            Ask Helm
+            <HelmMark className="h-5 w-7 text-white" />
+            <span>Ask Helm</span>
+            <span className="rounded bg-[#B69B6C] px-1 py-0.5 text-[10px] font-bold italic text-[#0B2436]">AI</span>
           </button>
         </div>
 
         {setupOpen && (
-          <div className="absolute right-4 top-full z-40 mt-2 w-72 rounded-xl border border-line bg-white p-4 shadow-xl">
+          <div className="absolute right-5 top-full z-40 mt-2 w-72 rounded-xl border border-line bg-white p-4 shadow-xl">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wide text-muted">Connections</span>
               <button onClick={() => setSetupOpen(false)} className="text-xs text-muted hover:text-text">✕</button>
@@ -91,7 +69,7 @@ export function HelmHeader() {
             </div>
           </div>
         )}
-      </header>
+      </div>
 
       <AskHelmDrawer open={askOpen} onClose={() => setAskOpen(false)} />
     </>

@@ -5,13 +5,14 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useAreas } from "@/lib/data";
 import { AreaIcon } from "@/lib/icons";
+import { HelmMark, SidebarWaves, WaveDivider } from "./helm-mark";
 
 const ICON: Record<string, string> = {
-  inbox: "M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z",
-  actions: "M3 4h18v18H3zM16 2v4M8 2v4M3 10h18",
-  bench: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6",
-  projects: "M3 7h7l2 2h9v10H3z",
-  review: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
+  inbox: "M3 13L6 5H18L21 13V20H3Z M3 13H8L10 16H14L16 13H21",
+  actions: "M3 5h18v16H3z M7 2v6 M17 2v6 M3 11h18",
+  bench: "M5 3h9l6 6v12H5z M14 3v6h6",
+  projects: "M3 5h7l3 3h8v12H3z",
+  review: "M12 4H4v17h17v-9 M8 12l4 4L22 5",
 };
 
 export const NAV = [
@@ -24,7 +25,7 @@ export const NAV = [
 
 function Icon({ name }: { name: string }) {
   return (
-    <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round">
+    <svg viewBox="0 0 24 24" className="size-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" strokeLinecap="round">
       <path d={ICON[name]} />
     </svg>
   );
@@ -33,28 +34,41 @@ function Icon({ name }: { name: string }) {
 export function Sidebar() {
   const path = usePathname();
   return (
-    <nav className="hidden w-60 shrink-0 flex-col gap-1 border-r border-[#16374E] bg-[#0B2436] p-3 text-white md:flex">
-      {NAV.map((n) => {
-        const active = path.startsWith(n.href) || (n.href === "/projects" && path.startsWith("/goals"));
-        return (
-          <Link
-            key={n.href}
-            href={n.href}
-            className={`flex items-center gap-3 rounded-md border-l-2 px-3 py-2 text-sm transition ${
-              active
-                ? "border-[#B69B6C] bg-[#B69B6C]/20 font-semibold text-white"
-                : "border-transparent text-[#E2ECEF] hover:bg-[#153447] hover:text-white"
-            }`}
-          >
-            <span className={active ? "text-[#B69B6C]" : "text-[#BAC8CE]"}>
-              <Icon name={n.icon} />
-            </span>
-            {n.label}
-          </Link>
-        );
-      })}
-      <AreaLinks path={path} />
-    </nav>
+    <aside
+      className="relative hidden w-[248px] shrink-0 flex-col overflow-hidden px-3.5 py-6 text-white md:flex"
+      style={{ background: "linear-gradient(160deg, #123445, #0B2436)" }}
+    >
+      <div className="relative z-10 flex flex-1 flex-col overflow-y-auto pb-12">
+        <Link href="/actions" className="flex h-[52px] items-center justify-center gap-2.5 text-white">
+          <HelmMark className="h-11 w-16 text-white" />
+          <span className="text-[30px] font-semibold tracking-[-1.2px]">Helm</span>
+        </Link>
+        <WaveDivider className="my-2 h-6 w-full" />
+
+        <nav className="flex flex-col gap-1">
+          {NAV.map((n) => {
+            const active = path.startsWith(n.href) || (n.href === "/projects" && path.startsWith("/goals"));
+            return (
+              <Link
+                key={n.href}
+                href={n.href}
+                className={`flex items-center gap-3 rounded-[9px] border-l-4 px-4 py-2.5 text-sm transition ${
+                  active
+                    ? "border-[#B69B6C] bg-[#F8F5EF] font-semibold text-[#0B2436]"
+                    : "border-transparent font-medium text-[#EDF2F4] hover:bg-white/10"
+                }`}
+              >
+                <Icon name={n.icon} />
+                {n.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <AreaLinks path={path} />
+      </div>
+      <SidebarWaves />
+    </aside>
   );
 }
 
@@ -126,10 +140,10 @@ export function TabBar() {
 function AreaLinks({ path }: { path: string }) {
   const { areas } = useAreas();
   return (
-    <div className="mt-6 flex flex-col gap-1 border-t border-[#16374E] pt-4">
-      <div className="mb-1 flex items-center justify-between px-3">
-        <Link href="/areas" className="text-[11px] font-semibold uppercase tracking-wider text-[#8FA6B2] hover:text-white">
-          Areas &amp; Life Plan
+    <div className="mx-2 mt-6 border-t border-[#B69B6C]/45 pt-5">
+      <div className="mb-4 flex items-center justify-between px-1">
+        <Link href="/areas" className="text-[11px] font-semibold uppercase tracking-[1.5px] text-[#DCD5C3] hover:text-white">
+          Areas &amp; Roles
         </Link>
         <Link
           href="/areas"
@@ -139,20 +153,22 @@ function AreaLinks({ path }: { path: string }) {
           +
         </Link>
       </div>
-      {areas.map((a) => (
-        <Link
-          key={a.id}
-          href={`/areas/${a.id}`}
-          className={`flex items-center gap-3 rounded-md px-3 py-1.5 text-sm transition ${
-            path === `/areas/${a.id}` ? "bg-[#153447] text-white" : "text-[#BAC8CE] hover:bg-[#153447] hover:text-white"
-          }`}
-        >
-          <span className={a.color === "ink" ? "text-[#BAC8CE]" : ""}>
-            <AreaIcon icon={a.icon} color={a.color === "ink" ? undefined : a.color} className="size-4" />
-          </span>
-          {a.name}
-        </Link>
-      ))}
+      <div className="flex flex-col gap-1.5">
+        {areas.map((a) => (
+          <Link
+            key={a.id}
+            href={`/areas/${a.id}`}
+            className={`flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition ${
+              path === `/areas/${a.id}` ? "bg-white/15 text-white" : "text-[#D1DDE1] hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <span className={a.color === "ink" ? "text-[#DCD5C3]" : ""}>
+              <AreaIcon icon={a.icon} color={a.color === "ink" ? undefined : a.color} className="size-4" />
+            </span>
+            {a.name}
+          </Link>
+        ))}
+      </div>
     </div>
   );
 }

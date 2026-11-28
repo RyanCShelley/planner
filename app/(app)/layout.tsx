@@ -4,10 +4,10 @@ import { Toast } from "@/components/toast";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-bg text-text">
-      <HelmHeader />
-      <div className="flex flex-1">
-        <Sidebar />
+    <div className="flex min-h-dvh bg-bg text-text">
+      <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <HelmHeader />
         <main className="min-w-0 flex-1 p-5 pb-28 md:p-8">{children}</main>
       </div>
       <TabBar />
