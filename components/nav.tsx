@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { useAreas } from "@/lib/data";
+import { useMemo, useState } from "react";
+import { db, mutate, useAreaRoles, useAreas, useItems, useProjects } from "@/lib/data";
+import { today } from "@/lib/dates";
 import { AreaIcon } from "@/lib/icons";
 import { HelmMark, SidebarWaves, WaveDivider } from "./helm-mark";
 
@@ -33,6 +34,15 @@ function Icon({ name }: { name: string }) {
 
 export function Sidebar() {
   const path = usePathname();
+  const { items } = useItems();
+  const t = today();
+
+  const counts = useMemo(() => {
+    const inbox = items.filter((i) => !i.done_at && !i.area_id).length;
+    const todayCount = items.filter((i) => !i.done_at && (!i.due_date || i.due_date <= t)).length;
+    return { "/inbox": inbox, "/actions": todayCount } as Record<string, number>;
+  }, [items, t]);
+
   return (
     <aside
       className="relative hidden w-[248px] shrink-0 flex-col overflow-hidden px-3.5 py-6 text-white md:flex"
@@ -48,6 +58,7 @@ export function Sidebar() {
         <nav className="flex flex-col gap-1">
           {NAV.map((n) => {
             const active = path.startsWith(n.href) || (n.href === "/projects" && path.startsWith("/goals"));
+            const count = counts[n.href];
             return (
               <Link
                 key={n.href}
@@ -59,7 +70,12 @@ export function Sidebar() {
                 }`}
               >
                 <Icon name={n.icon} />
-                {n.label}
+                <span>{n.label}</span>
+                {typeof count === "number" && count > 0 && (
+                  <span className={`ml-auto text-xs font-semibold ${active ? "text-[#0B2436]" : "text-[#DCD5C3]"}`}>
+                    {count}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -139,6 +155,21 @@ export function TabBar() {
 
 function AreaLinks({ path }: { path: string }) {
   const { areas } = useAreas();
+  const { roles } = useAreaRoles();
+  const { projects } = useProjects();
+  const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+
+  function toggle(id: string) {
+    setOpenIds((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
+  }
+
+  async function addSubRole(areaId: string, areaName: string) {
+    const name = window.prompt(`Add sub-role under ${areaName}:`);
+    if (!name?.trim()) return;
+    setOpenIds((prev) => ({ ...prev, [areaId]: true }));
+    await mutate(db().from("area_roles").insert({ area_id: areaId, name: name.trim() }));
+  }
+
   return (
     <div className="mx-2 mt-6 border-t border-[#B69B6C]/45 pt-5">
       <div className="mb-4 flex items-center justify-between px-1">
@@ -153,21 +184,72 @@ function AreaLinks({ path }: { path: string }) {
           +
         </Link>
       </div>
-      <div className="flex flex-col gap-1.5">
-        {areas.map((a) => (
-          <Link
-            key={a.id}
-            href={`/areas/${a.id}`}
-            className={`flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition ${
-              path === `/areas/${a.id}` ? "bg-white/15 text-white" : "text-[#D1DDE1] hover:bg-white/10 hover:text-white"
-            }`}
-          >
-            <span className={a.color === "ink" ? "text-[#DCD5C3]" : ""}>
-              <AreaIcon icon={a.icon} color={a.color === "ink" ? undefined : a.color} className="size-4" />
-            </span>
-            {a.name}
-          </Link>
-        ))}
+      <div className="flex flex-col gap-2">
+        {areas.map((a) => {
+          const areaRoles = roles.filter((r) => r.area_id === a.id);
+          const areaProjects = projects.filter((p) => p.area_id === a.id && p.status !== "done");
+          const hasChildren = areaRoles.length > 0 || areaProjects.length > 0;
+          const isOpen = openIds[a.id] ?? hasChildren;
+          return (
+            <div key={a.id}>
+              <div className="group flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10">
+                <Link
+                  href={`/areas/${a.id}`}
+                  className={`flex flex-1 items-center gap-2.5 text-sm font-medium ${
+                    path === `/areas/${a.id}` ? "text-white" : "text-[#EDF2F4]"
+                  }`}
+                >
+                  <span className={a.color === "ink" ? "text-[#DCD5C3]" : ""}>
+                    <AreaIcon icon={a.icon} color={a.color === "ink" ? undefined : a.color} className="size-4" />
+                  </span>
+                  {a.name}
+                </Link>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => addSubRole(a.id, a.name)}
+                    title={`Add sub-role under ${a.name}`}
+                    className="rounded px-1 text-xs text-[#DCD5C3] opacity-70 hover:bg-white/10 hover:text-white hover:opacity-100"
+                  >
+                    +
+                  </button>
+                  {hasChildren && (
+                    <button
+                      onClick={() => toggle(a.id)}
+                      aria-label={`Toggle ${a.name}`}
+                      className="px-1 text-xs text-[#DCD5C3] hover:text-white"
+                    >
+                      {isOpen ? "⌄" : "›"}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {isOpen && hasChildren && (
+                <div className="ml-6 mt-1 flex flex-col gap-1 border-l border-white/15 pl-2.5">
+                  {areaRoles.map((r) => (
+                    <Link
+                      key={r.id}
+                      href={`/areas/${a.id}`}
+                      className="truncate rounded py-0.5 text-[13px] text-[#D1DDE1] transition hover:text-white"
+                    >
+                      {r.name}
+                    </Link>
+                  ))}
+                  {areaProjects.map((p) => (
+                    <Link
+                      key={p.id}
+                      href={`/projects/${p.id}`}
+                      className={`truncate rounded py-0.5 text-[12.5px] transition ${
+                        path === `/projects/${p.id}` ? "font-semibold text-[#B69B6C]" : "text-[#9FB4BC] hover:text-white"
+                      }`}
+                    >
+                      ↳ {p.title}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

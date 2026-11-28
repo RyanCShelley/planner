@@ -2,6 +2,7 @@ export type AreaColor = "amber" | "terra" | "coral" | "teal" | "ink";
 export const AREA_COLORS: AreaColor[] = ["amber", "terra", "coral", "teal", "ink"];
 
 export type Area = { id: string; name: string; icon: string; color: AreaColor; sort: number; context: string | null };
+export type AreaRole = { id: string; area_id: string; name: string; sort: number };
 
 export type Repeat = "never" | "daily" | "weekdays" | "weekly" | "biweekly" | "monthly" | "days";
 

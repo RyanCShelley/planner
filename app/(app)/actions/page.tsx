@@ -1,362 +1,380 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { Area, Block, Item, Part } from "@/lib/types";
-import { PARTS, blockTime, fmtTime, toHours } from "@/lib/blocks";
-import { addDays, dayLabel, today } from "@/lib/dates";
-import { changed, completeItem, db, fillScheduleBlocks, mutate, showError, useAreas, useBlocks, useItems } from "@/lib/data";
-import { AreaIcon } from "@/lib/icons";
-import { repeatLabel } from "@/lib/repeat";
-import { ItemSheet } from "@/components/item-sheet";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BlockSheet } from "@/components/block-sheet";
+import { ItemSheet } from "@/components/item-sheet";
+import { completeItem, db, mutate, useAreas, useBlocks, useItems } from "@/lib/data";
+import { addDays, today } from "@/lib/dates";
+import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
+import type { Block, Item, Part } from "@/lib/types";
 
-type Mode = "parts" | "hourly";
-const DAYS = 7;
-const H0 = 6, H1 = 22, HH = 44; // hourly grid: 6am–10pm, px per hour
+const PARTS: { id: Part; label: string }[] = [
+  { id: "morning", label: "Morning" },
+  { id: "afternoon", label: "Afternoon" },
+  { id: "evening", label: "Evening" },
+];
 
-function useStored<T extends string>(key: string, initial: T) {
-  const [v, setV] = useState<T>(initial);
-  useEffect(() => {
-    try {
-      const s = localStorage.getItem(key);
-      if (s) setV(s as T);
-    } catch {}
-  }, [key]);
-  const set = (x: T) => {
-    setV(x);
-    try {
-      localStorage.setItem(key, x);
-    } catch {}
-  };
-  return [v, set] as const;
+function fmtHour(h: number) {
+  if (h === 0) return "12 AM";
+  if (h < 12) return `${h} AM`;
+  if (h === 12) return "12 PM";
+  return `${h - 12} PM`;
 }
 
-export default function ActionsPage() {
-  const [start, setStart] = useState(today());
-  const [mode, setMode] = useStored<Mode>("planner-mode", "parts");
-  const [bench, setBench] = useStored<"on" | "off">("planner-bench", "on");
-  const [mDay, setMDay] = useState(0);
-  const days = Array.from({ length: DAYS }, (_, i) => addDays(start, i));
+function fmtShortDay(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short" });
+}
 
-  const { areas } = useAreas();
-  const { items } = useItems();
-  const { blocks } = useBlocks(days[0], days[DAYS - 1]);
-  // Unfinished actions in blocks from past days roll back onto the Unscheduled.
-  const { blocks: past } = useBlocks(addDays(today(), -60), addDays(today(), -1));
-  const pastIds = new Set(past.map((b) => b.id));
+function fmtMonthYear(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+}
+
+function fmtFullDate(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
+export default function TodayPage() {
+  const t = today();
+  const [startDate, setStartDate] = useState(t);
+  const [calMode, setCalMode] = useState<"24h" | "slots">("24h");
+  const [quickText, setQuickText] = useState("");
   const [openItem, setOpenItem] = useState<Item | null>(null);
   const [openBlock, setOpenBlock] = useState<Block | null>(null);
+  const [gcalEvents, setGcalEvents] = useState<CalendarEvent[]>([]);
+  const calScrollRef = useRef<HTMLDivElement>(null);
 
-  // Project schedules put their blocks on the board for the next two weeks.
+  const days = useMemo(() => [startDate, addDays(startDate, 1), addDays(startDate, 2)], [startDate]);
+  const { areas } = useAreas();
+  const { items } = useItems();
+  const { blocks } = useBlocks(days[0], days[2]);
+
   useEffect(() => {
-    fillScheduleBlocks(today());
-  }, []);
+    fetchCalendarEvents(days[0], days[2])
+      .then((res) => setGcalEvents(res.events))
+      .catch(() => {});
+  }, [days]);
 
-  async function newBlock(date: string, part: Part, area_id: string | null = null) {
-    const area = areas.find((a) => a.id === area_id);
-    const { data, error } = await db()
-      .from("blocks")
-      .insert({ date, part_of_day: part, length_min: 60, name: area?.name ?? "Focus", area_id })
-      .select()
-      .single();
-    if (error) showError(error.message);
-    changed();
-    return data as Block | null;
-  }
-
-  // Drag and drop: "item:<id>" or "block:<id>" onto a block, a part of a day, or the bench.
-  async function drop(payload: string, target: { block?: Block; date?: string; part?: Part; bench?: boolean }) {
-    const [kind, id] = payload.split(":");
-    if (kind === "item") {
-      const item = items.find((i) => i.id === id);
-      if (!item) return;
-      let block_id: string | null = null;
-      if (target.block) block_id = target.block.id;
-      else if (target.date && target.part) {
-        const existing = blocks.find((b) => b.date === target.date && b.part_of_day === target.part);
-        block_id = (existing ?? (await newBlock(target.date, target.part, item.area_id)))?.id ?? null;
-        if (!block_id) return;
-      }
-      await mutate(db().from("items").update({ block_id }).eq("id", id));
-    } else if (kind === "block") {
-      const b = blocks.find((x) => x.id === id);
-      const date = target.block?.date ?? target.date;
-      const part = target.block?.part_of_day ?? target.part;
-      if (!b || !date || !part || target.block?.id === b.id) return;
-      // Moving to another part of the day unpins it.
-      const patch = part === b.part_of_day ? { date } : { date, part_of_day: part, start_time: null };
-      await mutate(db().from("blocks").update(patch).eq("id", id));
+  useEffect(() => {
+    if (calMode === "24h" && calScrollRef.current) {
+      const hr6 = calScrollRef.current.querySelector("[data-hour='6']") as HTMLElement | null;
+      if (hr6) calScrollRef.current.scrollTop = hr6.offsetTop;
     }
+  }, [calMode]);
+
+  const areaById = useMemo(() => new Map(areas.map((a) => [a.id, a])), [areas]);
+  const blockById = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks]);
+
+  const overdue = useMemo(
+    () => items.filter((i) => !i.done_at && i.due_date && i.due_date < t),
+    [items, t],
+  );
+  const todayItems = useMemo(
+    () => items.filter((i) => !i.done_at && (!i.due_date || i.due_date === t)),
+    [items, t],
+  );
+
+  const byPart = useMemo(() => {
+    const map: Record<Part, Item[]> = { morning: [], afternoon: [], evening: [] };
+    for (const item of todayItems) {
+      const blk = item.block_id ? blockById.get(item.block_id) : undefined;
+      const part: Part = blk?.part_of_day ?? "morning";
+      map[part].push(item);
+    }
+    return map;
+  }, [todayItems, blockById]);
+
+  async function addQuickTask(e: React.FormEvent) {
+    e.preventDefault();
+    const title = quickText.trim();
+    if (!title) return;
+    setQuickText("");
+    await mutate(db().from("items").insert({ title, due_date: t }));
   }
 
-  const ctx: Ctx = { areas, items, blocks, pastIds, mode, drop, newBlock, openItem: setOpenItem, openBlock: setOpenBlock };
+  async function addTimeSlot(date: string, hour: number, part: Part) {
+    const hh = String(hour).padStart(2, "0");
+    await mutate(
+      db().from("blocks").insert({
+        date,
+        name: "Focus Block",
+        part_of_day: part,
+        length_min: 60,
+        start_time: `${hh}:00:00`,
+      }),
+    );
+  }
 
   return (
-    <div className="-m-6 flex h-[calc(100dvh-5rem)] flex-col md:-m-10 md:h-dvh">
-      <div className="flex items-center gap-2 border-b border-line px-4 py-3 md:px-6">
-        {/* On iPhone the tab bar already says Actions; the toolbar needs the room. */}
-        <h1 className="mr-2 hidden text-xl font-semibold tracking-tight md:block">Actions</h1>
-        <IconBtn label="Previous days" onClick={() => setStart(addDays(start, -DAYS))} d="M15 6l-6 6 6 6" />
-        <button onClick={() => { setStart(today()); setMDay(0); }} className="rounded-lg px-2 py-1 text-sm text-muted/70 hover:text-text">
-          Today
-        </button>
-        <IconBtn label="Next days" onClick={() => setStart(addDays(start, DAYS))} d="M9 6l6 6-6 6" />
-        <div className="ml-auto flex rounded-lg border border-line p-0.5 text-xs">
-          {(["parts", "hourly"] as Mode[]).map((m) => (
-            <button key={m} onClick={() => setMode(m)} className={`whitespace-nowrap rounded-md px-3 py-1 ${mode === m ? "bg-surface text-text" : "text-muted/60"}`}>
-              {m === "parts" ? "Day parts" : "Hourly"}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="-m-5 grid min-h-[calc(100dvh-56px)] grid-cols-1 bg-white md:-m-8 lg:grid-cols-[minmax(360px,1fr)_minmax(480px,1.3fr)]">
+      {/* Left Pane: Today Action List (preview.html) */}
+      <section className="flex flex-col border-b border-[#E4E7E5] lg:border-b-0 lg:border-r">
+        <header className="flex min-h-[72px] items-center justify-between border-b border-[#E4E7E5] px-6 py-4">
+          <h1 className="text-[26px] font-semibold tracking-[-0.8px] text-[#0B2436]">Today</h1>
+          <span className="text-[13px] text-[#64716D]">{fmtFullDate(t)}</span>
+        </header>
 
-      {/* iPhone: one day at a time */}
-      <div className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2 md:hidden">
-        {days.map((d, i) => (
-          <button key={d} onClick={() => setMDay(i)} className={`shrink-0 rounded-lg px-3 py-1 text-xs ${mDay === i ? "bg-surface text-accent" : "text-muted/60"}`}>
-            {dayLabel(d)}
-          </button>
-        ))}
-      </div>
-      <div className="flex-1 overflow-y-auto md:hidden">
-        <DayColumn date={days[mDay]} ctx={ctx} mobile />
-      </div>
+        <div className="flex-1 overflow-y-auto px-5 py-6">
+          <form
+            onSubmit={addQuickTask}
+            className="mb-6 flex items-center gap-2.5 rounded-[10px] border border-[#D9DEDB] bg-[#F7F7F5] px-3.5 py-3"
+          >
+            <span className="text-base leading-none text-[#64716D]">+</span>
+            <input
+              value={quickText}
+              onChange={(e) => setQuickText(e.target.value)}
+              placeholder="Add new task..."
+              className="w-full bg-transparent text-sm text-[#252825] outline-none placeholder:text-[#64716D]"
+            />
+          </form>
 
-      {/* Mac: Unscheduled + scrolling day columns */}
-      <div className="hidden flex-1 overflow-hidden md:flex">
-        {bench === "on" ? (
-          <BenchColumn ctx={ctx} onHide={() => setBench("off")} />
-        ) : (
-          <div className="shrink-0 border-r border-line px-1 py-3">
-            <IconBtn label="Show Unscheduled" onClick={() => setBench("on")} d="M4 5h16v14H4zM10 5v14M14 10l2 2-2 2" />
-          </div>
-        )}
-        <div className="flex flex-1 overflow-x-auto">
-          {days.map((d) => (
-            <DayColumn key={d} date={d} ctx={ctx} />
-          ))}
-        </div>
-      </div>
-
-      <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
-      <BlockSheet block={openBlock} areas={areas} onClose={() => setOpenBlock(null)} />
-    </div>
-  );
-}
-
-type Ctx = {
-  areas: Area[];
-  items: Item[];
-  blocks: Block[];
-  pastIds: Set<string>;
-  mode: Mode;
-  drop: (payload: string, target: { block?: Block; date?: string; part?: Part; bench?: boolean }) => void;
-  newBlock: (date: string, part: Part) => Promise<Block | null>;
-  openItem: (i: Item) => void;
-  openBlock: (b: Block) => void;
-};
-
-function IconBtn({ label, onClick, d, active }: { label: string; onClick: () => void; d: string; active?: boolean }) {
-  return (
-    <button onClick={onClick} aria-label={label} title={label} className={`rounded-lg p-1.5 transition hover:text-text ${active ? "text-text" : "text-muted/50"}`}>
-      <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
-        <path d={d} />
-      </svg>
-    </button>
-  );
-}
-
-// A drop target that highlights while something is dragged over it.
-function Drop({ onDrop, className, label, role = "region", style, children }: { onDrop: (payload: string) => void; className?: string; label?: string; role?: string; style?: React.CSSProperties; children: React.ReactNode }) {
-  const [over, setOver] = useState(false);
-  return (
-    <div
-      role={label ? role : undefined}
-      aria-label={label}
-      style={style}
-      onDragOver={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setOver(false);
-        const p = e.dataTransfer.getData("text/plain");
-        if (p) onDrop(p);
-      }}
-      className={`${className ?? ""} ${over ? "outline outline-1 outline-accent" : ""}`}
-    >
-      {children}
-    </div>
-  );
-}
-
-const drag = (payload: string) => (e: React.DragEvent) => {
-  e.stopPropagation();
-  e.dataTransfer.setData("text/plain", payload);
-  e.dataTransfer.effectAllowed = "move";
-};
-
-function MiniItem({ item, ctx }: { item: Item; ctx: Ctx }) {
-  const area = ctx.areas.find((a) => a.id === item.area_id);
-  const rep = repeatLabel(item);
-  return (
-    <div draggable onDragStart={drag(`item:${item.id}`)} className="group flex cursor-grab items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-bg/60">
-      <button
-        onClick={() => completeItem(item.id).catch(() => {})}
-        aria-label={`Mark ${item.title} complete`}
-        className="size-4 shrink-0 rounded-full border border-line hover:border-accent"
-      />
-      <button onClick={() => ctx.openItem(item)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-        <span className="size-1.5 shrink-0 rounded-full" style={{ background: area ? `var(--area-${area.color})` : "var(--line)" }} />
-        <span className="truncate">{item.title}</span>
-        {item.must && <span className="text-area-amber">★</span>}
-        {rep && <span className="ml-auto shrink-0 text-[11px] text-muted/40">↻</span>}
-      </button>
-    </div>
-  );
-}
-
-function BlockCard({ block, ctx, style, compact }: { block: Block; ctx: Ctx; style?: React.CSSProperties; compact?: boolean }) {
-  const area = ctx.areas.find((a) => a.id === block.area_id);
-  const its = ctx.items.filter((i) => i.block_id === block.id);
-  const color = area ? `var(--area-${area.color})` : "var(--line)";
-  return (
-    // In Hourly, `style` places the block on the grid; the card fills it.
-    <Drop onDrop={(p) => ctx.drop(p, { block })} label={`Block ${block.name}`} role="group" style={style} className={`rounded-lg ${style ? "absolute inset-x-1" : ""}`}>
-      <div
-        draggable
-        onDragStart={drag(`block:${block.id}`)}
-        style={{ borderLeftColor: color }}
-        className={`${style ? "h-full overflow-hidden" : ""} rounded-lg border border-l-4 border-line bg-surface`}
-      >
-        <button onClick={() => ctx.openBlock(block)} className="flex w-full items-center gap-2 px-3 pt-2 text-left">
-          {area && <AreaIcon icon={area.icon} color={area.color} className="size-3.5 shrink-0" />}
-          <span className="truncate text-sm font-medium">{block.name}</span>
-          <span className="ml-auto shrink-0 text-[11px] text-muted/50">{blockTime(block)}</span>
-        </button>
-        <div className="p-1">
-          {compact ? (
-            <p className="px-2 pb-1 text-[11px] text-muted/50">{its.length} action{its.length === 1 ? "" : "s"}</p>
-          ) : its.length ? (
-            its.map((i) => <MiniItem key={i.id} item={i} ctx={ctx} />)
-          ) : (
-            <p className="px-2 py-1.5 text-xs text-muted/40">Drop actions here</p>
-          )}
-        </div>
-      </div>
-    </Drop>
-  );
-}
-
-function DayColumn({ date, ctx, mobile }: { date: string; ctx: Ctx; mobile?: boolean }) {
-  const bs = ctx.blocks.filter((b) => b.date === date);
-  const isToday = date === today();
-  return (
-    <section aria-label={dayLabel(date)} className={`${mobile ? "w-full" : "w-72 shrink-0 border-r border-line"} flex flex-col overflow-y-auto`}>
-      {!mobile && (
-        <header className={`sticky top-0 z-10 bg-bg px-4 py-3 text-sm font-medium ${isToday ? "text-accent" : ""}`}>{dayLabel(date)}</header>
-      )}
-      {ctx.mode === "parts" ? (
-        <div className="space-y-4 px-3 pb-6 pt-2">
-          {PARTS.map((p) => {
-            const here = bs
-              .filter((b) => b.part_of_day === p.id)
-              .sort((a, b) => (a.start_time ?? "99").localeCompare(b.start_time ?? "99"));
-            return (
-              <Drop key={p.id} onDrop={(pl) => ctx.drop(pl, { date, part: p.id })} className="space-y-2 rounded-lg p-1">
-                <div className="flex items-center justify-between px-1 text-xs text-muted/50">
-                  <span>{p.label}</span>
-                  <button
-                    onClick={async () => {
-                      const b = await ctx.newBlock(date, p.id);
-                      if (b) ctx.openBlock(b);
-                    }}
-                    aria-label={`Add a block ${p.label.toLowerCase()}`}
-                    className="rounded px-1 hover:text-text"
+          {overdue.length > 0 && (
+            <div className="mb-6">
+              <div className="mb-2 flex items-center justify-between rounded-lg bg-[#FCF2EF] px-3 py-2.5 text-sm font-semibold text-[#B4422D]">
+                <span>Overdue · {overdue.length}</span>
+              </div>
+              {overdue.map((item) => {
+                const area = item.area_id ? areaById.get(item.area_id) : null;
+                return (
+                  <div
+                    key={item.id}
+                    className="flex min-h-[46px] items-center gap-3 rounded-lg px-1.5 py-2 hover:bg-[#F7F7F5]"
                   >
-                    +
-                  </button>
-                </div>
-                {here.length ? here.map((b) => <BlockCard key={b.id} block={b} ctx={ctx} />) : <p className="px-1 py-3 text-xs text-muted/30">Open</p>}
-              </Drop>
-            );
-          })}
-        </div>
-      ) : (
-        <Hourly date={date} blocks={bs} ctx={ctx} />
-      )}
-    </section>
-  );
-}
-
-function Hourly({ date, blocks, ctx }: { date: string; blocks: Block[]; ctx: Ctx }) {
-  const loose = blocks.filter((b) => !b.start_time);
-  const pinned = blocks.filter((b) => b.start_time);
-  return (
-    <div className="px-3 pb-6 pt-2">
-      <div className="mb-3 flex flex-wrap gap-1">
-        {loose.map((b) => (
-          <button key={b.id} onClick={() => ctx.openBlock(b)} className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted/70">
-            {b.name} · {b.part_of_day}
-          </button>
-        ))}
-      </div>
-      <div className="relative" style={{ height: (H1 - H0) * HH }}>
-        {Array.from({ length: H1 - H0 }, (_, i) => (
-          <div key={i} className="absolute inset-x-0 border-t border-line/60" style={{ top: i * HH }}>
-            <span className="-mt-2 block w-10 bg-bg text-[10px] text-muted/40">{fmtTime(H0 + i)}</span>
-          </div>
-        ))}
-        <div className="absolute inset-y-0 left-10 right-0">
-          {pinned.map((b) => {
-            const s = toHours(b.start_time!);
-            return (
-              <BlockCard
-                key={b.id}
-                block={b}
-                ctx={ctx}
-                compact={b.length_min < 60}
-                style={{ top: (s - H0) * HH + 1, height: Math.max((b.length_min / 60) * HH - 2, 22) }}
-              />
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function BenchColumn({ ctx, onHide }: { ctx: Ctx; onHide: () => void }) {
-  const open = ctx.items.filter((i) => !i.block_id || ctx.pastIds.has(i.block_id));
-  const groups = [...ctx.areas.map((a) => ({ key: a.id, area: a as Area | null })), { key: "inbox", area: null }]
-    .map((g) => ({ ...g, items: open.filter((i) => (i.area_id ?? "inbox") === g.key) }))
-    .filter((g) => g.items.length);
-  return (
-    <Drop onDrop={(p) => ctx.drop(p, { bench: true })} label="Unscheduled" className="w-72 shrink-0 overflow-y-auto border-r border-line bg-surface/40">
-      <header className="sticky top-0 z-10 flex items-start bg-bg/95 px-4 py-3">
-        <div className="flex-1">
-          <div className="text-sm font-medium">Unscheduled</div>
-          <div className="text-xs text-muted/50">{open.length} unscheduled · drag onto a day</div>
-        </div>
-        <IconBtn label="Hide Unscheduled" onClick={onHide} d="M4 5h16v14H4zM10 5v14M16 10l-2 2 2 2" />
-      </header>
-      <div className="space-y-4 px-2 pb-6">
-        {groups.map((g) => (
-          <div key={g.key}>
-            <div className="flex items-center gap-2 px-2 pb-1 text-xs text-muted/60">
-              {g.area && <AreaIcon icon={g.area.icon} color={g.area.color} className="size-3.5" />}
-              {g.area?.name ?? "Inbox"}
+                    <input
+                      type="checkbox"
+                      onChange={() => completeItem(item.id)}
+                      className="size-[18px] shrink-0 cursor-pointer accent-[#1F4D45]"
+                    />
+                    <button
+                      onClick={() => setOpenItem(item)}
+                      className="flex-1 truncate text-left text-sm text-[#252825]"
+                    >
+                      {item.title}
+                    </button>
+                    {area && (
+                      <span className="rounded-md bg-[#EAF1ED] px-2 py-1 text-[11px] font-medium text-[#1F4D45]">
+                        {area.name}
+                      </span>
+                    )}
+                    <span className="rounded-md bg-[#FCEEEA] px-2 py-1 text-[11px] font-medium text-[#B4422D]">
+                      {item.due_date}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
-            {g.items.map((i) => (
-              <MiniItem key={i.id} item={i} ctx={ctx} />
+          )}
+
+          {PARTS.map((p) => {
+            const list = byPart[p.id];
+            return (
+              <div key={p.id} className="mb-6">
+                <div className="mb-2 flex items-center justify-between rounded-lg bg-[#F3F6F5] px-3 py-2.5 text-sm font-semibold text-[#0B2436]">
+                  <span>
+                    {p.label} · {list.length}
+                  </span>
+                </div>
+                {list.length === 0 ? (
+                  <p className="px-2 py-1 text-xs text-[#64716D]">Open</p>
+                ) : (
+                  list.map((item) => {
+                    const area = item.area_id ? areaById.get(item.area_id) : null;
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex min-h-[46px] items-center gap-3 rounded-lg px-1.5 py-2 hover:bg-[#F7F7F5]"
+                      >
+                        <input
+                          type="checkbox"
+                          onChange={() => completeItem(item.id)}
+                          className="size-[18px] shrink-0 cursor-pointer accent-[#1F4D45]"
+                        />
+                        <button
+                          onClick={() => setOpenItem(item)}
+                          className="flex-1 truncate text-left text-sm text-[#252825]"
+                        >
+                          {item.title}
+                        </button>
+                        {item.repeat !== "never" && (
+                          <span className="rounded-md bg-[#F2F1ED] px-2 py-1 text-[11px] text-[#64716D]">
+                            ↻ {item.repeat}
+                          </span>
+                        )}
+                        {area && (
+                          <span className="rounded-md bg-[#EAF1ED] px-2 py-1 text-[11px] font-medium text-[#1F4D45]">
+                            {area.name}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Right Pane: 3-Day Calendar (24-Hour OR Morning/Midday/Evening Toggle) */}
+      <section className="flex flex-col overflow-hidden bg-white">
+        <header className="flex min-h-[72px] flex-wrap items-center justify-between gap-3 border-b border-[#E4E7E5] px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-[20px] font-semibold text-[#0B2436]">{fmtMonthYear(days[0])}</h2>
+            <button
+              onClick={() => setStartDate(addDays(startDate, -3))}
+              aria-label="Previous 3 days"
+              className="px-1.5 text-lg text-[#0B2436] hover:opacity-70"
+            >
+              ‹
+            </button>
+            <button
+              onClick={() => setStartDate(t)}
+              className="rounded-md bg-[#F2F1ED] px-2 py-1 text-[11px] font-medium text-[#64716D] hover:text-[#0B2436]"
+            >
+              Today
+            </button>
+            <button
+              onClick={() => setStartDate(addDays(startDate, 3))}
+              aria-label="Next 3 days"
+              className="px-1.5 text-lg text-[#0B2436] hover:opacity-70"
+            >
+              ›
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5">
+              <button
+                onClick={() => setCalMode("24h")}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                  calMode === "24h" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+                }`}
+              >
+                24 Hour
+              </button>
+              <button
+                onClick={() => setCalMode("slots")}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                  calMode === "slots" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+                }`}
+              >
+                Morning / Midday / Evening
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Day Column Headers */}
+        <div className="grid grid-cols-[58px_repeat(3,minmax(0,1fr))] border-b border-[#E4E7E5] px-2.5 text-center text-[13px]">
+          <div className="py-3.5 text-xs text-[#64716D]">EST</div>
+          {days.map((d) => {
+            const isToday = d === t;
+            return (
+              <div key={d} className={`py-3.5 ${isToday ? "font-semibold text-[#0B2436]" : "text-[#64716D]"}`}>
+                {fmtShortDay(d)}
+                <span
+                  className={`ml-1.5 inline-block rounded-lg px-2 py-0.5 text-xs ${
+                    isToday ? "bg-[#0B2436] text-white" : ""
+                  }`}
+                >
+                  {Number(d.slice(8))}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Full 24-Hour Scrollable Grid */}
+        {calMode === "24h" ? (
+          <div ref={calScrollRef} className="flex-1 overflow-y-auto px-2.5">
+            {Array.from({ length: 24 }, (_, h) => (
+              <div
+                key={h}
+                data-hour={h}
+                className="grid min-h-[64px] grid-cols-[58px_repeat(3,minmax(0,1fr))] border-b border-[#EEF0F1]"
+              >
+                <div className="py-2.5 pr-2 text-right text-xs text-[#87939E]">{fmtHour(h)}</div>
+                {days.map((d) => {
+                  const hourBlocks = blocks.filter(
+                    (b) => b.date === d && b.start_time && parseInt(b.start_time.slice(0, 2), 10) === h,
+                  );
+                  const hourEvents = gcalEvents.filter(
+                    (e) => e.start?.startsWith(d) && !e.all_day && new Date(e.start).getHours() === h,
+                  );
+                  const part: Part = h < 12 ? "morning" : h < 17 ? "afternoon" : "evening";
+                  return (
+                    <div
+                      key={d}
+                      onClick={() => {
+                        if (hourBlocks.length === 0 && hourEvents.length === 0) addTimeSlot(d, h, part);
+                      }}
+                      className="cursor-pointer space-y-1 border-l border-[#EEF0F1] p-1 hover:bg-[#FAFAF8]"
+                    >
+                      {hourEvents.map((e) => (
+                        <div
+                          key={e.id}
+                          className="rounded-lg border-l-4 border-[#B69B6C] bg-[#F8F5EF] px-2.5 py-2 text-[#0B2436]"
+                        >
+                          <div className="truncate text-[13px] font-semibold">{e.title}</div>
+                        </div>
+                      ))}
+                      {hourBlocks.map((b) => (
+                        <button
+                          key={b.id}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            setOpenBlock(b);
+                          }}
+                          className="w-full rounded-lg border-l-4 border-[#1F4D45] bg-[#EFF4F2] px-2.5 py-2 text-left text-[#0B2436]"
+                        >
+                          <div className="truncate text-[13px] font-semibold">{b.name}</div>
+                          <div className="text-[11px] text-[#64716D]">{b.length_min}m</div>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
             ))}
           </div>
-        ))}
-      </div>
-    </Drop>
+        ) : (
+          /* Morning / Midday / Evening Slots Grid */
+          <div className="flex-1 overflow-y-auto px-2.5">
+            {PARTS.map((p) => (
+              <div
+                key={p.id}
+                className="grid min-h-[160px] grid-cols-[78px_repeat(3,minmax(0,1fr))] border-b border-[#E4E7E5]"
+              >
+                <div className="bg-[#FAFAF8] px-2.5 py-4 text-right text-xs font-semibold text-[#64716D]">
+                  {p.label === "Afternoon" ? "Midday" : p.label}
+                </div>
+                {days.map((d) => {
+                  const slotBlocks = blocks.filter((b) => b.date === d && b.part_of_day === p.id);
+                  return (
+                    <div key={d} className="space-y-2 border-l border-[#EEF0F1] p-2">
+                      {slotBlocks.map((b) => (
+                        <button
+                          key={b.id}
+                          onClick={() => setOpenBlock(b)}
+                          className="w-full rounded-lg border-l-4 border-[#1F4D45] bg-[#EFF4F2] px-2.5 py-2 text-left text-[#0B2436]"
+                        >
+                          <div className="truncate text-[13px] font-semibold">{b.name}</div>
+                          <div className="text-[11px] text-[#64716D]">{b.length_min}m</div>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
+      {openBlock && <BlockSheet block={openBlock} areas={areas} onClose={() => setOpenBlock(null)} />}
+    </div>
   );
 }

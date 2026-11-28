@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "./supabase/client";
-import type { Area, AreaFocus, Block, Capture, FocusNote, Goal, Item, Project, ScheduleRule } from "./types";
+import type { Area, AreaFocus, AreaRole, Block, Capture, FocusNote, Goal, Item, Project, ScheduleRule } from "./types";
 
 export const db = () => createClient();
 
@@ -51,6 +51,11 @@ function useTable<T>(table: string, load: () => PromiseLike<{ data: T[] | null }
 export function useAreas() {
   const { rows, reload } = useTable<Area>("areas", () => db().from("areas").select("*").order("sort"));
   return { areas: rows ?? [], loading: rows === null, reload };
+}
+
+export function useAreaRoles() {
+  const { rows, reload } = useTable<AreaRole>("area_roles", () => db().from("area_roles").select("*").order("sort").order("created_at"));
+  return { roles: rows ?? [], loading: rows === null, reload };
 }
 
 export type ItemFilter = { inbox?: boolean; areaId?: string; goalId?: string; open?: boolean };
