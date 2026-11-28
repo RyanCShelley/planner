@@ -106,7 +106,7 @@ export default function ReviewPage() {
                       ))}
                       {dayBlocks.map((b) => (
                         <div key={b.id} className="truncate rounded border-l-2 border-[#1F4D45] bg-[#EAF1EF] px-1.5 py-0.5 text-[11px] font-medium text-[#1F4D45]">
-                          {b.title}
+                          {b.name}
                         </div>
                       ))}
                     </div>
