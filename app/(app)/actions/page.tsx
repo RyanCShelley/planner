@@ -41,7 +41,7 @@ export default function ActionsPage() {
   const { areas } = useAreas();
   const { items } = useItems();
   const { blocks } = useBlocks(days[0], days[DAYS - 1]);
-  // Unfinished actions in blocks from past days roll back onto the Work bench.
+  // Unfinished actions in blocks from past days roll back onto the Unscheduled.
   const { blocks: past } = useBlocks(addDays(today(), -60), addDays(today(), -1));
   const pastIds = new Set(past.map((b) => b.id));
   const [openItem, setOpenItem] = useState<Item | null>(null);
@@ -122,13 +122,13 @@ export default function ActionsPage() {
         <DayColumn date={days[mDay]} ctx={ctx} mobile />
       </div>
 
-      {/* Mac: Work bench + scrolling day columns */}
+      {/* Mac: Unscheduled + scrolling day columns */}
       <div className="hidden flex-1 overflow-hidden md:flex">
         {bench === "on" ? (
           <BenchColumn ctx={ctx} onHide={() => setBench("off")} />
         ) : (
           <div className="shrink-0 border-r border-line px-1 py-3">
-            <IconBtn label="Show Work bench" onClick={() => setBench("on")} d="M4 5h16v14H4zM10 5v14M14 10l2 2-2 2" />
+            <IconBtn label="Show Unscheduled" onClick={() => setBench("on")} d="M4 5h16v14H4zM10 5v14M14 10l2 2-2 2" />
           </div>
         )}
         <div className="flex flex-1 overflow-x-auto">
@@ -336,13 +336,13 @@ function BenchColumn({ ctx, onHide }: { ctx: Ctx; onHide: () => void }) {
     .map((g) => ({ ...g, items: open.filter((i) => (i.area_id ?? "inbox") === g.key) }))
     .filter((g) => g.items.length);
   return (
-    <Drop onDrop={(p) => ctx.drop(p, { bench: true })} label="Work bench" className="w-72 shrink-0 overflow-y-auto border-r border-line bg-surface/40">
+    <Drop onDrop={(p) => ctx.drop(p, { bench: true })} label="Unscheduled" className="w-72 shrink-0 overflow-y-auto border-r border-line bg-surface/40">
       <header className="sticky top-0 z-10 flex items-start bg-bg/95 px-4 py-3">
         <div className="flex-1">
-          <div className="text-sm font-medium">Work bench</div>
+          <div className="text-sm font-medium">Unscheduled</div>
           <div className="text-xs text-muted/50">{open.length} unscheduled · drag onto a day</div>
         </div>
-        <IconBtn label="Hide Work bench" onClick={onHide} d="M4 5h16v14H4zM10 5v14M16 10l-2 2 2 2" />
+        <IconBtn label="Hide Unscheduled" onClick={onHide} d="M4 5h16v14H4zM10 5v14M16 10l-2 2 2 2" />
       </header>
       <div className="space-y-4 px-2 pb-6">
         {groups.map((g) => (
