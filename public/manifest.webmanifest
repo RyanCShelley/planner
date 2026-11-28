@@ -1,9 +1,17 @@
 {
-  "name": "Planner",
-  "short_name": "Planner",
+  "name": "Helm",
+  "short_name": "Helm",
+  "description": "Small course corrections. A life on purpose.",
   "start_url": "/actions",
   "display": "standalone",
-  "background_color": "#0a0c0f",
-  "theme_color": "#0a0c0f",
-  "icons": []
+  "background_color": "#FFFFFF",
+  "theme_color": "#0B2436",
+  "icons": [
+    {
+      "src": "/brand/helm-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }
