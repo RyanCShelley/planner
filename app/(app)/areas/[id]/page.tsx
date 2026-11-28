@@ -3,7 +3,7 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AreaIcon, ICON_CHOICES } from "@/lib/icons";
-import { db, mutate, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
+import { db, mutate, useAreaRoles, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
 import { GoalCard, ProjectCard } from "@/components/plan-ui";
 import { AREA_COLORS, type Area, type Item } from "@/lib/types";
 import { QuickAdd } from "@/components/quick-add";
@@ -15,11 +15,14 @@ export default function AreaPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { areas, reload } = useAreas();
+  const { roles } = useAreaRoles();
   const { items } = useItems({ areaId: id });
   const { projects } = useProjects();
   const { goals } = useGoals();
   const area = areas.find((a) => a.id === id);
+  const areaRoles = roles.filter((r) => r.area_id === id);
   const [name, setName] = useState("");
+  const [newRole, setNewRole] = useState("");
   const [picker, setPicker] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [moveTo, setMoveTo] = useState<string>("");
@@ -31,6 +34,18 @@ export default function AreaPage() {
   async function update(patch: Partial<Area>) {
     await mutate(db().from("areas").update(patch).eq("id", id));
     reload();
+  }
+
+  async function addRole(e: React.FormEvent) {
+    e.preventDefault();
+    const title = newRole.trim();
+    if (!title) return;
+    setNewRole("");
+    await mutate(db().from("area_roles").insert({ area_id: id, name: title }));
+  }
+
+  async function removeRole(roleId: string) {
+    await mutate(db().from("area_roles").delete().eq("id", roleId));
   }
 
   // Projects and goals must belong to an area, so everything moves before the area goes.
@@ -95,6 +110,46 @@ export default function AreaPage() {
           </div>
         </div>
       )}
+
+      <section className="space-y-2.5 rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-[#64716D]">Roles in {area.name}</h2>
+          <span className="text-xs text-[#64716D]">{areaRoles.length}</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {areaRoles.map((r) => (
+            <span
+              key={r.id}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E4E7E5] bg-white px-3 py-1 text-sm font-medium text-[#0B2436]"
+            >
+              {r.name}
+              <button
+                type="button"
+                onClick={() => removeRole(r.id)}
+                aria-label={`Remove ${r.name}`}
+                className="text-xs text-[#64716D] hover:text-[#B4422D]"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <form onSubmit={addRole} className="flex gap-2 pt-1">
+          <input
+            value={newRole}
+            onChange={(e) => setNewRole(e.target.value)}
+            placeholder={`Add a role under ${area.name}…`}
+            className="flex-1 rounded-lg border border-[#E4E7E5] bg-white px-3 py-1.5 text-sm text-[#252825] outline-none focus:border-[#1F4D45]"
+          />
+          <button
+            type="submit"
+            disabled={!newRole.trim()}
+            className="rounded-lg bg-[#1F4D45] px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+          >
+            + Add Role
+          </button>
+        </form>
+      </section>
 
       <AreaFocusPanel key={id} area={area} />
 

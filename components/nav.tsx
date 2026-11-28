@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo, useState } from "react";
-import { db, mutate, useAreaRoles, useAreas, useItems, useProjects } from "@/lib/data";
+import { db, mutate, useAreaRoles, useAreas, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { AreaIcon } from "@/lib/icons";
 import { HelmMark, SidebarWaves, WaveDivider } from "./helm-mark";
@@ -14,6 +14,7 @@ const ICON: Record<string, string> = {
   bench: "M5 3h9l6 6v12H5z M14 3v6h6",
   projects: "M3 5h7l3 3h8v12H3z",
   review: "M12 4H4v17h17v-9 M8 12l4 4L22 5",
+  areas: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M16 8l-2 6-6 2 2-6z",
 };
 
 export const NAV = [
@@ -22,6 +23,7 @@ export const NAV = [
   { href: "/bench", label: "Notes", icon: "bench" },
   { href: "/projects", label: "Projects", icon: "projects" },
   { href: "/review", label: "Weekly Review", short: "Review", icon: "review" },
+  { href: "/areas", label: "Life Plan", icon: "areas" },
 ];
 
 function Icon({ name }: { name: string }) {
@@ -57,7 +59,10 @@ export function Sidebar() {
 
         <nav className="flex flex-col gap-1">
           {NAV.map((n) => {
-            const active = path.startsWith(n.href) || (n.href === "/projects" && path.startsWith("/goals"));
+            const active =
+              n.href === "/areas"
+                ? path === "/areas"
+                : path.startsWith(n.href) || (n.href === "/projects" && path.startsWith("/goals"));
             const count = counts[n.href];
             return (
               <Link
@@ -156,18 +161,22 @@ export function TabBar() {
 function AreaLinks({ path }: { path: string }) {
   const { areas } = useAreas();
   const { roles } = useAreaRoles();
-  const { projects } = useProjects();
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  const [addingAreaId, setAddingAreaId] = useState<string | null>(null);
+  const [newRoleName, setNewRoleName] = useState("");
 
   function toggle(id: string) {
     setOpenIds((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
   }
 
-  async function addSubRole(areaId: string, areaName: string) {
-    const name = window.prompt(`Add sub-role under ${areaName}:`);
-    if (!name?.trim()) return;
+  async function saveSubRole(e: React.FormEvent, areaId: string) {
+    e.preventDefault();
+    const name = newRoleName.trim();
+    if (!name) return;
+    setNewRoleName("");
+    setAddingAreaId(null);
     setOpenIds((prev) => ({ ...prev, [areaId]: true }));
-    await mutate(db().from("area_roles").insert({ area_id: areaId, name: name.trim() }));
+    await mutate(db().from("area_roles").insert({ area_id: areaId, name }));
   }
 
   return (
@@ -178,7 +187,7 @@ function AreaLinks({ path }: { path: string }) {
         </Link>
         <Link
           href="/areas"
-          title="Add Area"
+          title="Manage Areas"
           className="grid size-5 place-items-center rounded bg-white/10 text-xs text-white hover:bg-white/20"
         >
           +
@@ -187,9 +196,8 @@ function AreaLinks({ path }: { path: string }) {
       <div className="flex flex-col gap-2">
         {areas.map((a) => {
           const areaRoles = roles.filter((r) => r.area_id === a.id);
-          const areaProjects = projects.filter((p) => p.area_id === a.id && p.status !== "done");
-          const hasChildren = areaRoles.length > 0 || areaProjects.length > 0;
-          const isOpen = openIds[a.id] ?? hasChildren;
+          const isAdding = addingAreaId === a.id;
+          const isOpen = openIds[a.id] ?? areaRoles.length > 0;
           return (
             <div key={a.id}>
               <div className="group flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10">
@@ -206,16 +214,20 @@ function AreaLinks({ path }: { path: string }) {
                 </Link>
                 <div className="flex items-center gap-1">
                   <button
-                    onClick={() => addSubRole(a.id, a.name)}
-                    title={`Add sub-role under ${a.name}`}
+                    onClick={() => {
+                      setAddingAreaId(isAdding ? null : a.id);
+                      setNewRoleName("");
+                      setOpenIds((prev) => ({ ...prev, [a.id]: true }));
+                    }}
+                    title={`Add role under ${a.name}`}
                     className="rounded px-1 text-xs text-[#DCD5C3] opacity-70 hover:bg-white/10 hover:text-white hover:opacity-100"
                   >
                     +
                   </button>
-                  {hasChildren && (
+                  {areaRoles.length > 0 && (
                     <button
                       onClick={() => toggle(a.id)}
-                      aria-label={`Toggle ${a.name}`}
+                      aria-label={`Toggle ${a.name} roles`}
                       className="px-1 text-xs text-[#DCD5C3] hover:text-white"
                     >
                       {isOpen ? "⌄" : "›"}
@@ -223,30 +235,33 @@ function AreaLinks({ path }: { path: string }) {
                   )}
                 </div>
               </div>
-              {isOpen && hasChildren && (
+
+              {(isOpen && areaRoles.length > 0) || isAdding ? (
                 <div className="ml-6 mt-1 flex flex-col gap-1 border-l border-white/15 pl-2.5">
-                  {areaRoles.map((r) => (
-                    <Link
-                      key={r.id}
-                      href={`/areas/${a.id}`}
-                      className="truncate rounded py-0.5 text-[13px] text-[#D1DDE1] transition hover:text-white"
-                    >
-                      {r.name}
-                    </Link>
-                  ))}
-                  {areaProjects.map((p) => (
-                    <Link
-                      key={p.id}
-                      href={`/projects/${p.id}`}
-                      className={`truncate rounded py-0.5 text-[12.5px] transition ${
-                        path === `/projects/${p.id}` ? "font-semibold text-[#B69B6C]" : "text-[#9FB4BC] hover:text-white"
-                      }`}
-                    >
-                      ↳ {p.title}
-                    </Link>
-                  ))}
+                  {isOpen &&
+                    areaRoles.map((r) => (
+                      <Link
+                        key={r.id}
+                        href={`/areas/${a.id}`}
+                        className="truncate rounded py-0.5 text-[13px] text-[#D1DDE1] transition hover:text-white"
+                      >
+                        {r.name}
+                      </Link>
+                    ))}
+                  {isAdding && (
+                    <form onSubmit={(e) => saveSubRole(e, a.id)} className="mt-1 flex items-center gap-1">
+                      <input
+                        value={newRoleName}
+                        onChange={(e) => setNewRoleName(e.target.value)}
+                        onKeyDown={(e) => e.key === "Escape" && setAddingAreaId(null)}
+                        placeholder="Role name…"
+                        autoFocus
+                        className="w-full rounded bg-white/10 px-2 py-1 text-xs text-white outline-none placeholder:text-white/50 focus:bg-white/15"
+                      />
+                    </form>
+                  )}
                 </div>
-              )}
+              ) : null}
             </div>
           );
         })}
