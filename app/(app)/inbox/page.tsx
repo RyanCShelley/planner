@@ -25,6 +25,7 @@ export default function InboxPage() {
   const [projectId, setProjectId] = useState("");
   const [schedulePreset, setSchedulePreset] = useState<"morning" | "afternoon" | "pick" | "none">("none");
   const [dueDate, setDueDate] = useState("");
+  const [estMin, setEstMin] = useState<number>(30);
   const [cadence, setCadence] = useState<"once" | "repeating" | "ongoing">("once");
   const [saving, setSaving] = useState(false);
   const [suggestions, setSuggestions] = useState<Record<string, Suggestion>>({});
@@ -45,6 +46,7 @@ export default function InboxPage() {
     setProjectId("");
     setSchedulePreset("none");
     setDueDate(selected.due_date ?? "");
+    setEstMin(selected.est_min ?? 30);
     setCadence(selected.repeat !== "never" ? "repeating" : "once");
   }, [selected?.id, areas.length]);
 
@@ -102,6 +104,7 @@ export default function InboxPage() {
               area_id: targetArea,
               project_id: triageType === "project" && projectId ? projectId : null,
               due_date: resolvedDate,
+              est_min: estMin,
               repeat,
             })
             .eq("id", selected.id),
@@ -341,6 +344,25 @@ export default function InboxPage() {
                       className="min-h-[44px] w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-1.5 text-sm outline-none focus:border-[#1F4D45]"
                     />
                   )}
+                  <div className="space-y-1.5">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#64716D]">Time Estimate</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[15, 30, 45, 60, 90, 120].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setEstMin(m)}
+                          className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                            estMin === m
+                              ? "border-[#1F4D45] bg-[#EAF1EF] text-[#1F4D45]"
+                              : "border-[#E4E7E5] bg-[#FAFAF8] text-[#64716D] hover:text-[#0B2436]"
+                          }`}
+                        >
+                          {m < 60 ? `${m}m` : m % 60 === 0 ? `${m / 60}h` : `${Math.floor(m / 60)}h ${m % 60}m`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#F3F6F5] p-1">
                     {(["once", "repeating", "ongoing"] as const).map((c) => (
                       <button

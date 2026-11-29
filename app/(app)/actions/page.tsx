@@ -242,7 +242,7 @@ export default function TodayPage() {
     [items, t],
   );
   const todayItems = useMemo(
-    () => items.filter((i) => !i.done_at && (!i.due_date || i.due_date === t)),
+    () => items.filter((i) => !i.done_at && i.due_date === t),
     [items, t],
   );
 
@@ -487,9 +487,21 @@ export default function TodayPage() {
                                     {area.name}
                                   </span>
                                 )}
-                                <span className="inline-flex items-center gap-1 text-[11px] text-[#64716D] md:rounded-md md:bg-[#F2F1ED] md:px-2 md:py-1">
-                                  🕒 {est >= 60 ? `${est / 60}h` : `${est}m`}
-                                </span>
+                                <select
+                                  aria-label={`Time estimate for ${item.title}`}
+                                  value={est}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) =>
+                                    mutate(db().from("items").update({ est_min: Number(e.target.value) }).eq("id", item.id))
+                                  }
+                                  className="cursor-pointer rounded-md bg-[#F2F1ED] px-2 py-0.5 text-[11px] font-medium text-[#64716D] outline-none hover:text-[#0B2436] md:py-1"
+                                >
+                                  {[15, 30, 45, 60, 90, 120, 180].map((m) => (
+                                    <option key={m} value={m}>
+                                      🕒 {m < 60 ? `${m}m` : m % 60 === 0 ? `${m / 60}h` : `${Math.floor(m / 60)}h ${m % 60}m`}
+                                    </option>
+                                  ))}
+                                </select>
                                 {item.repeat !== "never" && (
                                   <span className="rounded-md bg-[#EAF1ED] px-2 py-0.5 text-[11px] text-[#1F4D45] md:py-1">
                                     ↻ {item.repeat}
