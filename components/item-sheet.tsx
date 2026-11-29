@@ -92,6 +92,12 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
             </label>
             <input value={d.title} onChange={(e) => set("title", e.target.value)} aria-label="Title" className={field + " font-semibold"} />
           </div>
+          <details className="rounded-xl border border-line">
+            <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">Notes</summary>
+            <div className="border-t border-line p-3">
+              <RichText value={d.notes ?? ""} onChange={(notes) => set("notes", notes || null)} label="Task notes" placeholder="Add notes…" />
+            </div>
+          </details>
           <TaskWhen date={d.due_date} time={d.due_time} onChange={(due_date, due_time) => setD((draft) => ({
             ...draft, due_date, due_time, block_id: due_date !== draft.due_date ? null : draft.block_id,
           }))} />
@@ -143,7 +149,6 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
                 <input type="checkbox" checked={d.must} onChange={(e) => set("must", e.target.checked)} className="size-5 accent-accent" />
                 Must do
               </label>
-              <RichText value={d.notes ?? ""} onChange={(notes) => set("notes", notes || null)} label="Notes" placeholder="Add notes…" />
             </div>
           </details>
           <details>

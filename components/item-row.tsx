@@ -3,8 +3,8 @@
 import { useId, useState } from "react";
 import type { Area, Item } from "@/lib/types";
 import { fmtLen, fmtTime, toHours } from "@/lib/blocks";
-import { dayLabel, today } from "@/lib/dates";
-import { completeItem, undoItemCompletion } from "@/lib/data";
+import { dayLabel, today, toISO } from "@/lib/dates";
+import { completeItem, undoItemCompletion, useCompletedItems } from "@/lib/data";
 
 type Select = { selected: Set<string>; toggle: (id: string) => void };
 type RowProps = {
@@ -21,8 +21,8 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
   const [busy, setBusy] = useState<"complete" | "schedule" | null>(null);
   const metadataId = useId();
   const area = areas.find((candidate) => candidate.id === item.area_id);
-  const overdue = item.due_date && item.due_date < today();
-  const hasMetadata = !!(item.due_time || (showDate && item.due_date) || area || item.est_min || item.repeat !== "never" || item.must);
+  const overdue = !item.done_at && item.due_date && item.due_date < today();
+  const hasMetadata = !!(item.done_at || item.due_time || (showDate && item.due_date) || area || item.est_min || item.repeat !== "never" || item.must);
 
   async function act(kind: "complete" | "schedule", action: () => Promise<unknown>) {
     if (busy) return;
@@ -56,8 +56,9 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
         {hasMetadata && (
           <span id={metadataId} className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
             {item.must && <span className="sr-only">Must do</span>}
-            {showDate && item.due_date && <span className={overdue ? "text-area-coral" : ""}>{dayLabel(item.due_date)}</span>}
-            {item.due_time && <span className="font-semibold text-button">{fmtTime(toHours(item.due_time))}</span>}
+            {item.done_at && <span>Completed · {dayLabel(toISO(new Date(item.done_at)))}</span>}
+            {showDate && !item.done_at && item.due_date && <span className={overdue ? "text-area-coral" : ""}>{dayLabel(item.due_date)}</span>}
+            {!item.done_at && item.due_time && <span className="font-semibold text-button">{fmtTime(toHours(item.due_time))}</span>}
             {area && <span>{area.name}</span>}
             {item.est_min ? <span>{fmtLen(item.est_min)}</span> : null}
             {item.repeat !== "never" && <span>Repeats</span>}
@@ -87,5 +88,25 @@ export function ItemList({ items, areas, onOpen, empty, select, onSchedule, sche
           scheduleLabel={scheduleLabel} showDate={showDate} />
       ))}
     </ul>
+  );
+}
+
+export function CompletedTasks({ areas, onOpen, todayOnly = false }: {
+  areas: Area[];
+  onOpen: (item: Item) => void;
+  todayOnly?: boolean;
+}) {
+  const { items, loading } = useCompletedItems(todayOnly);
+  return (
+    <details className="rounded-xl border border-line bg-surface">
+      <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">
+        {todayOnly ? "Completed today" : "Recently completed"}
+      </summary>
+      <div className="border-t border-line p-2">
+        {loading ? <p role="status" className="px-2 py-3 text-sm text-muted">Loading completed tasks…</p> : (
+          <ItemList items={items} areas={areas} onOpen={onOpen} empty="No completed tasks to show." />
+        )}
+      </div>
+    </details>
   );
 }

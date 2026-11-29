@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ItemList } from "@/components/item-row";
+import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { changed, convertItemToNote, db, mutate, showError, useAreas, useItems, useProjects } from "@/lib/data";
-import { today } from "@/lib/dates";
 import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import type { Item } from "@/lib/types";
 
@@ -197,9 +196,9 @@ export default function InboxPage() {
       )}
 
       {loading ? <p role="status" className="text-sm text-muted">Loading tasks…</p> : (
-        <ItemList items={items} areas={areas} onOpen={setEditing} empty={showAll ? "No open tasks." : "Inbox is empty."}
-          onSchedule={showAll ? undefined : (item) => mutate(db().from("items").update({ due_date: today() }).eq("id", item.id))} />
+        <ItemList items={items} areas={areas} onOpen={setEditing} empty={showAll ? "No open tasks." : "Inbox is empty."} />
       )}
+      <CompletedTasks areas={areas} onOpen={setEditing} />
       <ItemSheet item={editing} areas={areas} onClose={() => setEditing(null)} onSuggest={(item) => void organize(item)} />
     </div>
   );

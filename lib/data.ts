@@ -85,6 +85,21 @@ export function useItems(f: ItemFilter = {}) {
   return { items: rows ?? [], loading: rows === null, reload };
 }
 
+export function useCompletedItems(todayOnly: boolean) {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const since = todayOnly ? start.toISOString() : null;
+  const { rows } = useTable<Item>(
+    "items",
+    () => {
+      const query = db().from("items").select("*").not("done_at", "is", null).order("done_at", { ascending: false });
+      return since ? query.gte("done_at", since) : query.limit(50);
+    },
+    [since],
+  );
+  return { items: rows ?? [], loading: rows === null };
+}
+
 // Completing goes through the Python API so repeating items get their next instance.
 export const ITEM_COMPLETED = "planner:item-completed";
 

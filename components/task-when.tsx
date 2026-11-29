@@ -9,6 +9,9 @@ type WhenProps = {
   onChange: (date: string | null, time: string | null) => void;
 };
 
+const summary = "flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5 text-sm [&::-webkit-details-marker]:hidden";
+const picker = "min-h-11 w-full min-w-0 rounded-lg border border-line bg-bg px-2 text-base text-text";
+
 export function TaskWhen({ date, time, onChange }: WhenProps) {
   const current = today();
   const shortcuts = [
@@ -20,35 +23,42 @@ export function TaskWhen({ date, time, onChange }: WhenProps) {
   ] as const;
 
   return (
-    <details className="rounded-xl border border-line bg-surface">
-      <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">
-        When <span className="ml-2 font-normal text-muted">{date ? dayLabel(date) : "Anytime"}{time && date ? ` · ${fmtTime(toHours(time))}` : ""}</span>
-      </summary>
-      <div className="space-y-3 border-t border-line px-3 py-3">
-        <div className="flex flex-wrap gap-2">
-          {shortcuts.map(([label, target]) => (
-            <button
-              type="button"
-              key={label}
-              aria-pressed={date === target}
-              className="min-h-11 rounded-lg border border-line px-3 text-sm aria-pressed:border-accent aria-pressed:bg-accent/10"
-              onClick={() => onChange(target, target ? time : null)}
-            >{label}</button>
-          ))}
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="min-w-0 text-sm text-muted">
-            Date
-            <input type="date" value={date ?? ""} onChange={(e) => onChange(e.target.value || null, e.target.value ? time : null)}
-              className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-line bg-bg px-2 text-base text-text" />
-          </label>
-          <label className="min-w-0 text-sm text-muted">
-            Time
-            <input type="time" value={time?.slice(0, 5) ?? ""} onChange={(e) => onChange(date ?? current, e.target.value || null)}
-              className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-line bg-bg px-2 text-base text-text" />
-          </label>
-        </div>
+    <fieldset className="min-w-0">
+      <legend className="mb-1.5 text-sm font-semibold">Date &amp; time</legend>
+      <div className="divide-y divide-line rounded-xl border border-line bg-surface">
+        <details>
+          <summary aria-label="Choose date" aria-description={date ? dayLabel(date) : "No date"} className={summary}>
+            <span className="font-medium">Date</span>
+            <span className="text-muted">{date ? dayLabel(date) : "No date"} <span aria-hidden="true">▾</span></span>
+          </summary>
+          <div className="space-y-3 px-3 pb-3">
+            <div className="flex flex-wrap gap-2">
+              {shortcuts.map(([label, target]) => (
+                <button type="button" key={label} aria-pressed={date === target}
+                  className="min-h-11 rounded-lg border border-line px-3 text-sm aria-pressed:border-accent aria-pressed:bg-accent/10"
+                  onClick={() => onChange(target, target ? time : null)}>{label}</button>
+              ))}
+            </div>
+            <input aria-label="Date" type="date" value={date ?? ""}
+              onChange={(event) => onChange(event.target.value || null, event.target.value ? time : null)} className={picker} />
+          </div>
+        </details>
+        <details>
+          <summary aria-label="Choose time" aria-description={time ? fmtTime(toHours(time)) : "No time"} className={summary}>
+            <span className="font-medium">Time</span>
+            <span className="text-muted">{time ? fmtTime(toHours(time)) : "No time"} <span aria-hidden="true">▾</span></span>
+          </summary>
+          <div className="space-y-2 px-3 pb-3">
+            <input aria-label="Time" type="time" value={time?.slice(0, 5) ?? ""}
+              onChange={(event) => onChange(event.target.value ? (date ?? current) : date, event.target.value || null)} className={picker} />
+            {!date && <p className="text-xs text-muted">Choosing a time also sets the date to today.</p>}
+            {time && (
+              <button type="button" className="min-h-11 rounded-lg border border-line px-3 text-sm"
+                onClick={() => onChange(date, null)}>Clear time</button>
+            )}
+          </div>
+        </details>
       </div>
-    </details>
+    </fieldset>
   );
 }
