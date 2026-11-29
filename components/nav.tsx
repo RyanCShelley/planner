@@ -40,7 +40,7 @@ export function Sidebar() {
   const t = today();
 
   const counts = useMemo(() => {
-    const inbox = items.filter((i) => !i.done_at && !i.area_id).length;
+    const inbox = items.filter((i) => !i.done_at && !i.due_date && !i.block_id).length;
     const todayCount = items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t).length;
     return { "/inbox": inbox, "/actions": todayCount } as Record<string, number>;
   }, [items, t]);
@@ -99,7 +99,7 @@ export function TabBar() {
   const { items } = useItems();
   const [moreOpen, setMoreOpen] = useState(false);
 
-  const inboxCount = useMemo(() => items.filter((i) => !i.done_at && !i.area_id).length, [items]);
+  const inboxCount = useMemo(() => items.filter((i) => !i.done_at && !i.due_date && !i.block_id).length, [items]);
   const isMoreActive = path.startsWith("/review") || path.startsWith("/areas");
 
   return (

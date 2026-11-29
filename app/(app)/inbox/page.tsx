@@ -57,9 +57,9 @@ export default function InboxPage() {
       setProjectId(matchedProj?.id ?? "");
       setEstMin(sug.est_min ?? selected.est_min ?? 30);
     } else {
-      setTriageType("task");
-      setAreaId(areas[0]?.id ?? "");
-      setProjectId("");
+      setTriageType(selected.project_id ? "project" : "task");
+      setAreaId(selected.area_id ?? areas[0]?.id ?? "");
+      setProjectId(selected.project_id ?? "");
       setEstMin(selected.est_min ?? 30);
     }
     setDueDate(selected.due_date ?? "");
@@ -334,8 +334,8 @@ export default function InboxPage() {
         {suggestedCount > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7E5] bg-[#F8F5EF] px-4 py-2.5 md:px-6">
             <span className="text-xs font-medium text-[#0B2436]">
-              <span className="text-[#B69B6C]">✦</span> Helm suggested sorting for {suggestedCount} item
-              {suggestedCount === 1 ? "" : "s"}. Review below or approve all:
+              <span className="text-[#B69B6C]">✦</span> Helm suggested tags &amp; estimates for {suggestedCount} item
+              {suggestedCount === 1 ? "" : "s"} (items stay in Inbox until you set a date):
             </span>
             <button
               type="button"
@@ -343,7 +343,7 @@ export default function InboxPage() {
               disabled={applyingAll}
               className="rounded-full bg-[#1F4D45] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#286459] disabled:opacity-40"
             >
-              {applyingAll ? "Filing…" : "Approve & File All"}
+              {applyingAll ? "Applying…" : "Apply Tags & Estimates"}
             </button>
           </div>
         )}
@@ -358,13 +358,14 @@ export default function InboxPage() {
                 onClick={() => setBulkOpen(true)}
                 className="mt-4 rounded-full bg-[#1F4D45] px-4 py-2 text-xs font-semibold text-white"
               >
-                + Bulk Dump Tasks
+                + Bulk Capture
               </button>
             </div>
           ) : (
             items.map((item) => {
               const active = selected?.id === item.id;
               const sug = suggestions[item.id];
+              const area = item.area_id ? areas.find((a) => a.id === item.area_id) : null;
               return (
                 <button
                   key={item.id}
@@ -379,20 +380,38 @@ export default function InboxPage() {
                   }`}
                 >
                   <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#64716D]">
-                    <span>Capture</span>
+                    <span>{area ? "Ready to schedule" : "Capture"}</span>
                     <span>{new Date(item.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
                   </div>
                   <div className="text-sm font-medium leading-snug text-[#0B2436]">{item.title}</div>
-                  {sug && (
-                    <div className="mt-2 inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F8F5EF] px-2.5 py-0.5 text-[11px] font-medium text-[#0B2436]">
-                      <span className="text-[#B69B6C]">✦</span>
-                      <span>
-                        {sug.type} · {sug.area}
-                        {sug.project ? ` → ${sug.project}` : ""}
-                        {sug.est_min ? ` · ${sug.est_min}m` : ""}
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {area && (
+                      <span
+                        style={{
+                          color: `var(--area-${area.color})`,
+                          backgroundColor: `color-mix(in srgb, var(--area-${area.color}) 14%, white)`,
+                        }}
+                        className="rounded-md px-2 py-0.5 text-[11px] font-medium"
+                      >
+                        {area.name}
                       </span>
-                    </div>
-                  )}
+                    )}
+                    {item.est_min && (
+                      <span className="rounded-md bg-[#F2F1ED] px-2 py-0.5 text-[11px] font-medium text-[#64716D]">
+                        🕒 {item.est_min < 60 ? `${item.est_min}m` : item.est_min % 60 === 0 ? `${item.est_min / 60}h` : `${Math.floor(item.est_min / 60)}h ${item.est_min % 60}m`}
+                      </span>
+                    )}
+                    {sug && (
+                      <span className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F8F5EF] px-2.5 py-0.5 text-[11px] font-medium text-[#0B2436]">
+                        <span className="text-[#B69B6C]">✦</span>
+                        <span>
+                          {sug.type} · {sug.area}
+                          {sug.project ? ` → ${sug.project}` : ""}
+                          {sug.est_min ? ` · ${sug.est_min}m` : ""}
+                        </span>
+                      </span>
+                    )}
+                  </div>
                 </button>
               );
             })
