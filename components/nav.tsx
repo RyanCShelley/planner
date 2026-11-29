@@ -41,7 +41,7 @@ export function Sidebar() {
 
   const counts = useMemo(() => {
     const inbox = items.filter((i) => !i.done_at && !i.area_id).length;
-    const todayCount = items.filter((i) => !i.done_at && (!i.due_date || i.due_date <= t)).length;
+    const todayCount = items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t).length;
     return { "/inbox": inbox, "/actions": todayCount } as Record<string, number>;
   }, [items, t]);
 

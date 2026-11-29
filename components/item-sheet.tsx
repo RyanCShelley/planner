@@ -20,11 +20,25 @@ export function ItemSheet({ item, areas, onClose }: { item: Item | null; areas: 
 
   async function save() {
     if (!d) return;
-    const { id, title, notes, area_id, goal_id, project_id, due_date, repeat, repeat_days, must, block_id } = d;
-    await mutate(db()
-      .from("items")
-      .update({ title: title.trim() || "Untitled", notes, area_id, goal_id, project_id, due_date, repeat, repeat_days: repeat === "days" ? repeat_days : null, must, block_id })
-      .eq("id", id));
+    const { id, title, notes, area_id, goal_id, project_id, due_date, repeat, repeat_days, must, block_id, est_min } = d;
+    await mutate(
+      db()
+        .from("items")
+        .update({
+          title: title.trim() || "Untitled",
+          notes,
+          area_id,
+          goal_id,
+          project_id,
+          due_date,
+          repeat,
+          repeat_days: repeat === "days" ? repeat_days : null,
+          must,
+          block_id,
+          est_min: est_min ?? null,
+        })
+        .eq("id", id),
+    );
     onClose();
   }
   async function remove() {
@@ -45,6 +59,9 @@ export function ItemSheet({ item, areas, onClose }: { item: Item | null; areas: 
     else cur.add(n);
     set("repeat_days", [...cur].sort());
   };
+
+  const EST_OPTIONS = [15, 30, 45, 60, 90, 120, 180];
+  const fmtEst = (m: number) => (m < 60 ? `${m}m` : m % 60 === 0 ? `${m / 60}h` : `${Math.floor(m / 60)}h ${m % 60}m`);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-end bg-black/40 md:items-stretch" onClick={save}>
@@ -70,6 +87,21 @@ export function ItemSheet({ item, areas, onClose }: { item: Item | null; areas: 
             {areas.map((a) => (
               <Chip key={a.id} on={d.area_id === a.id} color={a.color} onClick={() => set("area_id", a.id)}>
                 {a.name}
+              </Chip>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <span className={label}>Time Estimate</span>
+          <div className="flex flex-wrap gap-1.5">
+            {EST_OPTIONS.map((m) => (
+              <Chip
+                key={m}
+                on={(d.est_min ?? 30) === m}
+                onClick={() => set("est_min", m)}
+              >
+                {fmtEst(m)}
               </Chip>
             ))}
           </div>
