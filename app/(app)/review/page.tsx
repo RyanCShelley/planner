@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useItems, useLifePlanDocs, useNotes, useProjects } from "@/lib/data";
+import { completeItem, db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useItems, useLifePlanDocs, useNotes, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
 import { askHelm, fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 
@@ -309,8 +309,18 @@ export default function ReviewPage() {
               </div>
               <div className="space-y-2">
                 {inboxItems.map((i) => (
-                  <div key={i.id} className="rounded-xl border border-[#E4E7E5] px-3.5 py-2.5 text-sm text-[#252825]">
-                    {i.title}
+                  <div key={i.id} className="flex items-center gap-3 rounded-xl border border-[#E4E7E5] px-3.5 py-2.5 text-sm text-[#252825]">
+                    <button
+                      type="button"
+                      aria-label={`Mark ${i.title} done`}
+                      onClick={() => completeItem(i.id)}
+                      className="grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.75px] border-[#9AA5A0] bg-white text-transparent transition hover:border-[#1F4D45] hover:bg-[#EAF1EF] hover:text-[#1F4D45]"
+                    >
+                      <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M2.5 6.2 5 8.7 9.5 3.5" />
+                      </svg>
+                    </button>
+                    <span className="flex-1">{i.title}</span>
                   </div>
                 ))}
                 {inboxItems.length === 0 && <p className="text-sm text-[#64716D]">Inbox is clear.</p>}
@@ -455,9 +465,21 @@ export default function ReviewPage() {
                   const daysOld = Math.max(0, Math.round((Date.now() - new Date(i.created_at).getTime()) / 86400000));
                   return (
                     <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4E7E5] px-4 py-3 text-sm">
-                      <div>
-                        <div className="font-medium text-[#0B2436]">{i.title}</div>
-                        <div className="text-[11px] text-[#64716D]">Parked {daysOld}d ago</div>
+                      <div className="flex items-start gap-3">
+                        <button
+                          type="button"
+                          aria-label={`Mark ${i.title} done`}
+                          onClick={() => completeItem(i.id)}
+                          className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.75px] border-[#9AA5A0] bg-white text-transparent transition hover:border-[#1F4D45] hover:bg-[#EAF1EF] hover:text-[#1F4D45]"
+                        >
+                          <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M2.5 6.2 5 8.7 9.5 3.5" />
+                          </svg>
+                        </button>
+                        <div>
+                          <div className="font-medium text-[#0B2436]">{i.title}</div>
+                          <div className="text-[11px] text-[#64716D]">Parked {daysOld}d ago</div>
+                        </div>
                       </div>
                       <div className="flex gap-1.5">
                         <button
