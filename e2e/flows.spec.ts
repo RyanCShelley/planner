@@ -76,6 +76,8 @@ test("tap an Inbox task to edit, then check it off and find it in completed hist
 
   const task = page.getByRole("button", { name: title, exact: true });
   const complete = page.getByRole("checkbox", { name: `Mark ${title} complete`, exact: true });
+  await expect(task).toBeVisible();
+  await expect(page.getByRole("button", { name: `Today for ${title}`, exact: true })).toHaveCount(0);
   if (info.project.name === "iphone") {
     await task.tap({ position: { x: 4, y: 18 } });
   } else {

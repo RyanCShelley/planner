@@ -4,7 +4,6 @@ import { useId, useState } from "react";
 import type { Area, Item } from "@/lib/types";
 import { fmtLen, fmtTime, toHours } from "@/lib/blocks";
 import { dayLabel, today, toISO } from "@/lib/dates";
-import { TaskCheckbox } from "./task-checkbox";
 import { completeItem, undoItemCompletion, useCompletedItems } from "@/lib/data";
 
 type Select = { selected: Set<string>; toggle: (id: string) => void };
@@ -39,12 +38,16 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
 
   return (
     <li className="flex min-h-14 items-center gap-1 px-1 py-1 sm:px-2">
-      <TaskCheckbox
-        checked={select ? select.selected.has(item.id) : busy === "complete" || !!item.done_at}
-        disabled={!select && !!busy}
-        onChange={() => select ? select.toggle(item.id) : void act("complete", () => item.done_at ? undoItemCompletion(item.id) : completeItem(item.id))}
-        aria-label={select ? `Select ${item.title}` : item.done_at ? `Reopen ${item.title}` : `Mark ${item.title} complete`}
-      />
+      <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
+        <input
+          type="checkbox"
+          checked={select ? select.selected.has(item.id) : busy === "complete" || !!item.done_at}
+          disabled={!select && !!busy}
+          onChange={() => select ? select.toggle(item.id) : void act("complete", () => item.done_at ? undoItemCompletion(item.id) : completeItem(item.id))}
+          aria-label={select ? `Select ${item.title}` : item.done_at ? `Reopen ${item.title}` : `Mark ${item.title} complete`}
+          className="size-5 cursor-pointer accent-accent"
+        />
+      </label>
       <button type="button" onClick={() => onOpen(item)} aria-label={item.title} aria-describedby={hasMetadata ? metadataId : undefined}
         className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 py-1 text-left">
         <span className={`break-words text-sm font-medium ${item.done_at ? "text-muted line-through" : ""}`}>
