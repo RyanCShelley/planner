@@ -69,7 +69,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     onClose();
   }
-  const { ref, error } = useMobileDialog(open, { panel: true, onClose: close });
+  const { ref, error } = useMobileDialog(open, { panel: "side", onClose: close });
 
   useEffect(() => {
     if (!open) return;

@@ -34,7 +34,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const busyClose = useRef(false);
   busyClose.current = busy;
-  const { ref, error } = useMobileDialog(true, { panel: true, onClose: () => { if (!busyClose.current) onClose(); } });
+  const { ref, error } = useMobileDialog(true, { panel: "card", onClose: () => { if (!busyClose.current) onClose(); } });
   const headingId = useId();
   const { projects } = useProjects();
 
@@ -80,7 +80,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
       ref={ref}
       aria-labelledby={headingId}
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
-      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:z-40 md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-none md:w-[25rem] md:rounded-none md:border-l md:border-line md:shadow-xl"
+      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:z-40 md:bottom-auto md:left-auto md:right-6 md:top-20 md:max-h-[calc(100dvh-7rem)] md:w-[28rem] md:rounded-2xl md:border md:border-line md:shadow-2xl"
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-1.5">
         <h2 id={headingId} className="font-semibold">Task</h2>

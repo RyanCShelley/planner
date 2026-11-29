@@ -10,9 +10,14 @@ const DESKTOP = "(min-width: 768px)";
 /**
  * Opens a <dialog> as a bottom sheet on iPhone (modal, sized to the visible viewport so the keyboard
  * never hides it). With `panel`, on Mac it opens instead as a non-modal right-hand panel: the list
- * beside it stays usable, Esc closes it and focus returns to whatever opened it.
+ * beside it stays usable, Esc closes it and focus returns to whatever opened it. A "card" floats over the
+ * calendar instead (Akiflow style), so the list keeps its full width.
  */
-export function useMobileDialog(open: boolean, { panel = false, onClose }: { panel?: boolean; onClose?: () => void } = {}) {
+export function useMobileDialog(open: boolean, { panel = false, onClose }: {
+  /** "side": a right-hand panel that the page makes room for. "card": a floating card over the calendar. */
+  panel?: false | "side" | "card";
+  onClose?: () => void;
+} = {}) {
   const ref = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState<string | null>(null);
   const closeRef = useRef(onClose);
@@ -29,7 +34,7 @@ export function useMobileDialog(open: boolean, { panel = false, onClose }: { pan
       else dialog.showModal();
     }
     if (asPanel) {
-      document.body.dataset.panel = "open";
+      if (panel === "side") document.body.dataset.panel = "open";
       dialog.querySelector<HTMLElement>("[autofocus], input:not([type=checkbox]), textarea, [contenteditable]")?.focus();
     }
     if (panel) window.dispatchEvent(new CustomEvent(PANEL_OPEN, { detail: token }));

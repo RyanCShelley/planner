@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
+import { DayCalendar, useMediaQuery } from "@/components/day-calendar";
 import { changed, convertItemToNote, db, mutate, showError, useAreas, useItems, useProjects } from "@/lib/data";
 import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import type { Item } from "@/lib/types";
@@ -24,6 +25,8 @@ export default function InboxPage() {
   const [applying, setApplying] = useState(false);
   const [suggestions, setSuggestions] = useState<Record<string, TriageSuggestion>>({});
   const [groupMode, setGroupMode] = useGroupMode("inbox");
+  // On a Mac-sized screen the Inbox sits beside the calendar, as in Akiflow.
+  const wide = useMediaQuery("(min-width: 1024px)");
 
   const inbox = openItems.filter((item) => !item.due_date && !item.block_id);
   const items = showAll ? openItems.filter((item) => !areaFilter || item.area_id === areaFilter) : inbox;
@@ -113,7 +116,8 @@ export default function InboxPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="lg:-m-8 lg:grid lg:h-[calc(100dvh-56px)] lg:grid-cols-[minmax(420px,1fr)_minmax(460px,1.15fr)] lg:overflow-hidden">
+    <div className="mx-auto max-w-3xl space-y-4 lg:w-full lg:max-w-none lg:overflow-y-auto lg:border-r lg:border-line lg:px-6 lg:py-6">
       <header className="relative flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{showAll ? "All Tasks" : "Inbox"}</h1>
         <div className="flex items-center gap-2">
@@ -206,6 +210,8 @@ export default function InboxPage() {
       )}
       <CompletedTasks areas={areas} onOpen={setEditing} activeId={editing?.id} />
       <ItemSheet item={editing} areas={areas} onClose={() => setEditing(null)} onSuggest={(item) => void organize(item)} />
+    </div>
+    {wide && <DayCalendar className="flex h-full min-h-0" onOpenItem={setEditing} />}
     </div>
   );
 }

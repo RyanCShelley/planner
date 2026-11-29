@@ -235,11 +235,12 @@ test("a link added in capture and in details survives saving and reopening", asy
   await noErrors(page);
 });
 
-test("on a Mac, details and capture open beside a list that stays usable", async ({ page }, info) => {
-  test.skip(info.project.name !== "mac", "Side panel is the desktop layout; iPhone uses a sheet.");
+test("on a Mac, Inbox sits beside the calendar, details pop up as a card, and the list stays usable", async ({ page }, info) => {
+  test.skip(info.project.name !== "mac", "Desktop layout; iPhone uses a sheet.");
   const first = uid("Panel first");
   const second = uid("Panel second");
   await page.goto("/inbox");
+  await expect(page.getByRole("button", { name: "Next day" })).toBeVisible();
   await captureOne(page, first);
   await captureOne(page, second);
 
@@ -266,8 +267,10 @@ test("on a Mac, details and capture open beside a list that stays usable", async
   // Quick Capture opens in the same place; opening a task swaps it out.
   await page.keyboard.press("ControlOrMeta+k");
   await expect(capture(page).getByRole("textbox", { name: "Task text" })).toBeFocused();
+  // Capture keeps the full-height right panel; details float as a card over the calendar.
   const captureBox = await capture(page).boundingBox();
-  expect(Math.round(captureBox!.x)).toBe(Math.round(panelBox!.x));
+  expect(Math.round(captureBox!.x + captureBox!.width)).toBe(1440);
+  expect(panelBox!.y).toBeGreaterThan(40);
   await page.screenshot({ path: "test-results/screens/mac-capture-panel.png" });
   await firstButton.click();
   await expect(capture(page)).toHaveCount(0);
