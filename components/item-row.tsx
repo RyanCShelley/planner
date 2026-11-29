@@ -5,7 +5,7 @@ import type { Area, Item } from "@/lib/types";
 import { fmtLen, fmtTime, toHours } from "@/lib/blocks";
 import { dayLabel, today, toISO } from "@/lib/dates";
 import { completeItem, undoItemCompletion, useCompletedItems } from "@/lib/data";
-import { AreaBadge, groupByArea } from "./area-badge";
+import { AreaBadge, AreaPill, groupByArea } from "./area-badge";
 
 type Select = { selected: Set<string>; toggle: (id: string) => void };
 type RowProps = {
@@ -28,7 +28,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
   const area = hideArea ? undefined : areas.find((candidate) => candidate.id === item.area_id);
   const active = activeId === item.id;
   const overdue = !item.done_at && item.due_date && item.due_date < today();
-  const hasMetadata = !!(item.done_at || item.due_time || (showDate && item.due_date) || area || item.est_min || item.repeat !== "never" || item.must);
+  const hasMetadata = !!(item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must);
 
   async function act(kind: "complete" | "schedule", action: () => Promise<unknown>) {
     if (busy) return;
@@ -55,10 +55,13 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
           className="size-5 cursor-pointer accent-accent"
         />
       </label>
-      <button type="button" onClick={() => onOpen(item)} aria-label={item.title} aria-describedby={hasMetadata ? metadataId : undefined}
+      <button type="button" onClick={() => onOpen(item)} aria-label={item.title} aria-describedby={[area && `${metadataId}-area`, hasMetadata && metadataId].filter(Boolean).join(" ") || undefined}
         className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 py-1 text-left">
-        <span className={`break-words text-sm font-medium ${item.done_at ? "text-muted line-through" : ""}`}>
-          {item.title}{item.must && <span aria-hidden="true" className="ml-1 text-area-amber">★</span>}
+        <span className="flex items-start justify-between gap-2">
+          <span className={`min-w-0 break-words text-sm font-medium ${item.done_at ? "text-muted line-through" : ""}`}>
+            {item.title}{item.must && <span aria-hidden="true" className="ml-1 text-area-amber">★</span>}
+          </span>
+          {area && <AreaPill area={area} id={`${metadataId}-area`} />}
         </span>
         {hasMetadata && (
           <span id={metadataId} className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
@@ -66,7 +69,6 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
             {item.done_at && <span>Completed · {dayLabel(toISO(new Date(item.done_at)))}</span>}
             {showDate && !item.done_at && item.due_date && <span className={overdue ? "text-area-coral" : ""}>{dayLabel(item.due_date)}</span>}
             {!item.done_at && item.due_time && <span className="font-semibold text-button">{fmtTime(toHours(item.due_time))}</span>}
-            {area && <AreaBadge area={area} />}
             {item.est_min ? <span>{fmtLen(item.est_min)}</span> : null}
             {item.repeat !== "never" && <span>Repeats</span>}
           </span>

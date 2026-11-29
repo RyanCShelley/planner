@@ -15,6 +15,17 @@ export function AreaBadge({ area, size = "sm" }: { area: Area; size?: "sm" | "md
   );
 }
 
+/** Compact area tag for task rows: a soft pill tinted with the area's color. */
+export function AreaPill({ area, id }: { area: Area; id?: string }) {
+  return (
+    <span id={id} title={area.name}
+      className="inline-block max-w-[9rem] shrink-0 truncate rounded-md px-2 py-0.5 text-xs font-medium leading-5 text-text"
+      style={{ backgroundColor: `color-mix(in srgb, var(--area-${area.color}) 28%, transparent)` }}>
+      {area.name}
+    </span>
+  );
+}
+
 export type AreaGroup = { key: string; area: Area | null; items: Item[] };
 
 /** Splits items by area in the user's area order. Unassigned (or a deleted area) comes last. */
