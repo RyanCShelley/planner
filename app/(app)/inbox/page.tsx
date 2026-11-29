@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
+import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { changed, convertItemToNote, db, mutate, showError, useAreas, useItems, useProjects } from "@/lib/data";
 import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import type { Item } from "@/lib/types";
@@ -22,6 +23,7 @@ export default function InboxPage() {
   const [organizing, setOrganizing] = useState(false);
   const [applying, setApplying] = useState(false);
   const [suggestions, setSuggestions] = useState<Record<string, TriageSuggestion>>({});
+  const [groupMode, setGroupMode] = useGroupMode("inbox");
 
   const inbox = openItems.filter((item) => !item.due_date && !item.block_id);
   const items = showAll ? openItems.filter((item) => !areaFilter || item.area_id === areaFilter) : inbox;
@@ -114,8 +116,11 @@ export default function InboxPage() {
     <div className="mx-auto max-w-3xl space-y-4">
       <header className="relative flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{showAll ? "All Tasks" : "Inbox"}</h1>
+        <div className="flex items-center gap-2">
+        <GroupToggle mode={groupMode} onChange={setGroupMode} />
         <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}
           className="min-h-11 min-w-11 rounded-xl border border-line bg-surface px-3 text-sm">Options</button>
+        </div>
         {menuOpen && (
           <div className="absolute right-0 top-full z-20 mt-1 grid min-w-44 rounded-xl border border-line bg-surface p-1 shadow-xl">
             <button className="min-h-11 px-3 text-left text-sm" type="button" onClick={() => {
@@ -196,9 +201,10 @@ export default function InboxPage() {
       )}
 
       {loading ? <p role="status" className="text-sm text-muted">Loading tasks…</p> : (
-        <ItemList items={items} areas={areas} onOpen={setEditing} empty={showAll ? "No open tasks." : "Inbox is empty."} />
+        <ItemList items={items} areas={areas} onOpen={setEditing} activeId={editing?.id} grouped={groupMode === "area"}
+          empty={showAll ? "No open tasks." : "Inbox is empty."} />
       )}
-      <CompletedTasks areas={areas} onOpen={setEditing} />
+      <CompletedTasks areas={areas} onOpen={setEditing} activeId={editing?.id} />
       <ItemSheet item={editing} areas={areas} onClose={() => setEditing(null)} onSuggest={(item) => void organize(item)} />
     </div>
   );

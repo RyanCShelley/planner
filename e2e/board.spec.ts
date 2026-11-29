@@ -11,6 +11,7 @@ test("Today quick-add creates a task and completing removes it", async ({ page }
   if (info.project.name === "iphone") {
     await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
     await page.getByRole("textbox", { name: "Task text" }).fill(title);
+    await page.getByRole("button", { name: /^Schedule:/ }).click();
     await page.getByLabel("Choose date", { exact: true }).click();
     await page.getByRole("button", { name: "Today", exact: true }).click();
     await page.getByRole("button", { name: "Schedule", exact: true }).click();

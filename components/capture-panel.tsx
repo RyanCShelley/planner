@@ -1,0 +1,335 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { db, mutate, useAreas } from "@/lib/data";
+import { extractImageList, transcribeAudio } from "@/lib/integrations";
+import { fmtTime, toHours } from "@/lib/blocks";
+import { dayLabel } from "@/lib/dates";
+import { AreaBadge } from "./area-badge";
+import { RichText } from "./rich-text";
+import { TaskWhen } from "./task-when";
+import { useMobileDialog } from "./use-mobile-dialog";
+
+export type CaptureMode = "text" | "voice" | "photo";
+type SaveAs = "task" | "note" | "idea" | "quote";
+type Control = "schedule" | "area" | "priority" | null;
+
+function escapeHtml(text: string) {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+/** One reviewed, nonblank line per task. List markers from photos and pastes are dropped. */
+export function draftLines(text: string) {
+  return text.split(/\r?\n/).map((line) => line.replace(/^\s*(?:[-•*]|\d+[.)])\s+/, "").trim()).filter(Boolean);
+}
+
+/** A dictated run of sentences becomes one proposed task per sentence, which can be edited before saving. */
+export function transcriptLines(text: string) {
+  return text.trim().split(/(?<=[.!?])\s+/).map((part) => part.replace(/[.]$/, "").trim()).filter(Boolean);
+}
+
+const chip = "inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line px-3 text-sm aria-expanded:border-accent";
+const tool = "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium disabled:opacity-50";
+
+/**
+ * Quick Capture: one draft holding task lines, notes and links, filled by typing, voice or a photo of a list.
+ * Mac: right-hand panel beside the list. iPhone: bottom sheet. The draft survives closing and failed saves.
+ */
+export function CapturePanel({ open, mode, onClose, onSaved }: {
+  open: boolean;
+  mode: CaptureMode;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const { areas } = useAreas();
+  const [text, setText] = useState("");
+  const [notes, setNotes] = useState("");
+  const [notesKey, setNotesKey] = useState(0);
+  const [date, setDate] = useState<string | null>(null);
+  const [time, setTime] = useState<string | null>(null);
+  const [areaId, setAreaId] = useState<string | null>(null);
+  const [must, setMust] = useState(false);
+  const [saveAs, setSaveAs] = useState<SaveAs>("task");
+  const [control, setControl] = useState<Control>(null);
+  const [saving, setSaving] = useState(false);
+  const [voice, setVoice] = useState<"idle" | "recording" | "transcribing">("idle");
+  const [recordSecs, setRecordSecs] = useState(0);
+  const [reading, setReading] = useState(false);
+  const [toolError, setToolError] = useState<{ tool: "voice" | "photo"; message: string } | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const voiceRef = useRef<HTMLButtonElement>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
+  // Ids are chosen here, so retrying a save whose response was lost can never create duplicates.
+  const pending = useRef<{ key: string; ids: string[] } | null>(null);
+
+  function close() {
+    if (saving) return;
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+    onClose();
+  }
+  const { ref, error } = useMobileDialog(open, { panel: true, onClose: close });
+
+  useEffect(() => {
+    if (!open) return;
+    setToolError(null);
+    const target = mode === "voice" ? voiceRef.current : mode === "photo" ? photoRef.current : textRef.current;
+    requestAnimationFrame(() => target?.focus());
+  }, [open, mode]);
+
+  useEffect(() => {
+    if (voice !== "recording") return;
+    setRecordSecs(0);
+    const id = setInterval(() => setRecordSecs((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [voice]);
+
+  const lines = draftLines(text);
+  const area = areas.find((candidate) => candidate.id === areaId) ?? null;
+  const toNotes = saveAs === "note" || saveAs === "quote";
+  const busy = saving || voice !== "idle" || reading;
+
+  function append(more: string[]) {
+    if (!more.length) return;
+    setText((prev) => [prev.trimEnd(), ...more].filter(Boolean).join("\n"));
+    requestAnimationFrame(() => textRef.current?.focus());
+  }
+
+  async function toggleVoice() {
+    setToolError(null);
+    if (voice === "recording") {
+      recorderRef.current?.stop();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      chunksRef.current = [];
+      recorder.ondataavailable = (event) => event.data.size > 0 && chunksRef.current.push(event.data);
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || chunksRef.current[0]?.type });
+        if (!blob.size) return setVoice("idle");
+        setVoice("transcribing");
+        try {
+          const heard = transcriptLines(await transcribeAudio(blob));
+          if (heard.length) append(heard);
+          else setToolError({ tool: "voice", message: "Nothing was heard. Try again." });
+        } catch {
+          setToolError({ tool: "voice", message: "Couldn't transcribe. Your draft is unchanged; try again." });
+        } finally {
+          setVoice("idle");
+        }
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setVoice("recording");
+    } catch {
+      setVoice("idle");
+      setToolError({ tool: "voice", message: "Microphone unavailable. Allow microphone access for Helm, or type instead." });
+    }
+  }
+
+  async function readPhoto(event: React.ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setToolError(null);
+    setReading(true);
+    try {
+      const found = (await extractImageList(file)).map((line) => line.trim()).filter(Boolean);
+      if (found.length) append(found);
+      else setToolError({ tool: "photo", message: "No list was found in that photo." });
+    } catch {
+      setToolError({ tool: "photo", message: "Couldn't read the photo. Your draft is unchanged; try again." });
+    } finally {
+      input.value = "";
+      setReading(false);
+    }
+  }
+
+  async function save(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (!lines.length || busy) return;
+    setSaving(true);
+    try {
+      let ok: boolean;
+      let message: string;
+      if (toNotes) {
+        const title = lines[0].slice(0, 80);
+        const rest = lines.slice(1).map((line) => `<p>${escapeHtml(line)}</p>`).join("");
+        const body = rest + (notes || "") || `<p>${escapeHtml(lines[0])}</p>`;
+        ok = await mutate(db().from("notes").insert({ title, body, kind: saveAs, area_id: areaId }));
+        message = saveAs === "quote" ? "Saved quote to Notes" : "Saved to Notes";
+      } else {
+        const fields = { notes: notes || null, area_id: areaId, must, due_date: date, due_time: date ? time : null };
+        const key = JSON.stringify([lines, fields]);
+        if (pending.current?.key !== key) pending.current = { key, ids: lines.map(() => crypto.randomUUID()) };
+        const ids = pending.current.ids;
+        ok = await mutate(db().from("items").upsert(lines.map((title, index) => ({ id: ids[index], title, ...fields })),
+          { onConflict: "id", ignoreDuplicates: true }));
+        const count = lines.length === 1 ? "Task" : `${lines.length} tasks`;
+        message = date ? `${count} scheduled for ${dayLabel(date)}` : `${count === "Task" ? "Saved" : `Saved ${count}`} to Inbox`;
+      }
+      if (!ok) return; // The draft stays as it was; the error shows in the panel.
+      pending.current = null;
+      setText("");
+      setNotes("");
+      setNotesKey((k) => k + 1);
+      setDate(null);
+      setTime(null);
+      setAreaId(null);
+      setMust(false);
+      setSaveAs("task");
+      setControl(null);
+      onSaved(message);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const toggle = (next: Exclude<Control, null>) => setControl((current) => (current === next ? null : next));
+  const scheduleLabel = date ? `${dayLabel(date)}${time ? ` · ${fmtTime(toHours(time))}` : ""}` : "Schedule";
+  const saveLabel = saving ? "Saving…"
+    : toNotes ? "Save to Notes"
+    : lines.length > 1 ? `Save ${lines.length} tasks`
+    : date ? "Schedule" : "Save to Inbox";
+
+  if (!open) return null;
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="capture-title"
+      onCancel={(event) => { event.preventDefault(); close(); }}
+      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:z-40 md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-none md:w-[25rem] md:rounded-none md:border-l md:border-line md:shadow-xl"
+    >
+      <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
+        <header className="flex shrink-0 items-center justify-between border-b border-line px-4 py-1.5">
+          <h2 id="capture-title" className="font-semibold">Quick Capture</h2>
+          <button type="button" aria-label="Close capture" disabled={saving} onClick={close}
+            className="min-h-11 min-w-11 rounded-lg text-xl hover:bg-bg">×</button>
+        </header>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4">
+          <div>
+            <textarea
+              ref={textRef}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                // Mac: Enter saves and Shift+Enter starts another task. iPhone: Return starts another task.
+                const touch = window.matchMedia("(pointer: coarse)").matches;
+                if (event.key === "Enter" && !event.shiftKey && !touch && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  void save();
+                }
+              }}
+              rows={3}
+              aria-label="Task text"
+              aria-describedby="capture-hint"
+              placeholder="What's on your mind?"
+              className="w-full resize-y rounded-xl border border-line bg-bg p-3 text-base leading-relaxed outline-none focus:border-accent"
+            />
+            <p id="capture-hint" className="px-1 text-xs text-muted">One task per line.</p>
+          </div>
+
+          {lines.length > 1 && (
+            <div aria-live="polite" className="rounded-xl border border-line bg-bg p-3">
+              <p className="text-sm font-semibold">{toNotes ? "Saves as one note" : `${lines.length} tasks will be saved`}</p>
+              {!toNotes && (
+                <ol aria-label="Tasks to save" className="mt-1 list-decimal space-y-0.5 pl-5 text-sm">
+                  {lines.map((line, index) => <li key={index} className="break-words">{line}</li>)}
+                </ol>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button ref={voiceRef} type="button" onClick={() => void toggleVoice()} disabled={saving || reading || voice === "transcribing"}
+                aria-label={voice === "recording" ? "Stop recording" : "Start voice recording"}
+                className={`${tool} ${voice === "recording" ? "border-area-coral text-area-coral" : ""}`}>
+                <span aria-hidden="true">🎤</span>
+                {voice === "recording" ? `Stop · 0:${String(recordSecs).padStart(2, "0")}` : voice === "transcribing" ? "Transcribing…" : "Voice"}
+              </button>
+              <label className={`${tool} cursor-pointer focus-within:outline ${saving || voice !== "idle" ? "pointer-events-none opacity-50" : ""}`}>
+                <span aria-hidden="true">📷</span>
+                {reading ? "Reading photo…" : "Photo"}
+                <input ref={photoRef} type="file" accept="image/*" capture="environment" onChange={readPhoto}
+                  disabled={saving || reading || voice !== "idle"} aria-label="Upload photo list" className="sr-only" />
+              </label>
+            </div>
+            {toolError && <p role="alert" className="text-sm text-area-coral">{toolError.message}</p>}
+          </div>
+
+          <div className="rounded-xl border border-line bg-bg p-3">
+            <RichText key={notesKey} value={notes} onChange={setNotes} label="Notes and links" placeholder="Notes or links (optional)" minimal />
+            {!toNotes && lines.length > 1 && notes && <p className="mt-1 text-xs text-muted">Notes are added to each task.</p>}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {!toNotes && (
+              <button type="button" className={chip} aria-expanded={control === "schedule"} aria-label={`Schedule: ${date ? scheduleLabel : "not scheduled"}`}
+                onClick={() => toggle("schedule")}>
+                <span aria-hidden="true">📅</span>{scheduleLabel}
+              </button>
+            )}
+            <button type="button" className={chip} aria-expanded={control === "area"} aria-label={`Area: ${area?.name ?? "none"}`}
+              onClick={() => toggle("area")}>
+              {area ? <AreaBadge area={area} size="md" /> : <>Area</>}
+            </button>
+            {!toNotes && (
+              <button type="button" className={chip} aria-expanded={control === "priority"} aria-label={`Priority: ${must ? "Must do" : "normal"}`}
+                onClick={() => toggle("priority")}>
+                <span aria-hidden="true" className={must ? "text-area-amber" : "text-muted"}>★</span>{must ? "Must do" : "Priority"}
+              </button>
+            )}
+          </div>
+
+          {control === "schedule" && !toNotes && (
+            <TaskWhen date={date} time={time} onChange={(nextDate, nextTime) => { setDate(nextDate); setTime(nextTime); }} />
+          )}
+          {control === "area" && (
+            <div role="group" aria-label="Choose area" className="flex flex-wrap gap-2">
+              <button type="button" aria-pressed={!areaId} onClick={() => setAreaId(null)}
+                className="min-h-11 rounded-lg border border-line px-3 text-sm aria-pressed:border-accent">No area</button>
+              {[...areas].sort((a, b) => a.sort - b.sort).map((candidate) => (
+                <button key={candidate.id} type="button" aria-pressed={areaId === candidate.id} aria-label={candidate.name}
+                  onClick={() => setAreaId(candidate.id)}
+                  className="min-h-11 rounded-lg border border-line px-3 aria-pressed:border-accent aria-pressed:bg-accent/10">
+                  <AreaBadge area={candidate} size="md" />
+                </button>
+              ))}
+            </div>
+          )}
+          {control === "priority" && !toNotes && (
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={must} onChange={(event) => setMust(event.target.checked)} className="size-5 accent-accent" />
+              Must do
+            </label>
+          )}
+        </div>
+        <footer className="shrink-0 space-y-2 border-t border-line bg-surface px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          {error && <p role="alert" className="text-sm text-area-coral">{error} Your draft is still here; try again.</p>}
+          <div className="flex items-center gap-2">
+            <label className="flex min-h-11 shrink-0 items-center gap-1.5 text-sm text-muted">
+              Save as
+              <select value={saveAs} onChange={(event) => setSaveAs(event.target.value as SaveAs)}
+                className="min-h-11 rounded-lg border border-line bg-bg px-2 text-base text-text">
+                <option value="task">Task</option>
+                <option value="idea">Idea</option>
+                <option value="note">Note</option>
+                <option value="quote">Quote</option>
+              </select>
+            </label>
+            <button type="submit" disabled={busy || !lines.length}
+              className="min-h-11 flex-1 rounded-xl bg-button px-4 text-sm font-semibold text-white disabled:opacity-50">
+              {saveLabel}
+            </button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
+  );
+}

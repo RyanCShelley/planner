@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BlockSheet } from "@/components/block-sheet";
 import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
+import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { db, mutate, openAskHelm, useAreas, useBlocks, useItems } from "@/lib/data";
 import { addDays, nextMonday, today } from "@/lib/dates";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
@@ -172,6 +173,7 @@ export default function TodayPage() {
   const [calMode, setCalMode] = useState<"agenda" | "24h" | "slots">("24h");
   const [quickText, setQuickText] = useState("");
   const [openItem, setOpenItem] = useState<Item | null>(null);
+  const [groupMode, setGroupMode] = useGroupMode("today");
   const [openBlock, setOpenBlock] = useState<Block | null>(null);
   const [openGcal, setOpenGcal] = useState<{ event: CalendarEvent; dayIso: string; startMin: number; endMin: number } | null>(null);
   const [gcalEvents, setGcalEvents] = useState<CalendarEvent[]>([]);
@@ -381,28 +383,36 @@ export default function TodayPage() {
           </form>
 
           <div className="space-y-5">
-            {overdue.length + todayItems.length > 0 && (
-              <button type="button" className="min-h-11 rounded-lg px-2 text-sm font-medium text-button lg:hidden"
-                onClick={() => openAskHelm("Help me plan my tasks for today.")}>Ask Helm to plan today</button>
-            )}
-            {[
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {overdue.length + todayItems.length > 0 ? (
+                <button type="button" className="min-h-11 rounded-lg px-2 text-sm font-medium text-button lg:invisible"
+                  onClick={() => openAskHelm("Help me plan my tasks for today.")}>Ask Helm to plan today</button>
+              ) : <span />}
+              <GroupToggle mode={groupMode} onChange={setGroupMode} />
+            </div>
+            {/* Grouped by area, today's tasks stay in time order (timed first) so the day can still be planned. */}
+            {(groupMode === "area" ? [
+              { label: "Overdue", tasks: overdue },
+              { label: "Today", tasks: [...timed, ...anytime] },
+            ] : [
               { label: "Overdue", tasks: overdue },
               { label: "Timed", tasks: timed },
               { label: "Anytime", tasks: anytime },
-            ].filter(({ tasks }) => tasks.length > 0).map(({ label, tasks }) => (
+            ]).filter(({ tasks }) => tasks.length > 0).map(({ label, tasks }) => (
               <section key={label} aria-label={label} className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className={`font-semibold ${label === "Overdue" ? "text-area-coral" : ""}`}>{label}</h2>
                   <span className="text-xs text-muted">{fmtTotalMin(tasks)}</span>
                 </div>
                 <ItemList items={tasks} areas={areas} onOpen={setOpenItem} showDate={label === "Overdue"}
+                  activeId={openItem?.id} grouped={groupMode === "area" && label !== "Overdue"}
                   scheduleLabel="Next week" onSchedule={label !== "Overdue" ? undefined : (item) => mutate(db().from("items").update({
                     due_date: nextMonday(t), block_id: null,
                   }).eq("id", item.id))} />
               </section>
             ))}
             {!overdue.length && !todayItems.length && <p className="text-sm text-muted">No tasks planned for today.</p>}
-            <CompletedTasks areas={areas} onOpen={setOpenItem} todayOnly />
+            <CompletedTasks areas={areas} onOpen={setOpenItem} activeId={openItem?.id} todayOnly />
           </div>
         </div>
       </section>

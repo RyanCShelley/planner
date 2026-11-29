@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
 import { completeItem, convertItemToNote, db, mutate, undoItemCompletion, useBlocks, useGoals, useProjects } from "@/lib/data";
@@ -9,6 +9,7 @@ import { fmtLen, PARTS } from "@/lib/blocks";
 import { TaskWhen } from "./task-when";
 import { RichText } from "./rich-text";
 import { useMobileDialog } from "./use-mobile-dialog";
+import { AreaBadge } from "./area-badge";
 
 const field = "min-h-11 min-w-0 w-full rounded-lg border border-line bg-bg px-3 py-2 text-base outline-none focus:border-accent";
 const label = "mb-1 block text-sm text-muted";
@@ -31,7 +32,9 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
   const [d, setD] = useState(item);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const { ref, error } = useMobileDialog(true);
+  const busyClose = useRef(false);
+  busyClose.current = busy;
+  const { ref, error } = useMobileDialog(true, { panel: true, onClose: () => { if (!busyClose.current) onClose(); } });
   const headingId = useId();
   const { projects } = useProjects();
 
@@ -77,14 +80,14 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
       ref={ref}
       aria-labelledby={headingId}
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
-      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[25rem] md:rounded-none"
+      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:z-40 md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-none md:w-[25rem] md:rounded-none md:border-l md:border-line md:shadow-xl"
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-1.5">
         <h2 id={headingId} className="font-semibold">Task</h2>
         <button type="button" aria-label="Close task" disabled={busy} className="min-h-11 min-w-11 rounded-lg text-xl hover:bg-bg" onClick={onClose}>×</button>
       </header>
       <form onSubmit={(event) => { event.preventDefault(); void run(persist); }} className="flex min-h-0 flex-1 flex-col">
-        <div className="space-y-3 overflow-y-auto overscroll-contain px-4 py-4">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4">
           <div className="flex items-center gap-2">
             <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
               <input type="checkbox" aria-label={d.done_at ? "Reopen task" : "Mark complete"} checked={!!d.done_at} disabled={busy}
@@ -92,7 +95,10 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
             </label>
             <input value={d.title} onChange={(e) => set("title", e.target.value)} aria-label="Title" className={field + " font-semibold"} />
           </div>
-          <details className="rounded-xl border border-line">
+          {areas.find((area) => area.id === d.area_id) && (
+            <p className="-mt-1 pl-12"><AreaBadge area={areas.find((area) => area.id === d.area_id)!} /></p>
+          )}
+          <details className="rounded-xl border border-line" open={!!item.notes || undefined}>
             <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">Notes</summary>
             <div className="border-t border-line p-3">
               <RichText value={d.notes ?? ""} onChange={(notes) => set("notes", notes || null)} label="Task notes" placeholder="Add notes…" />
