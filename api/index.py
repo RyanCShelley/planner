@@ -4,7 +4,9 @@ Google Calendar, AI, push). Runs as a Vercel Python function; locally on :8000.
 Database calls go through Supabase's REST API with the caller's own token, so
 row-level security applies exactly as it does in the browser."""
 
+import base64
 import calendar
+import json
 import os
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
@@ -12,12 +14,13 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import jwt
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel
 
 TZ = ZoneInfo("America/New_York")
 
-app = FastAPI(title="Planner API", docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(title="Helm API", docs_url="/api/docs", openapi_url="/api/openapi.json")
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -59,7 +62,7 @@ def rest(token: str) -> httpx.Client:
             "Authorization": f"Bearer {token}",
             "Prefer": "return=representation",
         },
-        timeout=10,
+        timeout=15,
     )
 
 
@@ -95,11 +98,117 @@ def next_due(repeat: str, repeat_days: list[int] | None, base: date) -> date | N
     return None
 
 
+# --- Models ------------------------------------------------------------------
+
+class CalendarConnectPayload(BaseModel):
+    access_token: str
+    refresh_token: str | None = None
+    expires_in: int = 3600
+
+
+class AskPayload(BaseModel):
+    question: str
+
+
+class TriagePayload(BaseModel):
+    text: str
+
+
+class ChunkPayload(BaseModel):
+    project_title: str
+    lines: list[str]
+    start_date: str | None = None
+    finish_date: str | None = None
+
+
+class PushSubscribePayload(BaseModel):
+    endpoint: str
+    p256dh: str
+    auth: str
+    device_label: str | None = None
+
+
+class PushTestPayload(BaseModel):
+    title: str = "Helm"
+    body: str = "Notifications are live on this device."
+    url: str = "/actions"
+
+
+# --- LLM Helper (Vercel AI Gateway primary, Anthropic direct fallback) -------
+
+TASK_MODELS = {
+    "ask": ("HELM_MODEL_ASK", "anthropic/claude-sonnet-4"),
+    "triage": ("HELM_MODEL_TRIAGE", "openai/gpt-4o-mini"),
+    "chunk": ("HELM_MODEL_CHUNK", "anthropic/claude-sonnet-4"),
+    "vision": ("HELM_MODEL_VISION", "anthropic/claude-sonnet-4"),
+}
+
+
+def _call_llm(task: str, system: str, user_content: str | list[dict], max_tokens: int = 1024) -> str:
+    env_var, default_model = TASK_MODELS.get(task, ("HELM_MODEL_ASK", "anthropic/claude-sonnet-4"))
+    model = os.environ.get(env_var, default_model)
+
+    # 1. Preferred: Vercel AI Gateway (single key, switch models per task via env vars)
+    gateway_key = os.environ.get("AI_GATEWAY_API_KEY")
+    if gateway_key:
+        r = httpx.post(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {gateway_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": model,
+                "max_tokens": max_tokens,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user_content},
+                ],
+            },
+            timeout=30,
+        )
+        if r.status_code >= 400:
+            raise HTTPException(502, f"Vercel AI Gateway error: {r.text}")
+        return (r.json()["choices"][0]["message"]["content"] or "").strip()
+
+    # 2. Fallback: Direct Anthropic API
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise HTTPException(503, "Set AI_GATEWAY_API_KEY (recommended) or ANTHROPIC_API_KEY in Vercel")
+    anthropic_model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
+    r = httpx.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        },
+        json={
+            "model": anthropic_model,
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": user_content}],
+        },
+        timeout=30,
+    )
+    if r.status_code >= 400:
+        raise HTTPException(502, f"Anthropic API error: {r.text}")
+    blocks = r.json().get("content", [])
+    return "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+
+
 # --- Routes ------------------------------------------------------------------
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"ok": True}
+    return {
+        "ok": True,
+        "vercel_ai_gateway": bool(os.environ.get("AI_GATEWAY_API_KEY")),
+        "anthropic": bool(os.environ.get("ANTHROPIC_API_KEY")),
+        "openai_whisper": bool(os.environ.get("OPENAI_API_KEY")),
+        "google_calendar": bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")),
+        "web_push": bool(os.environ.get("VAPID_PRIVATE_KEY") and os.environ.get("NEXT_PUBLIC_VAPID_PUBLIC_KEY")),
+    }
 
 
 @app.post("/api/items/{item_id}/complete")
@@ -122,3 +231,268 @@ def complete_item(item_id: str, token: str = Depends(current_token)) -> dict:
             c.post("/items", json={**{k: item[k] for k in keep}, "due_date": nxt.isoformat()}).raise_for_status()
 
     return {"next_due": nxt.isoformat() if nxt else None}
+
+
+# --- Google Calendar ---------------------------------------------------------
+
+@app.post("/api/calendar/connect")
+def calendar_connect(payload: CalendarConnectPayload, token: str = Depends(current_token)) -> dict:
+    """Persist Google Calendar OAuth tokens for the signed-in user."""
+    expires_at = (datetime.now(timezone.utc) + timedelta(seconds=payload.expires_in)).isoformat()
+    row = {
+        "provider": "google_calendar",
+        "access_token": payload.access_token,
+        "expires_at": expires_at,
+    }
+    if payload.refresh_token:
+        row["refresh_token"] = payload.refresh_token
+    with rest(token) as c:
+        r = c.post(
+            "/user_integrations",
+            params={"on_conflict": "user_id,provider"},
+            headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+            json=row,
+        )
+        r.raise_for_status()
+    return {"connected": True}
+
+
+def _refresh_google_token(c: httpx.Client, integration: dict) -> str:
+    refresh_token = integration.get("refresh_token")
+    client_id = os.environ.get("GOOGLE_CLIENT_ID")
+    client_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
+    if not (refresh_token and client_id and client_secret):
+        return integration.get("access_token") or ""
+    r = httpx.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token",
+        },
+        timeout=10,
+    )
+    if r.status_code >= 400:
+        raise HTTPException(401, "Google Calendar token expired; please reconnect Google Calendar.")
+    data = r.json()
+    new_token = data["access_token"]
+    expires_at = (datetime.now(timezone.utc) + timedelta(seconds=int(data.get("expires_in", 3600)))).isoformat()
+    c.patch(
+        "/user_integrations",
+        params={"id": f"eq.{integration['id']}"},
+        json={"access_token": new_token, "expires_at": expires_at},
+    ).raise_for_status()
+    return new_token
+
+
+@app.get("/api/calendar/events")
+def calendar_events(
+    start: str = Query(..., description="ISO date YYYY-MM-DD"),
+    end: str = Query(..., description="ISO date YYYY-MM-DD"),
+    token: str = Depends(current_token),
+) -> dict:
+    """Fetch Google Calendar events for the requested date window."""
+    with rest(token) as c:
+        r = c.get("/user_integrations", params={"provider": "eq.google_calendar", "select": "*"})
+        r.raise_for_status()
+        rows = r.json()
+        if not rows:
+            return {"connected": False, "events": []}
+        integ = rows[0]
+        access_token = integ.get("access_token") or ""
+        exp = integ.get("expires_at")
+        if exp and datetime.fromisoformat(exp.replace("Z", "+00:00")) <= datetime.now(timezone.utc) + timedelta(minutes=2):
+            access_token = _refresh_google_token(c, integ)
+
+    time_min = f"{start}T00:00:00Z"
+    time_max = f"{end}T23:59:59Z"
+    cal_id = integ.get("calendar_id") or "primary"
+    gr = httpx.get(
+        f"https://www.googleapis.com/calendar/v3/calendars/{cal_id}/events",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={
+            "timeMin": time_min,
+            "timeMax": time_max,
+            "singleEvents": "true",
+            "orderBy": "startTime",
+        },
+        timeout=12,
+    )
+    if gr.status_code == 401:
+        raise HTTPException(401, "Google Calendar authorization expired; reconnect in Helm.")
+    gr.raise_for_status()
+    items = gr.json().get("items", [])
+    events = [
+        {
+            "id": e.get("id"),
+            "title": e.get("summary") or "(No title)",
+            "start": e.get("start", {}).get("dateTime") or e.get("start", {}).get("date"),
+            "end": e.get("end", {}).get("dateTime") or e.get("end", {}).get("date"),
+            "all_day": "date" in e.get("start", {}),
+        }
+        for e in items
+    ]
+    return {"connected": True, "events": events}
+
+
+# --- AI: Ask Helm, Triage Suggest, Project Chunking, Voice & Photo -----------
+
+@app.post("/api/ai/ask")
+def ai_ask(payload: AskPayload, token: str = Depends(current_token)) -> dict:
+    """Advisory chat over the user's own tasks, projects, and life plan. Read-only."""
+    with rest(token) as c:
+        items = c.get("/items", params={"done_at": "is.null", "select": "title,due_date,notes", "limit": "50"}).json()
+        projects = c.get("/projects", params={"select": "title,status", "limit": "30"}).json()
+        areas = c.get("/areas", params={"select": "name", "limit": "20"}).json()
+
+    context = json.dumps({"areas": areas, "projects": projects, "open_items": items}, default=str)
+    answer = _call_llm(
+        "ask",
+        system=(
+            "You are Helm, a calm personal command-center assistant. "
+            "Answer concisely using only the user's provided context. "
+            "Never claim to have scheduled, edited, or deleted anything."
+        ),
+        user_content=f"Context:\n{context}\n\nQuestion: {payload.question}",
+    )
+    return {"answer": answer}
+
+
+@app.post("/api/ai/triage-suggest")
+def ai_triage_suggest(payload: TriagePayload, token: str = Depends(current_token)) -> dict:
+    """Suggest Type (task/note/project), Area, and Project for an Inbox capture."""
+    with rest(token) as c:
+        areas = [a["name"] for a in c.get("/areas", params={"select": "name"}).json()]
+        projects = [p["title"] for p in c.get("/projects", params={"select": "title"}).json()]
+
+    raw = _call_llm(
+        "triage",
+        system=(
+            "Classify the user's capture as JSON with keys: "
+            '{"type": "task"|"note"|"project", "area": string, "project": string|null, "reason": string}. '
+            "Return ONLY valid JSON."
+        ),
+        user_content=f"Areas: {areas}\nProjects: {projects}\nCapture: {payload.text}",
+        max_tokens=256,
+    )
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return {"type": "task", "area": areas[0] if areas else "General", "project": None, "reason": raw}
+
+
+@app.post("/api/ai/chunk")
+def ai_chunk(payload: ChunkPayload, token: str = Depends(current_token)) -> dict:
+    """Group raw brain-dump lines into ordered phases for a project."""
+    raw = _call_llm(
+        "chunk",
+        system=(
+            "Group the user's raw project action lines into 2-4 logical ordered phases. "
+            'Return ONLY valid JSON: {"chunks": [{"title": string, "items": [string]}]}.'
+        ),
+        user_content=f"Project: {payload.project_title}\nLines:\n" + "\n".join(payload.lines),
+        max_tokens=700,
+    )
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return {"chunks": [{"title": "Phase 1", "items": payload.lines}]}
+
+
+@app.post("/api/ai/transcribe")
+async def ai_transcribe(file: UploadFile = File(...), token: str = Depends(current_token)) -> dict:
+    """Transcribe voice capture via OpenAI Whisper."""
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        raise HTTPException(503, "OPENAI_API_KEY is not configured in Vercel")
+    audio_bytes = await file.read()
+    r = httpx.post(
+        "https://api.openai.com/v1/audio/transcriptions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        data={"model": "whisper-1"},
+        files={"file": (file.filename or "capture.webm", audio_bytes, file.content_type or "audio/webm")},
+        timeout=30,
+    )
+    if r.status_code >= 400:
+        raise HTTPException(502, f"OpenAI Whisper error: {r.text}")
+    return {"text": r.json().get("text", "").strip()}
+
+
+@app.post("/api/ai/extract-image")
+async def ai_extract_image(file: UploadFile = File(...), token: str = Depends(current_token)) -> dict:
+    """Extract handwritten or photographed list items using Vision."""
+    raw_bytes = await file.read()
+    b64 = base64.b64encode(raw_bytes).decode("ascii")
+    media_type = file.content_type or "image/jpeg"
+    if os.environ.get("AI_GATEWAY_API_KEY"):
+        content = [
+            {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{b64}"}},
+            {"type": "text", "text": "Transcribe the items in this image, one per line."},
+        ]
+    else:
+        content = [
+            {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": b64}},
+            {"type": "text", "text": "Transcribe the items in this image, one per line."},
+        ]
+    text = _call_llm(
+        "vision",
+        system="Extract every distinct list item or note from this image, one per line. No bullets or numbering.",
+        user_content=content,
+    )
+    lines = [ln.strip("-•* \t") for ln in text.splitlines() if ln.strip()]
+    return {"lines": lines}
+
+
+# --- Web Push Notifications (Desktop & Mobile PWA) ---------------------------
+
+@app.post("/api/push/subscribe")
+def push_subscribe(payload: PushSubscribePayload, token: str = Depends(current_token)) -> dict:
+    """Save a Web Push subscription for the signed-in user's device."""
+    with rest(token) as c:
+        r = c.post(
+            "/push_subscriptions",
+            params={"on_conflict": "user_id,endpoint"},
+            headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+            json={
+                "endpoint": payload.endpoint,
+                "p256dh": payload.p256dh,
+                "auth": payload.auth,
+                "device_label": payload.device_label or "Browser",
+            },
+        )
+        r.raise_for_status()
+    return {"subscribed": True}
+
+
+@app.post("/api/push/test")
+def push_test(payload: PushTestPayload, token: str = Depends(current_token)) -> dict:
+    """Send a test push notification to all registered devices for this user."""
+    private_key = os.environ.get("VAPID_PRIVATE_KEY")
+    subject = os.environ.get("VAPID_SUBJECT", "mailto:admin@helm.app")
+    if not private_key:
+        raise HTTPException(503, "VAPID_PRIVATE_KEY is not configured in Vercel")
+    try:
+        from pywebpush import webpush  # type: ignore
+    except ImportError as e:
+        raise HTTPException(500, "pywebpush is not installed") from e
+
+    with rest(token) as c:
+        subs = c.get("/push_subscriptions", params={"select": "*"}).json()
+
+    sent = 0
+    for s in subs:
+        try:
+            webpush(
+                subscription_info={
+                    "endpoint": s["endpoint"],
+                    "keys": {"p256dh": s["p256dh"], "auth": s["auth"]},
+                },
+                data=json.dumps({"title": payload.title, "body": payload.body, "url": payload.url}),
+                vapid_private_key=private_key,
+                vapid_claims={"sub": subject},
+            )
+            sent += 1
+        except Exception:
+            continue
+    return {"sent": sent, "devices": len(subs)}

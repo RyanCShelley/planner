@@ -3,15 +3,24 @@
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { transcribeAudio } from "@/lib/integrations";
 
 /**
- * Rich text you can type and format (bold, italic, headings, lists, quotes, links).
- * Stores HTML; the editor's schema drops anything it doesn't know, so stored HTML is never
- * rendered raw. Nothing saves on its own: `onChange` gets the draft, and the caller saves it.
- * Read-only (a finished page) when `onChange` is missing. Remount with a `key` to reset it.
+ * Multimodal rich-text editor (bold, italic, headings, lists, quotes, links, voice dictation, image/note chips).
+ * Stores HTML; nothing saves on its own: `onChange` gets the draft and the caller saves it.
  */
-export function RichText({ value, onChange, label, placeholder }: { value: string; onChange?: (html: string) => void; label: string; placeholder?: string }) {
+export function RichText({
+  value,
+  onChange,
+  label,
+  placeholder,
+}: {
+  value: string;
+  onChange?: (html: string) => void;
+  label: string;
+  placeholder?: string;
+}) {
   const editable = !!onChange;
   const editor = useEditor({
     extensions: [
@@ -23,8 +32,8 @@ export function RichText({ value, onChange, label, placeholder }: { value: strin
     immediatelyRender: false,
     editorProps: {
       attributes: editable
-        ? { class: "rich min-h-[4.5rem] text-sm", "aria-label": label, role: "textbox", "aria-multiline": "true" }
-        : { class: "rich text-sm", "aria-label": label, role: "article" },
+        ? { class: "rich min-h-[5.5rem] text-sm leading-relaxed text-[#252825] outline-none", "aria-label": label, role: "textbox", "aria-multiline": "true" }
+        : { class: "rich text-sm leading-relaxed text-[#252825]", "aria-label": label, role: "article" },
     },
     onUpdate: ({ editor }) => {
       const html = editor.getHTML();
@@ -32,7 +41,6 @@ export function RichText({ value, onChange, label, placeholder }: { value: strin
     },
   });
 
-  // A finished page follows the saved text, including changes from another device.
   useEffect(() => {
     if (!editor || editable || editor.getHTML() === value) return;
     editor.commands.setContent(value, { emitUpdate: false });
@@ -49,6 +57,11 @@ export function RichText({ value, onChange, label, placeholder }: { value: strin
 type Ed = NonNullable<ReturnType<typeof useEditor>>;
 
 function Toolbar({ editor }: { editor: Ed }) {
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -61,27 +74,69 @@ function Toolbar({ editor }: { editor: Ed }) {
       link: e.isActive("link"),
     }),
   });
-  const B = ({ on, label, run, children }: { on: boolean; label: string; run: () => void; children: React.ReactNode }) => (
+
+  const B = ({ on, label, run, children }: { on?: boolean; label: string; run: () => void; children: React.ReactNode }) => (
     <button
       type="button"
       aria-label={label}
       aria-pressed={on}
       title={label}
-      onMouseDown={(e) => e.preventDefault()} // keep the selection in the editor
+      onMouseDown={(e) => e.preventDefault()}
       onClick={run}
-      className={`grid h-7 min-w-7 place-items-center rounded-md px-1.5 text-xs ${on ? "bg-bg text-text" : "text-muted/60 hover:text-text"}`}
+      className={`grid h-7 min-w-7 place-items-center rounded-md px-1.5 text-xs transition ${
+        on ? "bg-[#EAF1EF] font-semibold text-[#0B2436]" : "text-[#64716D] hover:bg-[#F3F6F5] hover:text-[#0B2436]"
+      }`}
     >
       {children}
     </button>
   );
+
   const c = () => editor.chain().focus();
+
   function link() {
     if (s.link) return c().unsetLink().run();
-    const url = window.prompt("Link to");
+    const url = window.prompt("Link URL:");
     if (url) c().setLink({ href: /^https?:\/\//.test(url) ? url : `https://${url}` }).run();
   }
+
+  function linkNote() {
+    const title = window.prompt("Link note title:");
+    if (title?.trim()) c().insertContent(` [[${title.trim()}]] `).run();
+  }
+
+  async function toggleVoice() {
+    if (recording) {
+      recorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      chunksRef.current = [];
+      mr.ondataavailable = (ev) => ev.data.size > 0 && chunksRef.current.push(ev.data);
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        if (!blob.size) return;
+        setTranscribing(true);
+        try {
+          const text = await transcribeAudio(blob);
+          if (text.trim()) c().insertContent(`${text.trim()} `).run();
+        } finally {
+          setTranscribing(false);
+        }
+      };
+      recorderRef.current = mr;
+      mr.start();
+      setRecording(true);
+    } catch {
+      setRecording(false);
+    }
+  }
+
   return (
-    <div role="toolbar" aria-label={`Format`} className="flex flex-wrap gap-0.5 border-b border-line pb-1">
+    <div role="toolbar" aria-label="Format" className="flex flex-wrap items-center gap-0.5 border-b border-[#E4E7E5] pb-1.5">
       <B on={s.bold} label="Bold" run={() => c().toggleBold().run()}>
         <b>B</b>
       </B>
@@ -100,9 +155,26 @@ function Toolbar({ editor }: { editor: Ed }) {
       <B on={s.quote} label="Quote" run={() => c().toggleBlockquote().run()}>
         “ ”
       </B>
-      <B on={s.link} label="Link" run={link}>
-        Link
+      <B on={s.link} label="Link URL" run={link}>
+        🔗
       </B>
+      <B label="Link Note" run={linkNote}>
+        📝
+      </B>
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={toggleVoice}
+        title={recording ? "Stop dictation" : "Voice dictation"}
+        className={`ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition ${
+          recording
+            ? "bg-[#FCF2EF] text-[#B4422D]"
+            : "text-[#64716D] hover:bg-[#F3F6F5] hover:text-[#0B2436]"
+        }`}
+      >
+        <span>🎤</span>
+        <span>{recording ? "Stop" : transcribing ? "Transcribing…" : "Voice"}</span>
+      </button>
     </div>
   );
 }

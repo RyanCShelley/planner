@@ -1,0 +1,157 @@
+"use client";
+
+import { db, showError } from "./data";
+
+async function authHeaders(): Promise<HeadersInit> {
+  const { data } = await db().auth.getSession();
+  return { Authorization: `Bearer ${data.session?.access_token ?? ""}` };
+}
+
+export type CalendarEvent = {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  all_day: boolean;
+};
+
+export async function connectGoogleCalendar() {
+  const supabase = db();
+  await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: `${window.location.origin}/auth/callback`,
+      scopes: "https://www.googleapis.com/auth/calendar.readonly",
+      queryParams: { access_type: "offline", prompt: "consent" },
+    },
+  });
+}
+
+export async function fetchCalendarEvents(start: string, end: string): Promise<{ connected: boolean; events: CalendarEvent[] }> {
+  const res = await fetch(`/api/calendar/events?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) return { connected: false, events: [] };
+  return res.json();
+}
+
+export async function askHelm(question: string): Promise<string> {
+  const res = await fetch("/api/ai/ask", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ question }),
+  });
+  if (!res.ok) {
+    const msg = await res.text();
+    showError(msg || "Ask Helm request failed.");
+    throw new Error(msg);
+  }
+  const data = (await res.json()) as { answer: string };
+  return data.answer;
+}
+
+export async function suggestTriage(text: string): Promise<{ type: "task" | "note" | "project"; area: string; project: string | null; reason: string }> {
+  const res = await fetch("/api/ai/triage-suggest", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function chunkProject(projectTitle: string, lines: string[]): Promise<{ chunks: { title: string; items: string[] }[] }> {
+  const res = await fetch("/api/ai/chunk", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ project_title: projectTitle, lines }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function transcribeAudio(blob: Blob, filename = "capture.webm"): Promise<string> {
+  const form = new FormData();
+  form.append("file", blob, filename);
+  const res = await fetch("/api/ai/transcribe", {
+    method: "POST",
+    headers: await authHeaders(),
+    body: form,
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = (await res.json()) as { text: string };
+  return data.text;
+}
+
+export async function extractImageList(file: File): Promise<string[]> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch("/api/ai/extract-image", {
+    method: "POST",
+    headers: await authHeaders(),
+    body: form,
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = (await res.json()) as { lines: string[] };
+  return data.lines;
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+export async function enablePushNotifications(): Promise<boolean> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    showError("Push notifications are not supported in this browser. On iPhone, add Helm to your Home Screen first.");
+    return false;
+  }
+  const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+  if (!vapidKey) {
+    showError("NEXT_PUBLIC_VAPID_PUBLIC_KEY is not configured in Vercel.");
+    return false;
+  }
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") {
+    showError("Notification permission was not granted.");
+    return false;
+  }
+  const reg = await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(vapidKey) as BufferSource,
+  });
+  const json = sub.toJSON();
+  const res = await fetch("/api/push/subscribe", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      endpoint: json.endpoint,
+      p256dh: json.keys?.p256dh ?? "",
+      auth: json.keys?.auth ?? "",
+      device_label: navigator.userAgent.includes("Mobile") ? "Phone" : "Desktop",
+    }),
+  });
+  if (!res.ok) {
+    showError("Failed to save push subscription.");
+    return false;
+  }
+  return true;
+}
+
+export async function sendTestNotification(): Promise<{ sent: number; devices: number }> {
+  const res = await fetch("/api/push/test", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      title: "Helm",
+      body: "Notifications are live on this device.",
+      url: "/actions",
+    }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}

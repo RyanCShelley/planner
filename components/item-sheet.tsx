@@ -160,7 +160,7 @@ function BlockPicker({ value, onChange }: { value: string | null; onChange: (v: 
     <label className="block">
       <span className={label}>Scheduled in</span>
       <select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} className={field}>
-        <option value="">Not scheduled (Work bench)</option>
+        <option value="">Not scheduled</option>
         {sorted.map((b) => (
           <option key={b.id} value={b.id}>
             {dayLabel(b.date)} · {PARTS.find((p) => p.id === b.part_of_day)?.label} · {b.name}

@@ -1,39 +1,62 @@
 @import "tailwindcss";
 
-/* Ryan's palette. Dark is the default; light is opt-in via data-theme="light". */
+/* Helm Brand & UI Design Tokens (Light default, Dark via data-theme="dark") */
 :root {
-  --bg: #0a0c0f;
-  --surface: #171a22;
-  --line: #223540;
-  --text: #f8f8f8;
-  --muted: #e8e8e8;
-  --button: #00a99d;
-  --accent: #00a99d;
+  color-scheme: light;
+  --helm-navy: #0B2436;
+  --helm-forest: #1F4D45;
+  --helm-gold: #B69B6C;
+  --helm-limestone: #DCD5C3;
+  --helm-white: #FFFFFF;
+  --helm-charcoal: #252825;
 
-  --area-amber: #f5a623;
-  --area-terra: #e06d53;
-  --area-coral: #ff6b6b;
-  --area-teal: #00a99d;
-  --area-ink: #e8e8e8;
-  color-scheme: dark;
+  --bg: var(--helm-white);
+  --surface: #F7F6F2;
+  --card: var(--helm-white);
+  --line: #D8DBD6;
+  --text: var(--helm-charcoal);
+  --heading: var(--helm-navy);
+  --muted: #59645F;
+  --button: var(--helm-forest);
+  --on-primary: var(--helm-white);
+  --accent: var(--helm-gold);
+  --focus: var(--helm-forest);
+
+  --area-amber: #B69B6C;
+  --area-terra: #A5432F;
+  --area-coral: #B69B6C;
+  --area-teal: #1F4D45;
+  --area-ink: #252825;
 }
 
-:root[data-theme="light"] {
-  --bg: #f8f8f8;
-  --surface: #ffffff;
-  --line: #e8e8e8;
-  --text: #171a22;
-  --muted: #223540;
-  --button: #223540;
-  --area-ink: #223540;
-  color-scheme: light;
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: var(--helm-navy);
+  --surface: #102E40;
+  --card: #153447;
+  --line: #48616F;
+  --text: var(--helm-white);
+  --heading: var(--helm-white);
+  --muted: #BAC8CE;
+  --button: var(--helm-forest);
+  --on-primary: var(--helm-white);
+  --accent: var(--helm-gold);
+  --focus: var(--helm-gold);
+
+  --area-amber: #B69B6C;
+  --area-terra: #E06D53;
+  --area-coral: #B69B6C;
+  --area-teal: #4E9A8E;
+  --area-ink: #BAC8CE;
 }
 
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
+  --color-card: var(--card);
   --color-line: var(--line);
   --color-text: var(--text);
+  --color-heading: var(--heading);
   --color-muted: var(--muted);
   --color-button: var(--button);
   --color-accent: var(--accent);
@@ -42,7 +65,8 @@
   --color-area-coral: var(--area-coral);
   --color-area-teal: var(--area-teal);
   --color-area-ink: var(--area-ink);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-lora), Lora, Georgia, serif;
 }
 
 html,

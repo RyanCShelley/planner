@@ -2,6 +2,7 @@ export type AreaColor = "amber" | "terra" | "coral" | "teal" | "ink";
 export const AREA_COLORS: AreaColor[] = ["amber", "terra", "coral", "teal", "ink"];
 
 export type Area = { id: string; name: string; icon: string; color: AreaColor; sort: number; context: string | null };
+export type AreaRole = { id: string; area_id: string; name: string; sort: number };
 
 export type Repeat = "never" | "daily" | "weekdays" | "weekly" | "biweekly" | "monthly" | "days";
 
@@ -19,6 +20,7 @@ export type Item = {
   leverage: string | null; // who or what can help
   priority: number | null;
   must: boolean;
+  est_min?: number | null;
   done_at: string | null;
   created_at: string;
 };
@@ -45,6 +47,7 @@ export type Project = {
   area_id: string;
   title: string;
   purpose: string | null;
+  goal?: string | null;
   start_date: string | null;
   finish_date: string | null;
   status: ProjectStatus;
@@ -85,3 +88,25 @@ export type AreaFocus = {
 };
 
 export type FocusNote = { id: string; focus_id: string; body: string; created_at: string };
+
+export type NoteKind = "note" | "quote" | "reflection";
+
+export type Note = {
+  id: string;
+  title: string;
+  body: string;
+  kind: NoteKind;
+  area_id: string | null;
+  image_url: string | null;
+  linked_note_ids: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type LifePlanDoc = {
+  id: string;
+  slug: "resolutions" | "think_and_grow_rich" | string;
+  title: string;
+  body: string;
+  updated_at: string;
+};
