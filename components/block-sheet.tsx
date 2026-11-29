@@ -2,64 +2,85 @@
 
 import { useEffect, useState } from "react";
 import type { Area, Block, Part } from "@/lib/types";
-import { LENGTHS, PARTS, fmtLen, partFor, toHours } from "@/lib/blocks";
-import { db, mutate } from "@/lib/data";
+import { PARTS, fmtLen, partFor, toHours } from "@/lib/blocks";
+import { completeItem, db, mutate, useItems } from "@/lib/data";
 import { Chip } from "./item-sheet";
 
-const field = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent";
-const label = "mb-1 block text-xs text-muted/60";
+const field = "w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-2 text-sm text-[#0B2436] outline-none focus:border-[#1F4D45] focus:bg-white";
+const label = "mb-1 block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]";
 
-// Times offered when pinning, 6am–9:30pm in half hours.
-const TIMES = Array.from({ length: 32 }, (_, i) => 6 + i / 2).map((h) => {
-  const hh = String(Math.floor(h)).padStart(2, "0");
-  return `${hh}:${h % 1 ? "30" : "00"}`;
-});
-const fmt12 = (t: string) => {
-  const h = toHours(t);
-  const hr = Math.floor(h) % 12 || 12;
-  return `${hr}${h % 1 ? ":30" : ""}${h < 12 ? "am" : "pm"}`;
-};
+const DURATIONS = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240];
 
 export function BlockSheet({ block, areas, onClose }: { block: Block | null; areas: Area[]; onClose: () => void }) {
   const [b, setB] = useState<Block | null>(block);
+  const { items } = useItems();
+  const [addTaskId, setAddTaskId] = useState("");
+
   useEffect(() => setB(block), [block]);
   if (!b) return null;
 
   const set = <K extends keyof Block>(k: K, v: Block[K]) => setB({ ...b, [k]: v });
-  const pinned = b.start_time?.slice(0, 5) ?? "";
+  const startHHMM = b.start_time ? b.start_time.slice(0, 5) : "";
+
+  const slotTasks = items.filter((i) => !i.done_at && i.block_id === b.id);
+  const availableTasks = items.filter((i) => !i.done_at && i.block_id !== b.id);
 
   async function save() {
     if (!b) return;
     const { id, name, date, part_of_day, length_min, start_time, area_id } = b;
-    // A pinned time decides the part of the day.
     const part = start_time ? partFor(toHours(start_time)) : part_of_day;
-    await mutate(db().from("blocks").update({ name: name.trim() || "Block", date, part_of_day: part, length_min, start_time, area_id }).eq("id", id));
+    await mutate(
+      db()
+        .from("blocks")
+        .update({ name: name.trim() || "Focus Slot", date, part_of_day: part, length_min, start_time, area_id })
+        .eq("id", id),
+    );
     onClose();
   }
+
+  async function attachTask(itemId: string) {
+    if (!itemId || !b) return;
+    setAddTaskId("");
+    await mutate(db().from("items").update({ block_id: b.id, due_date: b.date }).eq("id", itemId));
+  }
+
+  async function detachTask(itemId: string) {
+    await mutate(db().from("items").update({ block_id: null }).eq("id", itemId));
+  }
+
   async function remove() {
-    // Its actions go back to the Work bench (block_id is set null by the database).
     await mutate(db().from("blocks").delete().eq("id", b!.id));
     onClose();
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-end bg-black/40 md:items-stretch" onClick={save}>
+    <div className="fixed inset-0 z-50 flex items-end justify-end bg-[#0B2436]/35 md:items-stretch" onClick={save}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[85dvh] w-full space-y-5 overflow-y-auto rounded-t-2xl bg-surface p-6 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:max-h-none md:w-96 md:rounded-none md:border-l md:border-line"
+        className="max-h-[88dvh] w-full space-y-5 overflow-y-auto rounded-t-2xl bg-white p-6 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] shadow-2xl md:max-h-none md:w-[400px] md:rounded-none md:border-l md:border-[#E4E7E5]"
       >
-        <input
-          autoFocus
-          value={b.name}
-          onChange={(e) => set("name", e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && save()}
-          className="w-full bg-transparent text-lg font-medium outline-none"
-          aria-label="Block name"
-        />
+        <div className="flex items-center justify-between gap-2">
+          <input
+            autoFocus
+            value={b.name}
+            onChange={(e) => set("name", e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && save()}
+            className="flex-1 bg-transparent text-lg font-semibold text-[#0B2436] outline-none"
+            aria-label="Block name"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-md px-2 py-1 text-xs text-[#64716D] hover:bg-[#F3F6F5] hover:text-[#0B2436]"
+          >
+            ✕
+          </button>
+        </div>
 
         <div>
           <span className={label}>Area</span>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             <Chip on={!b.area_id} onClick={() => set("area_id", null)}>
               None
             </Chip>
@@ -77,9 +98,20 @@ export function BlockSheet({ block, areas, onClose }: { block: Block | null; are
             <input type="date" value={b.date} onChange={(e) => e.target.value && set("date", e.target.value)} className={field} />
           </label>
           <label>
+            <span className={label}>Start time</span>
+            <input
+              type="time"
+              step={900}
+              value={startHHMM}
+              onChange={(e) => set("start_time", e.target.value ? `${e.target.value}:00` : null)}
+              className={field}
+            />
+          </label>
+          <label>
             <span className={label}>Length</span>
             <select value={b.length_min} onChange={(e) => set("length_min", Number(e.target.value))} className={field}>
-              {LENGTHS.map((m) => (
+              {!DURATIONS.includes(b.length_min) && <option value={b.length_min}>{fmtLen(b.length_min)}</option>}
+              {DURATIONS.map((m) => (
                 <option key={m} value={m}>
                   {fmtLen(m)}
                 </option>
@@ -92,35 +124,78 @@ export function BlockSheet({ block, areas, onClose }: { block: Block | null; are
               value={b.part_of_day}
               disabled={!!b.start_time}
               onChange={(e) => set("part_of_day", e.target.value as Part)}
-              className={field + " disabled:opacity-40"}
+              className={field + " disabled:opacity-45"}
             >
               {PARTS.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span className={label}>Pinned time</span>
-            <select value={pinned} onChange={(e) => set("start_time", e.target.value ? e.target.value + ":00" : null)} className={field}>
-              <option value="">Flexible</option>
-              {TIMES.map((t) => (
-                <option key={t} value={t}>
-                  {fmt12(t)}
+                  {p.label === "Afternoon" ? "Midday" : p.label}
                 </option>
               ))}
             </select>
           </label>
         </div>
-        {b.start_time && <p className="text-xs text-muted/50">Pinned blocks will go on your Google Calendar once that&apos;s connected (step 5).</p>}
 
-        <div className="flex items-center gap-2 pt-2">
-          <button onClick={save} className="rounded-lg bg-button px-4 py-2 text-sm font-medium text-white">
-            Save
+        {/* Tasks Attached to This Slot */}
+        <div className="space-y-2.5 rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-3.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">
+              Tasks in Slot ({slotTasks.length})
+            </span>
+          </div>
+          {slotTasks.length === 0 ? (
+            <p className="text-xs text-[#64716D]">No tasks attached yet.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {slotTasks.map((t) => (
+                <div key={t.id} className="flex items-center gap-2 rounded-lg bg-white px-2.5 py-2 text-xs">
+                  <input
+                    type="checkbox"
+                    onChange={() => completeItem(t.id)}
+                    className="size-3.5 cursor-pointer accent-[#1F4D45]"
+                  />
+                  <span className="flex-1 truncate text-[#252825]">{t.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => detachTask(t.id)}
+                    title="Remove from slot"
+                    className="text-[#64716D] hover:text-[#B4422D]"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {availableTasks.length > 0 && (
+            <select
+              value={addTaskId}
+              onChange={(e) => attachTask(e.target.value)}
+              className="w-full rounded-lg border border-[#E4E7E5] bg-white px-2.5 py-1.5 text-xs text-[#0B2436] outline-none focus:border-[#1F4D45]"
+            >
+              <option value="">+ Attach an open task to this slot…</option>
+              {availableTasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 border-t border-[#E4E7E5] pt-4">
+          <button
+            type="button"
+            onClick={save}
+            className="rounded-lg bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white hover:bg-[#286459]"
+          >
+            Save Slot
           </button>
-          <button onClick={remove} className="ml-auto text-sm text-area-coral/80 hover:text-area-coral">
-            Delete block
+          <button
+            type="button"
+            onClick={remove}
+            className="ml-auto rounded-lg px-3 py-2 text-xs font-medium text-[#B4422D] hover:bg-[#FCF2EF]"
+          >
+            Delete Slot
           </button>
         </div>
       </div>

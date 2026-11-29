@@ -230,6 +230,7 @@ export default function ProjectPage() {
 
       {/* Project Title */}
       <input
+        aria-label="Project title"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onBlur={() => title.trim() && title !== project.title && update({ title: title.trim() })}
