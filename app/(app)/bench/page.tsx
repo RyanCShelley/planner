@@ -233,7 +233,17 @@ export default function NotesPage() {
                     {stripHtml(n.body) || "Empty note"}
                   </p>
                   <div className="mt-2 flex items-center justify-between text-[11px] text-[#64716D]">
-                    <span className="rounded bg-[#EAF1EF] px-2 py-0.5 font-medium capitalize text-[#1F4D45]">
+                    <span
+                      style={
+                        area
+                          ? {
+                              color: `var(--area-${area.color})`,
+                              backgroundColor: `color-mix(in srgb, var(--area-${area.color}) 14%, white)`,
+                            }
+                          : undefined
+                      }
+                      className={`rounded px-2 py-0.5 font-medium capitalize ${area ? "" : "bg-[#EAF1EF] text-[#1F4D45]"}`}
+                    >
                       {n.kind}
                       {area ? ` · ${area.name}` : ""}
                     </span>

@@ -72,6 +72,13 @@ function daysAgoLabel(due: string, ref: string) {
   return `${diff}d ago`;
 }
 
+function areaBadgeStyle(color: string) {
+  return {
+    color: `var(--area-${color})`,
+    backgroundColor: `color-mix(in srgb, var(--area-${color}) 14%, white)`,
+  };
+}
+
 function fmtTotalMin(items: Item[]) {
   const mins = items.reduce((sum, i) => sum + (i.est_min ?? 30), 0);
   if (mins === 0) return "";
@@ -422,7 +429,10 @@ export default function TodayPage() {
                         </button>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 md:mt-0 md:shrink-0">
                           {area && (
-                            <span className="rounded-md bg-[#EAF1ED] px-2 py-0.5 text-[11px] font-medium text-[#1F4D45] md:py-1">
+                            <span
+                              style={areaBadgeStyle(area.color)}
+                              className="rounded-md px-2 py-0.5 text-[11px] font-medium md:py-1"
+                            >
                               {area.name}
                             </span>
                           )}
@@ -483,7 +493,10 @@ export default function TodayPage() {
                               </button>
                               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 md:mt-0 md:shrink-0">
                                 {area && (
-                                  <span className="rounded-md bg-[#EAF1ED] px-2 py-0.5 text-[11px] font-medium text-[#1F4D45] md:py-1">
+                                  <span
+                                    style={areaBadgeStyle(area.color)}
+                                    className="rounded-md px-2 py-0.5 text-[11px] font-medium md:py-1"
+                                  >
                                     {area.name}
                                   </span>
                                 )}
