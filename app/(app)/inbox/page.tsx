@@ -12,8 +12,10 @@ type TriageType = "task" | "note" | "project";
 export default function InboxPage() {
   const { areas } = useAreas();
   const { projects } = useProjects();
-  const { items, loading } = useItems({ inbox: true });
+  const { items: allOpenItems, loading } = useItems();
 
+  const [viewMode, setViewMode] = useState<"inbox" | "all">("inbox");
+  const [areaFilter, setAreaFilter] = useState<string>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -22,6 +24,12 @@ export default function InboxPage() {
   const [extractingPhoto, setExtractingPhoto] = useState(false);
   const [organizingAll, setOrganizingAll] = useState(false);
   const [applyingAll, setApplyingAll] = useState(false);
+
+  const inboxItems = allOpenItems.filter((i) => !i.due_date && !i.block_id);
+  const items =
+    viewMode === "inbox"
+      ? inboxItems
+      : allOpenItems.filter((i) => areaFilter === "all" || (areaFilter === "none" ? !i.area_id : i.area_id === areaFilter));
 
   const [title, setTitle] = useState("");
   const [notesHtml, setNotesHtml] = useState("");
@@ -57,9 +65,9 @@ export default function InboxPage() {
       setProjectId(matchedProj?.id ?? "");
       setEstMin(sug.est_min ?? selected.est_min ?? 30);
     } else {
-      setTriageType("task");
-      setAreaId(areas[0]?.id ?? "");
-      setProjectId("");
+      setTriageType(selected.project_id ? "project" : "task");
+      setAreaId(selected.area_id ?? areas[0]?.id ?? "");
+      setProjectId(selected.project_id ?? "");
       setEstMin(selected.est_min ?? 30);
     }
     setDueDate(selected.due_date ?? "");
@@ -231,33 +239,77 @@ export default function InboxPage() {
           mobileDetailOpen ? "hidden" : "flex"
         } flex-col lg:flex lg:border-r lg:border-[#E4E7E5]`}
       >
-        <header className="flex min-h-[64px] flex-wrap items-center justify-between gap-2 border-b border-[#E4E7E5] px-4 py-3.5 md:min-h-[72px] md:px-6 md:py-4">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-[26px] font-bold tracking-[-0.8px] text-[#0B2436] md:font-semibold">Inbox</h1>
-            <span className="rounded-full bg-[#F3F6F5] px-2.5 py-0.5 text-xs font-semibold text-[#0B2436]">
-              {items.length}
-            </span>
+        <header className="space-y-3 border-b border-[#E4E7E5] px-4 py-3.5 md:px-6 md:py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F3F6F5] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("inbox")}
+                  className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                    viewMode === "inbox" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D] hover:text-[#0B2436]"
+                  }`}
+                >
+                  Inbox ({inboxItems.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("all")}
+                  className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                    viewMode === "all" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D] hover:text-[#0B2436]"
+                  }`}
+                >
+                  All Tasks ({allOpenItems.length})
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setBulkOpen((v) => !v)}
+                className={`min-h-[38px] whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition md:min-h-0 ${
+                  bulkOpen
+                    ? "border-[#1F4D45] bg-[#EAF1EF] text-[#1F4D45]"
+                    : "border-[#E4E7E5] bg-[#F8F8F6] text-[#0B2436] hover:bg-[#F3F6F5]"
+                }`}
+              >
+                + Bulk Capture
+              </button>
+              <button
+                type="button"
+                onClick={() => openCapture("text")}
+                className="min-h-[38px] whitespace-nowrap rounded-full border border-[#E4E7E5] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5] md:min-h-0"
+              >
+                + Quick Capture
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setBulkOpen((v) => !v)}
-              className={`min-h-[38px] whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition md:min-h-0 ${
-                bulkOpen
-                  ? "border-[#1F4D45] bg-[#EAF1EF] text-[#1F4D45]"
-                  : "border-[#E4E7E5] bg-[#F8F8F6] text-[#0B2436] hover:bg-[#F3F6F5]"
-              }`}
-            >
-              + Bulk Capture
-            </button>
-            <button
-              type="button"
-              onClick={() => openCapture("text")}
-              className="min-h-[38px] whitespace-nowrap rounded-full border border-[#E4E7E5] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5] md:min-h-0"
-            >
-              + Quick Capture
-            </button>
-          </div>
+
+          {viewMode === "all" && (
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAreaFilter("all")}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                  areaFilter === "all" ? "bg-[#0B2436] text-white" : "bg-[#F3F6F5] text-[#64716D] hover:text-[#0B2436]"
+                }`}
+              >
+                All Areas
+              </button>
+              {areas.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => setAreaFilter(a.id)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                    areaFilter === a.id ? "bg-[#0B2436] text-white" : "bg-[#F3F6F5] text-[#64716D] hover:text-[#0B2436]"
+                  }`}
+                >
+                  {a.name}
+                </button>
+              ))}
+            </div>
+          )}
         </header>
 
         {/* Inline Bulk Capture Drawer */}
@@ -334,8 +386,8 @@ export default function InboxPage() {
         {suggestedCount > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7E5] bg-[#F8F5EF] px-4 py-2.5 md:px-6">
             <span className="text-xs font-medium text-[#0B2436]">
-              <span className="text-[#B69B6C]">✦</span> Helm suggested sorting for {suggestedCount} item
-              {suggestedCount === 1 ? "" : "s"}. Review below or approve all:
+              <span className="text-[#B69B6C]">✦</span> Helm suggested tags &amp; estimates for {suggestedCount} item
+              {suggestedCount === 1 ? "" : "s"} (items stay in Inbox until you set a date):
             </span>
             <button
               type="button"
@@ -343,7 +395,7 @@ export default function InboxPage() {
               disabled={applyingAll}
               className="rounded-full bg-[#1F4D45] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#286459] disabled:opacity-40"
             >
-              {applyingAll ? "Filing…" : "Approve & File All"}
+              {applyingAll ? "Applying…" : "Apply Tags & Estimates"}
             </button>
           </div>
         )}
@@ -351,49 +403,93 @@ export default function InboxPage() {
         <div className="flex-1 space-y-2.5 overflow-y-auto p-4 md:p-5">
           {!loading && items.length === 0 ? (
             <div className="grid place-items-center rounded-2xl border border-[#E4E7E5] bg-[#FAFAF8] px-6 py-16 text-center">
-              <p className="font-serif text-lg font-medium text-[#0B2436]">Inbox zero.</p>
+              <p className="font-serif text-lg font-medium text-[#0B2436]">
+                {viewMode === "inbox" ? "Inbox zero." : "No open tasks."}
+              </p>
               <p className="mt-1 text-sm text-[#64716D]">Everything has a place.</p>
               <button
                 type="button"
                 onClick={() => setBulkOpen(true)}
                 className="mt-4 rounded-full bg-[#1F4D45] px-4 py-2 text-xs font-semibold text-white"
               >
-                + Bulk Dump Tasks
+                + Bulk Capture
               </button>
             </div>
           ) : (
             items.map((item) => {
               const active = selected?.id === item.id;
               const sug = suggestions[item.id];
+              const area = item.area_id ? areas.find((a) => a.id === item.area_id) : null;
+              const isToday = item.due_date === today();
               return (
-                <button
+                <div
                   key={item.id}
                   onClick={() => {
                     setSelectedId(item.id);
                     setMobileDetailOpen(true);
                   }}
-                  className={`w-full rounded-xl border p-4 text-left transition ${
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      setSelectedId(item.id);
+                      setMobileDetailOpen(true);
+                    }
+                  }}
+                  className={`w-full cursor-pointer rounded-xl border p-4 text-left transition ${
                     active
                       ? "border-[#1F4D45] bg-[#F3F6F5] shadow-xs"
                       : "border-[#E4E7E5] bg-white hover:border-[#DCD5C3] hover:bg-[#FAFAF8]"
                   }`}
                 >
-                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#64716D]">
-                    <span>Capture</span>
-                    <span>{new Date(item.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-[#64716D]">
+                    <span>{item.due_date ? `Scheduled · ${item.due_date}` : area ? "Ready to schedule" : "Capture"}</span>
+                    <div className="flex items-center gap-2">
+                      {!isToday && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            mutate(db().from("items").update({ due_date: today() }).eq("id", item.id));
+                          }}
+                          className="rounded-full border border-[#1F4D45]/40 bg-[#EAF1EF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1F4D45] hover:bg-[#1F4D45] hover:text-white"
+                        >
+                          + Today
+                        </button>
+                      )}
+                      <span>{new Date(item.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                    </div>
                   </div>
                   <div className="text-sm font-medium leading-snug text-[#0B2436]">{item.title}</div>
-                  {sug && (
-                    <div className="mt-2 inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F8F5EF] px-2.5 py-0.5 text-[11px] font-medium text-[#0B2436]">
-                      <span className="text-[#B69B6C]">✦</span>
-                      <span>
-                        {sug.type} · {sug.area}
-                        {sug.project ? ` → ${sug.project}` : ""}
-                        {sug.est_min ? ` · ${sug.est_min}m` : ""}
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {area && (
+                      <span
+                        style={{
+                          color: `var(--area-${area.color})`,
+                          backgroundColor: `color-mix(in srgb, var(--area-${area.color}) 14%, white)`,
+                        }}
+                        className="rounded-md px-2 py-0.5 text-[11px] font-medium"
+                      >
+                        {area.name}
                       </span>
-                    </div>
-                  )}
-                </button>
+                    )}
+                    {item.est_min && (
+                      <span className="rounded-md bg-[#F2F1ED] px-2 py-0.5 text-[11px] font-medium text-[#64716D]">
+                        🕒 {item.est_min < 60 ? `${item.est_min}m` : item.est_min % 60 === 0 ? `${item.est_min / 60}h` : `${Math.floor(item.est_min / 60)}h ${item.est_min % 60}m`}
+                      </span>
+                    )}
+                    {sug && (
+                      <span className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F8F5EF] px-2.5 py-0.5 text-[11px] font-medium text-[#0B2436]">
+                        <span className="text-[#B69B6C]">✦</span>
+                        <span>
+                          {sug.type} · {sug.area}
+                          {sug.project ? ` → ${sug.project}` : ""}
+                          {sug.est_min ? ` · ${sug.est_min}m` : ""}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                </div>
               );
             })
           )}

@@ -71,7 +71,7 @@ export default function ReviewPage() {
   }, [t, nextMon, nextSun]);
 
   const openItems = useMemo(() => items.filter((i) => !i.done_at), [items]);
-  const inboxItems = useMemo(() => openItems.filter((i) => !i.area_id), [openItems]);
+  const inboxItems = useMemo(() => openItems.filter((i) => !i.due_date && !i.block_id), [openItems]);
   const unscheduledItems = useMemo(() => openItems.filter((i) => !i.due_date && i.area_id), [openItems]);
   const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
 
