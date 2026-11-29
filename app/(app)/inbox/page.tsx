@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { RichText } from "@/components/rich-text";
-import { db, mutate, openCapture, useAreas, useItems, useProjects } from "@/lib/data";
+import { completeItem, db, mutate, openCapture, useAreas, useItems, useProjects } from "@/lib/data";
 import { addDays, firstOfNextMonth, nextMonday, today } from "@/lib/dates";
 import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import type { Item, Repeat } from "@/lib/types";
@@ -436,58 +436,74 @@ export default function InboxPage() {
                       setMobileDetailOpen(true);
                     }
                   }}
-                  className={`w-full cursor-pointer rounded-xl border p-4 text-left transition ${
+                  className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition ${
                     active
                       ? "border-[#1F4D45] bg-[#F3F6F5] shadow-xs"
                       : "border-[#E4E7E5] bg-white hover:border-[#DCD5C3] hover:bg-[#FAFAF8]"
                   }`}
                 >
-                  <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-[#64716D]">
-                    <span>{item.due_date ? `Scheduled · ${item.due_date}` : area ? "Ready to schedule" : "Capture"}</span>
-                    <div className="flex items-center gap-2">
-                      {!isToday && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            mutate(db().from("items").update({ due_date: today() }).eq("id", item.id));
-                          }}
-                          className="rounded-full border border-[#1F4D45]/40 bg-[#EAF1EF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1F4D45] hover:bg-[#1F4D45] hover:text-white"
-                        >
-                          + Today
-                        </button>
-                      )}
-                      <span>{new Date(item.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                  <button
+                    type="button"
+                    aria-label={`Mark ${item.title} done`}
+                    title="Mark done"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      completeItem(item.id);
+                    }}
+                    className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.75px] border-[#9AA5A0] bg-white text-transparent transition hover:border-[#1F4D45] hover:bg-[#EAF1EF] hover:text-[#1F4D45]"
+                  >
+                    <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M2.5 6.2 5 8.7 9.5 3.5" />
+                    </svg>
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-[#64716D]">
+                      <span>{item.due_date ? `Scheduled · ${item.due_date}` : area ? "Ready to schedule" : "Capture"}</span>
+                      <div className="flex items-center gap-2">
+                        {!isToday && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              mutate(db().from("items").update({ due_date: today() }).eq("id", item.id));
+                            }}
+                            className="rounded-full border border-[#1F4D45]/40 bg-[#EAF1EF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1F4D45] hover:bg-[#1F4D45] hover:text-white"
+                          >
+                            + Today
+                          </button>
+                        )}
+                        <span>{new Date(item.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                      </div>
                     </div>
-                  </div>
-                  <div className="text-sm font-medium leading-snug text-[#0B2436]">{item.title}</div>
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    {area && (
-                      <span
-                        style={{
-                          color: `var(--area-${area.color})`,
-                          backgroundColor: `color-mix(in srgb, var(--area-${area.color}) 14%, white)`,
-                        }}
-                        className="rounded-md px-2 py-0.5 text-[11px] font-medium"
-                      >
-                        {area.name}
-                      </span>
-                    )}
-                    {item.est_min && (
-                      <span className="rounded-md bg-[#F2F1ED] px-2 py-0.5 text-[11px] font-medium text-[#64716D]">
-                        🕒 {item.est_min < 60 ? `${item.est_min}m` : item.est_min % 60 === 0 ? `${item.est_min / 60}h` : `${Math.floor(item.est_min / 60)}h ${item.est_min % 60}m`}
-                      </span>
-                    )}
-                    {sug && (
-                      <span className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F8F5EF] px-2.5 py-0.5 text-[11px] font-medium text-[#0B2436]">
-                        <span className="text-[#B69B6C]">✦</span>
-                        <span>
-                          {sug.type} · {sug.area}
-                          {sug.project ? ` → ${sug.project}` : ""}
-                          {sug.est_min ? ` · ${sug.est_min}m` : ""}
+                    <div className="text-sm font-medium leading-snug text-[#0B2436]">{item.title}</div>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {area && (
+                        <span
+                          style={{
+                            color: `var(--area-${area.color})`,
+                            backgroundColor: `color-mix(in srgb, var(--area-${area.color}) 14%, white)`,
+                          }}
+                          className="rounded-md px-2 py-0.5 text-[11px] font-medium"
+                        >
+                          {area.name}
                         </span>
-                      </span>
-                    )}
+                      )}
+                      {item.est_min && (
+                        <span className="rounded-md bg-[#F2F1ED] px-2 py-0.5 text-[11px] font-medium text-[#64716D]">
+                          🕒 {item.est_min < 60 ? `${item.est_min}m` : item.est_min % 60 === 0 ? `${item.est_min / 60}h` : `${Math.floor(item.est_min / 60)}h ${item.est_min % 60}m`}
+                        </span>
+                      )}
+                      {sug && (
+                        <span className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F8F5EF] px-2.5 py-0.5 text-[11px] font-medium text-[#0B2436]">
+                          <span className="text-[#B69B6C]">✦</span>
+                          <span>
+                            {sug.type} · {sug.area}
+                            {sug.project ? ` → ${sug.project}` : ""}
+                            {sug.est_min ? ` · ${sug.est_min}m` : ""}
+                          </span>
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -684,15 +700,31 @@ export default function InboxPage() {
               )}
             </div>
 
-            <footer className="flex items-center justify-between border-t border-[#E4E7E5] bg-white px-4 py-3.5 md:px-5">
-              <button
-                type="button"
-                onClick={discard}
-                disabled={saving}
-                className="min-h-[44px] rounded-lg px-3 py-2 text-xs font-medium text-[#B4422D] hover:bg-[#FCF2EF] lg:min-h-0"
-              >
-                Discard
-              </button>
+            <footer className="flex items-center justify-between gap-2 border-t border-[#E4E7E5] bg-white px-4 py-3.5 md:px-5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={discard}
+                  disabled={saving}
+                  className="min-h-[44px] rounded-lg px-2.5 py-2 text-xs font-medium text-[#B4422D] hover:bg-[#FCF2EF] lg:min-h-0"
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!selected || saving) return;
+                    await completeItem(selected.id);
+                    const next = items.find((i) => i.id !== selected.id);
+                    setSelectedId(next?.id ?? null);
+                    if (!next) setMobileDetailOpen(false);
+                  }}
+                  disabled={saving}
+                  className="min-h-[44px] rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-2 text-xs font-medium text-[#0B2436] hover:border-[#1F4D45] hover:bg-[#EAF1EF] lg:min-h-0"
+                >
+                  ✓ Mark Done
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={fileAndNext}
