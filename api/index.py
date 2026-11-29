@@ -444,6 +444,47 @@ def ai_triage_suggest(payload: TriagePayload, token: str = Depends(current_token
         return {"type": "task", "area": areas[0] if areas else "General", "project": None, "reason": raw}
 
 
+class TriageBatchItem(BaseModel):
+    id: str
+    title: str
+
+
+class TriageBatchPayload(BaseModel):
+    items: list[TriageBatchItem]
+
+
+@app.post("/api/ai/triage-batch")
+def ai_triage_batch(payload: TriageBatchPayload, token: str = Depends(current_token)) -> dict:
+    """Organize and classify a batch of Inbox items in one LLM call (advisory only)."""
+    if not payload.items:
+        return {"suggestions": []}
+    with rest(token) as c:
+        areas = [a["name"] for a in c.get("/areas", params={"select": "name"}).json()]
+        projects = [p["title"] for p in c.get("/projects", params={"select": "title", "status": "neq.done"}).json()]
+
+    numbered = "\n".join(f"{it.id}: {it.title}" for it in payload.items[:30])
+    raw = _call_llm(
+        "triage",
+        system=(
+            "You are Helm, a calm personal organizer. Classify each inbox item. "
+            "Return ONLY a valid JSON array (no markdown fences) where each object has: "
+            '{"id": string, "type": "task"|"note"|"project", "area": string (must match one of the provided Areas), '
+            '"project": string|null (must match one of the provided Projects or null), '
+            '"est_min": 15|30|45|60|90|120, "reason": short string}.'
+        ),
+        user_content=f"Areas: {areas}\nProjects: {projects}\n\nItems:\n{numbered}",
+        max_tokens=2048,
+    )
+    cleaned = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, list):
+            return {"suggestions": parsed}
+    except json.JSONDecodeError:
+        pass
+    return {"suggestions": []}
+
+
 @app.post("/api/ai/chunk")
 def ai_chunk(payload: ChunkPayload, token: str = Depends(current_token)) -> dict:
     """Group raw brain-dump lines into ordered phases for a project."""

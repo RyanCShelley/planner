@@ -17,3 +17,17 @@ export function dayLabel(iso: string) {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
+
+/** Always returns next week's Monday (weeks start on Monday). */
+export function nextMonday(from = today()) {
+  const [y, m, d] = from.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  const dow = dt.getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  const daysUntilNextMon = dow === 0 ? 1 : 8 - dow;
+  return toISO(new Date(y, m - 1, d + daysUntilNextMon));
+}
+
+export function firstOfNextMonth(from = today()) {
+  const [y, m] = from.split("-").map(Number);
+  return toISO(new Date(y, m, 1));
+}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BlockSheet } from "@/components/block-sheet";
 import { ItemSheet } from "@/components/item-sheet";
 import { completeItem, db, mutate, openAskHelm, useAreas, useBlocks, useItems } from "@/lib/data";
-import { addDays, today } from "@/lib/dates";
+import { addDays, nextMonday, today } from "@/lib/dates";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import type { Block, Item, Part } from "@/lib/types";
 
@@ -520,6 +520,17 @@ export default function TodayPage() {
                                     ↻ {item.repeat}
                                   </span>
                                 )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    mutate(db().from("items").update({ due_date: nextMonday(t), block_id: null }).eq("id", item.id));
+                                  }}
+                                  title={`Push to Next Week (${nextMonday(t)})`}
+                                  className="rounded-md border border-[#E4E7E5] bg-white px-2 py-0.5 text-[11px] font-medium text-[#64716D] transition hover:border-[#0B2436] hover:text-[#0B2436] md:py-1"
+                                >
+                                  → Next Wk
+                                </button>
                               </div>
                             </div>
                           </div>

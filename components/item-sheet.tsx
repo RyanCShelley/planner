@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
 import { completeItem, db, mutate, useBlocks, useGoals } from "@/lib/data";
-import { addDays, dayLabel, today } from "@/lib/dates";
+import { addDays, dayLabel, firstOfNextMonth, nextMonday, today } from "@/lib/dates";
 import { PARTS } from "@/lib/blocks";
 
 const field = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent";
@@ -102,6 +102,25 @@ export function ItemSheet({ item, areas, onClose }: { item: Item | null; areas: 
                 onClick={() => set("est_min", m)}
               >
                 {fmtEst(m)}
+              </Chip>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <span className={label}>Quick Schedule / Defer</span>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ["Today", today()],
+                ["Tomorrow", addDays(today(), 1)],
+                ["Next Week", nextMonday()],
+                ["Next Month", firstOfNextMonth()],
+                ["Someday", null],
+              ] as const
+            ).map(([lbl, target]) => (
+              <Chip key={lbl} on={(d.due_date ?? null) === target} onClick={() => set("due_date", target)}>
+                {lbl}
               </Chip>
             ))}
           </div>
