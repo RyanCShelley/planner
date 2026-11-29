@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { askHelm } from "@/lib/integrations";
+import { useEffect, useRef, useState } from "react";
+import { askHelm, transcribeAudio } from "@/lib/integrations";
 import { HelmMark } from "./helm-mark";
 
 type Message = { role: "user" | "assistant"; text: string };
@@ -18,6 +18,10 @@ export function AskHelmDrawer({
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
 
   useEffect(() => {
     if (open && initialPrompt) {
@@ -27,23 +31,61 @@ export function AskHelmDrawer({
 
   if (!open) return null;
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const q = input.trim();
-    if (!q || loading) return;
-    setMessages((m) => [...m, { role: "user", text: q }]);
+  async function sendQuestion(q: string) {
+    const clean = q.trim();
+    if (!clean || loading) return;
+    setMessages((m) => [...m, { role: "user", text: clean }]);
     setInput("");
     setLoading(true);
     try {
-      const answer = await askHelm(q);
+      const answer = await askHelm(clean);
       setMessages((m) => [...m, { role: "assistant", text: answer }]);
-    } catch {
-      setMessages((m) => [
-        ...m,
-        { role: "assistant", text: "Unable to reach Helm AI right now. Check AI_GATEWAY_API_KEY or ANTHROPIC_API_KEY in Vercel." },
-      ]);
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? err.message : "Unable to reach Helm AI right now.";
+      setMessages((m) => [...m, { role: "assistant", text: detail }]);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await sendQuestion(input);
+  }
+
+  async function toggleVoice() {
+    if (recording) {
+      recorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      chunksRef.current = [];
+      mr.ondataavailable = (ev) => ev.data.size > 0 && chunksRef.current.push(ev.data);
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        if (!blob.size) return;
+        setTranscribing(true);
+        try {
+          const text = await transcribeAudio(blob);
+          if (text.trim()) {
+            await sendQuestion(text.trim());
+          }
+        } catch (err) {
+          const detail = err instanceof Error && err.message ? err.message : "Voice transcription failed.";
+          setMessages((m) => [...m, { role: "assistant", text: detail }]);
+        } finally {
+          setTranscribing(false);
+        }
+      };
+      recorderRef.current = mr;
+      mr.start();
+      setRecording(true);
+    } catch {
+      setRecording(false);
     }
   }
 
@@ -71,7 +113,7 @@ export function AskHelmDrawer({
         <div className="flex-1 space-y-3 overflow-y-auto p-4 text-sm">
           {messages.length === 0 && (
             <div className="rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-4 leading-relaxed text-[#64716D]">
-              Ask over your notes, quotes, projects, or schedule. Helm answers questions and suggests next steps without editing or scheduling anything without your approval.
+              Type or click 🎤 to speak to Helm over your notes, quotes, projects, or schedule. Helm answers questions and suggests next steps without editing or scheduling anything without your approval.
             </div>
           )}
           {messages.map((m, i) => (
@@ -86,14 +128,29 @@ export function AskHelmDrawer({
               {m.text}
             </div>
           ))}
+          {transcribing && <div className="text-xs text-[#64716D]">Transcribing voice…</div>}
           {loading && <div className="text-xs text-[#64716D]">Thinking…</div>}
         </div>
 
-        <form onSubmit={onSubmit} className="flex gap-2 border-t border-[#E4E7E5] bg-[#FAFAF8] p-3">
+        <form onSubmit={onSubmit} className="flex items-center gap-2 border-t border-[#E4E7E5] bg-[#FAFAF8] p-3">
+          <button
+            type="button"
+            onClick={toggleVoice}
+            disabled={loading || transcribing}
+            title={recording ? "Stop & send" : "Speak to Helm"}
+            aria-label={recording ? "Stop recording" : "Speak to Helm"}
+            className={`grid size-9 shrink-0 place-items-center rounded-lg border text-sm transition ${
+              recording
+                ? "animate-pulse border-[#B4422D] bg-[#FCF2EF] text-[#B4422D]"
+                : "border-[#E4E7E5] bg-white text-[#0B2436] hover:bg-[#F3F6F5]"
+            }`}
+          >
+            {recording ? "■" : "🎤"}
+          </button>
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask over your notes & tasks…"
+            placeholder={recording ? "Listening… tap ■ to send" : "Ask or speak to Helm…"}
             className="flex-1 rounded-lg border border-[#E4E7E5] bg-white px-3 py-2 text-sm text-[#252825] outline-none focus:border-[#1F4D45]"
           />
           <button

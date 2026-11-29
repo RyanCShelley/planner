@@ -137,16 +137,17 @@ class PushTestPayload(BaseModel):
 # --- LLM Helper (Vercel AI Gateway primary, Anthropic direct fallback) -------
 
 TASK_MODELS = {
-    "ask": ("HELM_MODEL_ASK", "anthropic/claude-sonnet-4"),
+    "ask": ("HELM_MODEL_ASK", "anthropic/claude-sonnet-4.5"),
     "triage": ("HELM_MODEL_TRIAGE", "openai/gpt-4o-mini"),
-    "chunk": ("HELM_MODEL_CHUNK", "anthropic/claude-sonnet-4"),
-    "vision": ("HELM_MODEL_VISION", "anthropic/claude-sonnet-4"),
+    "chunk": ("HELM_MODEL_CHUNK", "anthropic/claude-sonnet-4.5"),
+    "vision": ("HELM_MODEL_VISION", "anthropic/claude-sonnet-4.5"),
 }
 
 
 def _call_llm(task: str, system: str, user_content: str | list[dict], max_tokens: int = 1024) -> str:
-    env_var, default_model = TASK_MODELS.get(task, ("HELM_MODEL_ASK", "anthropic/claude-sonnet-4"))
+    env_var, default_model = TASK_MODELS.get(task, ("HELM_MODEL_ASK", "anthropic/claude-sonnet-4.5"))
     model = os.environ.get(env_var, default_model)
+    gateway_err: str | None = None
 
     # 1. Preferred: Vercel AI Gateway (single key, switch models per task via env vars)
     gateway_key = os.environ.get("AI_GATEWAY_API_KEY")
@@ -167,34 +168,61 @@ def _call_llm(task: str, system: str, user_content: str | list[dict], max_tokens
             },
             timeout=30,
         )
-        if r.status_code >= 400:
-            raise HTTPException(502, f"Vercel AI Gateway error: {r.text}")
-        return (r.json()["choices"][0]["message"]["content"] or "").strip()
+        if r.status_code < 400:
+            return (r.json()["choices"][0]["message"]["content"] or "").strip()
+        gateway_err = f"Vercel AI Gateway ({r.status_code}): {r.text[:300]}"
 
-    # 2. Fallback: Direct Anthropic API
+    # 2. Fallback: Direct OpenAI API (if OPENAI_API_KEY is configured)
+    openai_key = os.environ.get("OPENAI_API_KEY")
+    if openai_key:
+        openai_model = os.environ.get("OPENAI_CHAT_MODEL", "gpt-4o-mini")
+        r = httpx.post(
+            "https://api.openai.com/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {openai_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": openai_model,
+                "max_tokens": max_tokens,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user_content},
+                ],
+            },
+            timeout=30,
+        )
+        if r.status_code < 400:
+            return (r.json()["choices"][0]["message"]["content"] or "").strip()
+        raise HTTPException(502, f"{gateway_err + ' | ' if gateway_err else ''}OpenAI ({r.status_code}): {r.text[:300]}")
+
+    # 3. Fallback: Direct Anthropic API
     api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise HTTPException(503, "Set AI_GATEWAY_API_KEY (recommended) or ANTHROPIC_API_KEY in Vercel")
-    anthropic_model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
-    r = httpx.post(
-        "https://api.anthropic.com/v1/messages",
-        headers={
-            "x-api-key": api_key,
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-        },
-        json={
-            "model": anthropic_model,
-            "max_tokens": max_tokens,
-            "system": system,
-            "messages": [{"role": "user", "content": user_content}],
-        },
-        timeout=30,
-    )
-    if r.status_code >= 400:
-        raise HTTPException(502, f"Anthropic API error: {r.text}")
-    blocks = r.json().get("content", [])
-    return "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+    if api_key:
+        anthropic_model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
+        r = httpx.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+            json={
+                "model": anthropic_model,
+                "max_tokens": max_tokens,
+                "system": system,
+                "messages": [{"role": "user", "content": user_content}],
+            },
+            timeout=30,
+        )
+        if r.status_code >= 400:
+            raise HTTPException(502, f"Anthropic API ({r.status_code}): {r.text[:300]}")
+        blocks = r.json().get("content", [])
+        return "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+
+    if gateway_err:
+        raise HTTPException(502, gateway_err)
+    raise HTTPException(503, "Set AI_GATEWAY_API_KEY, OPENAI_API_KEY, or ANTHROPIC_API_KEY in Vercel (for both Production and Preview).")
 
 
 # --- Routes ------------------------------------------------------------------
