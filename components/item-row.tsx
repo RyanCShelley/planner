@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Area, Item } from "@/lib/types";
 import { fmtLen, fmtTime, toHours } from "@/lib/blocks";
 import { dayLabel, today } from "@/lib/dates";
@@ -19,8 +19,10 @@ type RowProps = {
 
 export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", showDate = true }: RowProps) {
   const [busy, setBusy] = useState<"complete" | "schedule" | null>(null);
+  const metadataId = useId();
   const area = areas.find((candidate) => candidate.id === item.area_id);
   const overdue = item.due_date && item.due_date < today();
+  const hasMetadata = !!(item.due_time || (showDate && item.due_date) || area || item.est_min || item.repeat !== "never" || item.must);
 
   async function act(kind: "complete" | "schedule", action: () => Promise<unknown>) {
     if (busy) return;
@@ -46,13 +48,14 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
           className="size-5 cursor-pointer accent-accent"
         />
       </label>
-      <button type="button" onClick={() => onOpen(item)} aria-label={item.title}
+      <button type="button" onClick={() => onOpen(item)} aria-label={item.title} aria-describedby={hasMetadata ? metadataId : undefined}
         className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 py-1 text-left">
         <span className={`break-words text-sm font-medium ${item.done_at ? "text-muted line-through" : ""}`}>
-          {item.title}{item.must && <span aria-label="Must do" className="ml-1 text-area-amber">★</span>}
+          {item.title}{item.must && <span aria-hidden="true" className="ml-1 text-area-amber">★</span>}
         </span>
-        {(item.due_time || (showDate && item.due_date) || area || item.est_min || item.repeat !== "never") && (
-          <span className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
+        {hasMetadata && (
+          <span id={metadataId} className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
+            {item.must && <span className="sr-only">Must do</span>}
             {showDate && item.due_date && <span className={overdue ? "text-area-coral" : ""}>{dayLabel(item.due_date)}</span>}
             {item.due_time && <span className="font-semibold text-button">{fmtTime(toHours(item.due_time))}</span>}
             {area && <span>{area.name}</span>}

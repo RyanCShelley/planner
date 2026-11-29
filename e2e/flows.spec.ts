@@ -99,5 +99,5 @@ test("capture a due time and edit it from Today", async ({ page }) => {
   await expect(page.getByLabel("Time", { exact: true })).toHaveValue("14:15");
   await page.getByLabel("Time", { exact: true }).fill("16:45");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("4:45pm", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: title, exact: true }).getByText("4:45pm", { exact: true })).toBeVisible();
 });

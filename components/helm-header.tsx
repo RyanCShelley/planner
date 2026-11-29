@@ -270,7 +270,7 @@ export function HelmHeader() {
               >
                 Enable Phone &amp; Desktop Notifications
               </button>
-              {statusMsg && <p className="pt-1 text-xs text-[#64716D]">{statusMsg}</p>}
+              {statusMsg && <p role="status" className="pt-1 text-xs text-[#64716D]">{statusMsg}</p>}
             </div>
           </div>
         )}
@@ -302,7 +302,7 @@ export function HelmHeader() {
                     }
                   }}
                   rows={3}
-                  autoFocus
+                  ref={(input) => { if (input) input.autofocus = true; }}
                   aria-label="Task text"
                   placeholder="What's on your mind?"
                   className="w-full resize-none rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-3.5 text-base leading-relaxed text-[#252825] outline-none focus:border-[#1F4D45] focus:bg-white"
@@ -314,6 +314,7 @@ export function HelmHeader() {
                   <button
                     type="button"
                     onClick={toggleVoiceRecord}
+                    aria-label={recording ? "Stop recording" : "Start voice recording"}
                     className={`grid size-16 place-items-center rounded-full text-2xl text-white transition ${
                       recording ? "animate-pulse bg-[#B4422D] ring-8 ring-[#B4422D]/20" : "bg-[#1F4D45] hover:bg-[#286459]"
                     }`}
@@ -342,13 +343,13 @@ export function HelmHeader() {
               )}
 
               {captureMode === "photo" && (
-                <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#DCD5C3] bg-[#FAFAF8] px-6 py-10 text-center transition hover:border-[#1F4D45]">
+                <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed focus-within:outline border-[#DCD5C3] bg-[#FAFAF8] px-6 py-10 text-center transition hover:border-[#1F4D45]">
                   <span className="text-2xl">📷</span>
                   <span className="text-sm font-medium text-[#0B2436]">
                     {capturing ? "Reading list from photo…" : "Snap or upload a handwritten list"}
                   </span>
                   <span className="text-xs text-[#64716D]">Each line becomes an Inbox item</span>
-                  <input type="file" accept="image/*" capture="environment" onChange={handlePhotoUpload} className="hidden" />
+                  <input type="file" accept="image/*" capture="environment" onChange={handlePhotoUpload} aria-label="Upload photo list" className="sr-only" />
                 </label>
               )}
 
