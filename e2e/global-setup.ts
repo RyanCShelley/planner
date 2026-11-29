@@ -21,7 +21,7 @@ export default async function globalSetup(config: FullConfig) {
   await page.goto(`${baseURL}/login`);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Test sign-in" }).click();
+  await page.getByRole("button", { name: "Log In" }).click();
   await page.waitForURL("**/inbox");
   await page.context().storageState({ path: "e2e/.auth.json" });
   await browser.close();
