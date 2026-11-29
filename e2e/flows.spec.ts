@@ -67,16 +67,31 @@ test("no page scrolls sideways across core Helm routes", async ({ page }) => {
   }
 });
 
-test("complete an undated task directly from the Inbox list", async ({ page }) => {
+test("tap an Inbox task to edit, then check it off and find it in completed history", async ({ page }, info) => {
   const title = uid("Finish from Inbox");
   await page.goto("/inbox");
   await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
   await page.getByPlaceholder(/What's on your mind/).fill(title);
   await page.getByRole("button", { name: /Save to Inbox/ }).click();
 
+  const task = page.getByRole("button", { name: title, exact: true });
   const complete = page.getByRole("checkbox", { name: `Mark ${title} complete`, exact: true });
+  if (info.project.name === "iphone") {
+    await task.tap({ position: { x: 4, y: 18 } });
+  } else {
+    await task.click({ position: { x: 4, y: 18 } });
+  }
+  const editor = page.getByRole("dialog", { name: "Task", exact: true });
+  await expect(editor.getByRole("textbox", { name: "Title" })).toHaveValue(title);
+  await expect(editor.getByRole("checkbox", { name: "Mark complete", exact: true })).not.toBeChecked();
+  await editor.getByRole("button", { name: "Close task" }).click();
+  await expect(complete).not.toBeChecked();
+
   await complete.check();
   await expect(complete).toHaveCount(0);
+  await page.getByText("Recently completed", { exact: true }).click();
+  await expect(task).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: `Reopen ${title}`, exact: true })).toBeChecked();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(complete).toBeVisible();
   await expect(complete).not.toBeChecked();

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BlockSheet } from "@/components/block-sheet";
-import { ItemList } from "@/components/item-row";
+import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { db, mutate, openAskHelm, useAreas, useBlocks, useItems } from "@/lib/data";
 import { addDays, nextMonday, today } from "@/lib/dates";
@@ -402,6 +402,7 @@ export default function TodayPage() {
               </section>
             ))}
             {!overdue.length && !todayItems.length && <p className="text-sm text-muted">No tasks planned for today.</p>}
+            <CompletedTasks areas={areas} onOpen={setOpenItem} todayOnly />
           </div>
         </div>
       </section>

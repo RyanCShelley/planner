@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ItemList } from "@/components/item-row";
+import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { changed, convertItemToNote, db, mutate, showError, useAreas, useItems, useProjects } from "@/lib/data";
 import { today } from "@/lib/dates";
@@ -200,6 +200,7 @@ export default function InboxPage() {
         <ItemList items={items} areas={areas} onOpen={setEditing} empty={showAll ? "No open tasks." : "Inbox is empty."}
           onSchedule={showAll ? undefined : (item) => mutate(db().from("items").update({ due_date: today() }).eq("id", item.id))} />
       )}
+      <CompletedTasks areas={areas} onOpen={setEditing} />
       <ItemSheet item={editing} areas={areas} onClose={() => setEditing(null)} onSuggest={(item) => void organize(item)} />
     </div>
   );

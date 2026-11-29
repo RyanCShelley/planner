@@ -6,6 +6,7 @@ import { REPEATS, WD } from "@/lib/repeat";
 import { completeItem, convertItemToNote, db, mutate, undoItemCompletion, useBlocks, useGoals, useProjects } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
 import { fmtLen, PARTS } from "@/lib/blocks";
+import { TaskCheckbox } from "./task-checkbox";
 import { TaskWhen } from "./task-when";
 import { RichText } from "./rich-text";
 import { useMobileDialog } from "./use-mobile-dialog";
@@ -86,10 +87,8 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
       <form onSubmit={(event) => { event.preventDefault(); void run(persist); }} className="flex min-h-0 flex-1 flex-col">
         <div className="space-y-3 overflow-y-auto overscroll-contain px-4 py-4">
           <div className="flex items-center gap-2">
-            <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
-              <input type="checkbox" aria-label={d.done_at ? "Reopen task" : "Mark complete"} checked={!!d.done_at} disabled={busy}
-                className="size-5 accent-accent" onChange={() => void toggleComplete()} />
-            </label>
+            <TaskCheckbox aria-label={d.done_at ? "Reopen task" : "Mark complete"} checked={!!d.done_at}
+              disabled={busy} onChange={() => void toggleComplete()} />
             <input value={d.title} onChange={(e) => set("title", e.target.value)} aria-label="Title" className={field + " font-semibold"} />
           </div>
           <TaskWhen date={d.due_date} time={d.due_time} onChange={(due_date, due_time) => setD((draft) => ({
