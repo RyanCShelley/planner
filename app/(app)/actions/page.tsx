@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BlockSheet } from "@/components/block-sheet";
+import { ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
-import { completeItem, db, mutate, openAskHelm, useAreas, useBlocks, useItems } from "@/lib/data";
+import { db, mutate, openAskHelm, useAreas, useBlocks, useItems } from "@/lib/data";
 import { addDays, nextMonday, today } from "@/lib/dates";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import type { Block, Item, Part } from "@/lib/types";
@@ -64,19 +65,6 @@ function isoWeek(iso: string) {
   dt.setUTCDate(dt.getUTCDate() + 4 - (dt.getUTCDay() || 7));
   const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
   return Math.ceil(((dt.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-}
-
-function daysAgoLabel(due: string, ref: string) {
-  const diff = Math.round((new Date(ref).getTime() - new Date(due).getTime()) / 86400000);
-  if (diff <= 0) return due;
-  return `${diff}d ago`;
-}
-
-function areaBadgeStyle(color: string) {
-  return {
-    color: `var(--area-${color})`,
-    backgroundColor: `color-mix(in srgb, var(--area-${color}) 14%, white)`,
-  };
 }
 
 function fmtTotalMin(items: Item[]) {
@@ -181,8 +169,7 @@ export default function TodayPage() {
   const [startDate, setStartDate] = useState(t);
   const [daySpan, setDaySpan] = useState<1 | 3 | 5>(3);
   const [mobileTab, setMobileTab] = useState<"tasks" | "calendar">("tasks");
-  const [collapsedParts, setCollapsedParts] = useState<Record<string, boolean>>({});
-  const [calMode, setCalMode] = useState<"24h" | "slots">("24h");
+  const [calMode, setCalMode] = useState<"agenda" | "24h" | "slots">("24h");
   const [quickText, setQuickText] = useState("");
   const [openItem, setOpenItem] = useState<Item | null>(null);
   const [openBlock, setOpenBlock] = useState<Block | null>(null);
@@ -201,7 +188,10 @@ export default function TodayPage() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (window.innerWidth < 768) setDaySpan(1);
+    if (window.innerWidth < 768) {
+      setDaySpan(1);
+      setCalMode("agenda");
+    }
     const saved = window.sessionStorage.getItem("helm:today:mobileTab");
     if (saved === "tasks" || saved === "calendar") setMobileTab(saved);
   }, []);
@@ -241,9 +231,6 @@ export default function TodayPage() {
     }
   }, [calMode]);
 
-  const areaById = useMemo(() => new Map(areas.map((a) => [a.id, a])), [areas]);
-  const blockById = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks]);
-
   const overdue = useMemo(
     () => items.filter((i) => !i.done_at && i.due_date && i.due_date < t),
     [items, t],
@@ -253,15 +240,8 @@ export default function TodayPage() {
     [items, t],
   );
 
-  const byPart = useMemo(() => {
-    const map: Record<Part, Item[]> = { morning: [], afternoon: [], evening: [] };
-    for (const item of todayItems) {
-      const blk = item.block_id ? blockById.get(item.block_id) : undefined;
-      const part: Part = blk?.part_of_day ?? "morning";
-      map[part].push(item);
-    }
-    return map;
-  }, [todayItems, blockById]);
+  const timed = todayItems.filter((item) => item.due_time).sort((a, b) => a.due_time!.localeCompare(b.due_time!));
+  const anytime = todayItems.filter((item) => !item.due_time);
 
   const allDayByDay = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {};
@@ -298,8 +278,7 @@ export default function TodayPage() {
     e.preventDefault();
     const title = quickText.trim();
     if (!title) return;
-    setQuickText("");
-    await mutate(db().from("items").insert({ title, due_date: t }));
+    if (await mutate(db().from("items").insert({ title, due_date: t }))) setQuickText("");
   }
 
   function openSlotPopover(date: string, startMin: number, presetTitle = "Focus Slot", presetLen = 60) {
@@ -356,7 +335,7 @@ export default function TodayPage() {
             role="tab"
             aria-selected={mobileTab === "tasks"}
             onClick={() => switchMobileTab("tasks")}
-            className={`min-h-[40px] rounded-lg text-sm font-semibold transition ${
+            className={`min-h-11 rounded-lg text-sm font-semibold transition ${
               mobileTab === "tasks" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
             }`}
           >
@@ -367,7 +346,7 @@ export default function TodayPage() {
             role="tab"
             aria-selected={mobileTab === "calendar"}
             onClick={() => switchMobileTab("calendar")}
-            className={`min-h-[40px] rounded-lg text-sm font-semibold transition ${
+            className={`min-h-11 rounded-lg text-sm font-semibold transition ${
               mobileTab === "calendar" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
             }`}
           >
@@ -390,7 +369,7 @@ export default function TodayPage() {
         <div className="flex-1 overflow-y-auto px-4 py-4 md:px-5 md:py-6">
           <form
             onSubmit={addQuickTask}
-            className="mb-5 flex min-h-[46px] items-center gap-2.5 rounded-xl border border-[#D9DEDB] bg-[#F7F7F5] px-3.5 py-2.5 md:mb-6 md:rounded-[10px]"
+            className="mb-5 hidden min-h-[46px] lg:flex items-center gap-2.5 rounded-xl border border-[#D9DEDB] bg-[#F7F7F5] px-3.5 py-2.5 md:mb-6 md:rounded-[10px]"
           >
             <span className="text-base leading-none text-[#64716D]">+</span>
             <input
@@ -401,146 +380,29 @@ export default function TodayPage() {
             />
           </form>
 
-          {overdue.length > 0 && (
-            <div className="mb-4 md:mb-6">
-              <div className="mb-2 flex items-center justify-between rounded-xl bg-[#FCF2EF] px-3.5 py-2.5 text-sm font-semibold text-[#B4422D] md:rounded-lg md:px-3">
-                <span>Overdue · {overdue.length}</span>
-                <span className="text-xs font-medium">{fmtTotalMin(overdue)}</span>
-              </div>
-              <div className="divide-y divide-[#EEF0F1] md:divide-y-0">
-                {overdue.map((item) => {
-                  const area = item.area_id ? areaById.get(item.area_id) : null;
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex min-h-[48px] items-start gap-3 py-2.5 md:items-center md:rounded-lg md:px-1.5 md:py-2 md:hover:bg-[#F7F7F5]"
-                    >
-                      <input
-                        type="checkbox"
-                        onChange={() => completeItem(item.id)}
-                        className="mt-0.5 size-5 shrink-0 cursor-pointer accent-[#1F4D45] md:mt-0 md:size-[18px]"
-                      />
-                      <div className="min-w-0 flex-1 md:flex md:items-center md:gap-2">
-                        <button
-                          onClick={() => setOpenItem(item)}
-                          className="line-clamp-2 w-full text-left text-sm font-medium leading-snug text-[#252825] md:line-clamp-1 md:flex-1 md:font-normal"
-                        >
-                          {item.title}
-                        </button>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 md:mt-0 md:shrink-0">
-                          {area && (
-                            <span
-                              style={areaBadgeStyle(area.color)}
-                              className="rounded-md px-2 py-0.5 text-[11px] font-medium md:py-1"
-                            >
-                              {area.name}
-                            </span>
-                          )}
-                          <span className="rounded-md bg-[#FCEEEA] px-2 py-0.5 text-[11px] font-medium text-[#B4422D] md:py-1">
-                            {item.due_date ? daysAgoLabel(item.due_date, t) : ""}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {PARTS.map((p) => {
-            const list = byPart[p.id];
-            const isCollapsed = collapsedParts[p.id] ?? list.length === 0;
-            return (
-              <div key={p.id} className="mb-3.5 md:mb-6">
-                <button
-                  type="button"
-                  onClick={() => setCollapsedParts((prev) => ({ ...prev, [p.id]: !isCollapsed }))}
-                  className="mb-1.5 flex min-h-[44px] w-full items-center justify-between rounded-xl bg-[#F3F6F5] px-3.5 py-2.5 text-left text-sm font-semibold text-[#0B2436] md:mb-2 md:min-h-0 md:rounded-lg md:px-3"
-                >
-                  <span>
-                    {p.label} · {list.length}
-                  </span>
-                  <span className="flex items-center gap-2 text-xs font-medium text-[#64716D]">
-                    {list.length > 0 && <span>{fmtTotalMin(list)}</span>}
-                    <span className="text-sm leading-none md:hidden">{isCollapsed ? "⌄" : "⌃"}</span>
-                  </span>
-                </button>
-                {!isCollapsed &&
-                  (list.length === 0 ? (
-                    <p className="px-3 py-1.5 text-xs text-[#64716D]">No tasks scheduled</p>
-                  ) : (
-                    <div className="divide-y divide-[#EEF0F1] md:divide-y-0">
-                      {list.map((item) => {
-                        const area = item.area_id ? areaById.get(item.area_id) : null;
-                        const est = item.est_min ?? 30;
-                        return (
-                          <div
-                            key={item.id}
-                            className="flex min-h-[48px] items-start gap-3 py-2.5 md:items-center md:rounded-lg md:px-1.5 md:py-2 md:hover:bg-[#F7F7F5]"
-                          >
-                            <input
-                              type="checkbox"
-                              onChange={() => completeItem(item.id)}
-                              className="mt-0.5 size-5 shrink-0 cursor-pointer accent-[#1F4D45] md:mt-0 md:size-[18px]"
-                            />
-                            <div className="min-w-0 flex-1 md:flex md:items-center md:gap-2">
-                              <button
-                                onClick={() => setOpenItem(item)}
-                                className="line-clamp-2 w-full text-left text-sm font-medium leading-snug text-[#252825] md:line-clamp-1 md:flex-1 md:font-normal"
-                              >
-                                {item.title}
-                              </button>
-                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 md:mt-0 md:shrink-0">
-                                {area && (
-                                  <span
-                                    style={areaBadgeStyle(area.color)}
-                                    className="rounded-md px-2 py-0.5 text-[11px] font-medium md:py-1"
-                                  >
-                                    {area.name}
-                                  </span>
-                                )}
-                                <select
-                                  aria-label={`Time estimate for ${item.title}`}
-                                  value={est}
-                                  onClick={(e) => e.stopPropagation()}
-                                  onChange={(e) =>
-                                    mutate(db().from("items").update({ est_min: Number(e.target.value) }).eq("id", item.id))
-                                  }
-                                  className="cursor-pointer rounded-md bg-[#F2F1ED] px-2 py-0.5 text-[11px] font-medium text-[#64716D] outline-none hover:text-[#0B2436] md:py-1"
-                                >
-                                  {[15, 30, 45, 60, 90, 120, 180].map((m) => (
-                                    <option key={m} value={m}>
-                                      🕒 {m < 60 ? `${m}m` : m % 60 === 0 ? `${m / 60}h` : `${Math.floor(m / 60)}h ${m % 60}m`}
-                                    </option>
-                                  ))}
-                                </select>
-                                {item.repeat !== "never" && (
-                                  <span className="rounded-md bg-[#EAF1ED] px-2 py-0.5 text-[11px] text-[#1F4D45] md:py-1">
-                                    ↻ {item.repeat}
-                                  </span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    mutate(db().from("items").update({ due_date: nextMonday(t), block_id: null }).eq("id", item.id));
-                                  }}
-                                  title={`Push to Next Week (${nextMonday(t)})`}
-                                  className="rounded-md border border-[#E4E7E5] bg-white px-2 py-0.5 text-[11px] font-medium text-[#64716D] transition hover:border-[#0B2436] hover:text-[#0B2436] md:py-1"
-                                >
-                                  → Next Wk
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
-              </div>
-            );
-          })}
+          <div className="space-y-5">
+            {overdue.length + todayItems.length > 0 && (
+              <button type="button" className="min-h-11 rounded-lg px-2 text-sm font-medium text-button lg:hidden"
+                onClick={() => openAskHelm("Help me plan my tasks for today.")}>Ask Helm to plan today</button>
+            )}
+            {[
+              { label: "Overdue", tasks: overdue },
+              { label: "Timed", tasks: timed },
+              { label: "Anytime", tasks: anytime },
+            ].filter(({ tasks }) => tasks.length > 0).map(({ label, tasks }) => (
+              <section key={label} aria-label={label} className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className={`font-semibold ${label === "Overdue" ? "text-area-coral" : ""}`}>{label}</h2>
+                  <span className="text-xs text-muted">{fmtTotalMin(tasks)}</span>
+                </div>
+                <ItemList items={tasks} areas={areas} onOpen={setOpenItem} showDate={label === "Overdue"}
+                  scheduleLabel="Next week" onSchedule={label !== "Overdue" ? undefined : (item) => mutate(db().from("items").update({
+                    due_date: nextMonday(t), block_id: null,
+                  }).eq("id", item.id))} />
+              </section>
+            ))}
+            {!overdue.length && !todayItems.length && <p className="text-sm text-muted">No tasks planned for today.</p>}
+          </div>
         </div>
       </section>
 
@@ -560,13 +422,13 @@ export default function TodayPage() {
               onClick={() => setStartDate(addDays(startDate, -1))}
               aria-label="Previous day"
               title="Slide back 1 day"
-              className="grid size-9 place-items-center rounded-md text-lg text-[#0B2436] hover:bg-[#F3F6F5] md:size-auto md:px-1.5 md:py-0.5"
+              className="grid size-11 place-items-center rounded-md text-lg text-[#0B2436] hover:bg-[#F3F6F5] md:size-auto md:px-1.5 md:py-0.5"
             >
               ‹
             </button>
             <button
               onClick={() => setStartDate(t)}
-              className="min-h-[34px] rounded-md bg-[#F2F1ED] px-2.5 py-1 text-[11px] font-medium text-[#64716D] hover:text-[#0B2436] md:min-h-0"
+              className="min-h-11 rounded-md bg-[#F2F1ED] px-2.5 py-1 text-[11px] font-medium text-[#64716D] hover:text-[#0B2436] md:min-h-0"
             >
               Today
             </button>
@@ -574,7 +436,7 @@ export default function TodayPage() {
               onClick={() => setStartDate(addDays(startDate, 1))}
               aria-label="Next day"
               title="Slide forward 1 day"
-              className="grid size-9 place-items-center rounded-md text-lg text-[#0B2436] hover:bg-[#F3F6F5] md:size-auto md:px-1.5 md:py-0.5"
+              className="grid size-11 place-items-center rounded-md text-lg text-[#0B2436] hover:bg-[#F3F6F5] md:size-auto md:px-1.5 md:py-0.5"
             >
               ›
             </button>
@@ -597,9 +459,14 @@ export default function TodayPage() {
             </div>
 
             <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5">
+              <button type="button" onClick={() => setCalMode("agenda")} aria-pressed={calMode === "agenda"}
+                className="min-h-11 rounded-full px-3 text-xs font-medium aria-pressed:bg-white aria-pressed:text-text md:min-h-8">
+                Agenda
+              </button>
               <button
                 onClick={() => setCalMode("24h")}
-                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition md:px-3 ${
+                aria-pressed={calMode === "24h"}
+                className={`min-h-11 md:min-h-8 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition md:px-3 ${
                   calMode === "24h" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
                 }`}
               >
@@ -607,7 +474,8 @@ export default function TodayPage() {
               </button>
               <button
                 onClick={() => setCalMode("slots")}
-                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition md:px-3 ${
+                aria-pressed={calMode === "slots"}
+                className={`min-h-11 md:min-h-8 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition md:px-3 ${
                   calMode === "slots" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
                 }`}
               >
@@ -619,7 +487,7 @@ export default function TodayPage() {
             <button
               type="button"
               onClick={() => openSlotPopover(days[0], 9 * 60)}
-              className="whitespace-nowrap rounded-full border border-[#1F4D45] bg-[#EAF1EF] px-3 py-1 text-xs font-semibold text-[#1F4D45] hover:bg-[#1F4D45] hover:text-white"
+              className="min-h-11 whitespace-nowrap rounded-full border border-[#1F4D45] bg-[#EAF1EF] px-3 py-1 text-xs font-semibold text-[#1F4D45] hover:bg-[#1F4D45] hover:text-white"
             >
               + New Slot
             </button>
@@ -627,30 +495,32 @@ export default function TodayPage() {
         </header>
 
         {/* Pinned Day Column Headers */}
-        <div
-          className="grid shrink-0 border-b border-[#E4E7E5] bg-white px-2.5 text-center text-[13px]"
-          style={{
-            gridTemplateColumns: `${calMode === "24h" ? "58px" : "78px"} repeat(${daySpan}, minmax(0, 1fr))`,
-          }}
-        >
-          <div className="py-3 text-xs text-[#64716D]">EST</div>
-          {days.map((d) => {
-            const isToday = d === t;
-            return (
-              <div key={d} className={`py-3 ${isToday ? "font-semibold text-[#0B2436]" : "text-[#64716D]"}`}>
-                {fmtShortDay(d)}
-                <span
-                  className={`ml-1.5 inline-block rounded-lg px-2 py-0.5 text-xs ${
-                    isToday ? "bg-[#0B2436] text-white" : ""
-                  }`}
-                >
-                  {Number(d.slice(8))}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+        {calMode !== "agenda" && (
+          <div
+            className="grid shrink-0 border-b border-[#E4E7E5] bg-white px-2.5 text-center text-[13px]"
+            style={{
+              gridTemplateColumns: `${calMode === "24h" ? "58px" : "78px"} repeat(${daySpan}, minmax(0, 1fr))`,
+            }}
+          >
+            <div className="py-3 text-xs text-[#64716D]">EST</div>
+            {days.map((d) => {
+              const isToday = d === t;
+              return (
+                <div key={d} className={`py-3 ${isToday ? "font-semibold text-[#0B2436]" : "text-[#64716D]"}`}>
+                  {fmtShortDay(d)}
+                  <span
+                    className={`ml-1.5 inline-block rounded-lg px-2 py-0.5 text-xs ${
+                      isToday ? "bg-[#0B2436] text-white" : ""
+                    }`}
+                  >
+                    {Number(d.slice(8))}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
 
+        )}
         {/* All-Day Events Strip (when present) */}
         {calMode === "24h" && hasAnyAllDay && (
           <div
@@ -674,7 +544,47 @@ export default function TodayPage() {
         )}
 
         {/* Exact-to-the-Minute 24-Hour Timeline */}
-        {calMode === "24h" ? (
+        {calMode === "agenda" ? (
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
+            {days.map((day) => {
+              const entries = [
+                ...(allDayByDay[day] ?? []).map((event) => ({
+                  key: `all-${event.id}`, title: event.title, minute: -1, type: "All day",
+                  open: () => setOpenGcal({ event, dayIso: day, startMin: 0, endMin: 1440 }),
+                })),
+                ...(laidOutByDay[day] ?? []).map((entry) => ({
+                  key: entry.id, title: entry.title, minute: entry.startMin,
+                  type: entry.kind === "gcal" ? "Calendar" : "Focus Slot",
+                  open: () => entry.kind === "gcal"
+                    ? setOpenGcal({ event: entry.event, dayIso: day, startMin: entry.startMin, endMin: entry.endMin })
+                    : setOpenBlock(entry.block),
+                })),
+                ...items.filter((item) => item.due_date === day && item.due_time).map((item) => ({
+                  key: item.id, title: item.title, minute: hhmmToMin(item.due_time!.slice(0, 5)), type: "Task",
+                  open: () => setOpenItem(item),
+                })),
+              ].sort((a, b) => a.minute - b.minute);
+
+              return (
+                <section key={day} className="space-y-2">
+                  <h3 className="text-sm font-semibold">{fmtFullDate(day)}</h3>
+                  {entries.length ? (
+                    <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+                      {entries.map((entry) => (
+                        <li key={entry.key}>
+                          <button type="button" onClick={entry.open} className="flex min-h-11 w-full gap-3 px-3 py-2 text-left text-sm">
+                            <span className="w-20 shrink-0 text-muted">{entry.minute < 0 ? "All day" : fmtMinutes(entry.minute)}</span>
+                            <span className="min-w-0 break-words">{entry.title}<span className="block text-xs text-muted">{entry.type}</span></span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="text-sm text-muted">No timed items.</p>}
+                </section>
+              );
+            })}
+          </div>
+        ) : calMode === "24h" ? (
           <div ref={calScrollRef} className="min-h-0 flex-1 overflow-y-auto px-2.5">
             <div
               className="relative grid"

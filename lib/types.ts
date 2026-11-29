@@ -15,6 +15,7 @@ export type Item = {
   goal_id: string | null;
   block_id: string | null;
   due_date: string | null; // YYYY-MM-DD
+  due_time: string | null; // Local clock time, HH:MM[:SS]
   repeat: Repeat;
   repeat_days: number[] | null; // 0 = Sunday
   leverage: string | null; // who or what can help

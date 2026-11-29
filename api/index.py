@@ -6,15 +6,19 @@ row-level security applies exactly as it does in the browser."""
 
 import base64
 import calendar
+import hmac
 import json
+import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
 import jwt
-from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
@@ -243,20 +247,24 @@ def health() -> dict:
 def complete_item(item_id: str, token: str = Depends(current_token)) -> dict:
     """Mark an item done. A repeating item gets its next instance, so no series is pre-filled."""
     with rest(token) as c:
-        r = c.patch("/items", params={"id": f"eq.{item_id}", "done_at": "is.null"},
-                    json={"done_at": datetime.now(timezone.utc).isoformat()})
+        r = c.get("/items", params={"id": f"eq.{item_id}", "done_at": "is.null", "select": "due_date,repeat,repeat_days,updated_at"})
         r.raise_for_status()
-        if not r.json():
+        rows = r.json()
+        if not rows:
             raise HTTPException(404, "Item not found or already done")
-        item = r.json()[0]
+        item = rows[0]
 
         today = datetime.now(TZ).date()
         base = max(date.fromisoformat(item["due_date"]), today) if item["due_date"] else today
         nxt = next_due(item["repeat"], item["repeat_days"], base)
-        if nxt:
-            keep = ("title", "notes", "area_id", "project_id", "goal_id", "repeat",
-                    "repeat_days", "leverage", "priority", "must")
-            c.post("/items", json={**{k: item[k] for k in keep}, "due_date": nxt.isoformat()}).raise_for_status()
+        response = c.post("/rpc/finish_item", json={
+            "item_id": item_id,
+            "expected_update": item["updated_at"],
+            "next_date": nxt.isoformat() if nxt else None,
+        })
+        response.raise_for_status()
+        if not response.json():
+            raise HTTPException(409, "The task changed. Try again.")
 
     return {"next_due": nxt.isoformat() if nxt else None}
 
@@ -549,9 +557,65 @@ async def ai_extract_image(file: UploadFile = File(...), token: str = Depends(cu
 
 # --- Web Push Notifications (Desktop & Mobile PWA) ---------------------------
 
+PUSH_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"}
+logger = logging.getLogger(__name__)
+
+
+def push_endpoint_allowed(endpoint: str) -> bool:
+    try:
+        url = urlsplit(endpoint)
+        host = url.hostname or ""
+        return (
+            url.scheme == "https" and url.port in (None, 443)
+            and url.username is None and url.password is None
+            and (host in PUSH_HOSTS or host.endswith((".web.push.apple.com", ".notify.windows.com")))
+        )
+    except ValueError:
+        return False
+
+
+def deliver_push(subscription: dict, title: str, body: str, url: str, private_key: str) -> str:
+    from pywebpush import WebPushException, webpush
+    from requests import Session
+
+    if not push_endpoint_allowed(subscription["endpoint"]):
+        return "unsupported"
+
+    class PushSession(Session):
+        def send(self, request, **kwargs):
+            kwargs["allow_redirects"] = False
+            return super().send(request, **kwargs)
+
+    try:
+        with PushSession() as session:
+            response = webpush(
+                subscription_info={
+                    "endpoint": subscription["endpoint"],
+                    "keys": {"p256dh": subscription["p256dh"], "auth": subscription["auth"]},
+                },
+                data=json.dumps({"title": title, "body": body, "url": url}),
+                vapid_private_key=private_key,
+                vapid_claims={"sub": os.environ.get("VAPID_SUBJECT", "mailto:admin@helm.app")},
+                ttl=300,
+                timeout=4,
+                requests_session=session,
+            )
+            return "sent" if 200 <= response.status_code < 300 else "failed"
+    except WebPushException as error:
+        status = error.response.status_code if error.response is not None else None
+        if status in (404, 410):
+            return "expired"
+        logger.warning("Push service rejected notification (HTTP %s)", status)
+    except Exception as error:
+        logger.warning("Could not send push notification (%s)", type(error).__name__)
+    return "failed"
+
+
 @app.post("/api/push/subscribe")
 def push_subscribe(payload: PushSubscribePayload, token: str = Depends(current_token)) -> dict:
     """Save a Web Push subscription for the signed-in user's device."""
+    if not push_endpoint_allowed(payload.endpoint) or not payload.p256dh or not payload.auth:
+        raise HTTPException(400, "Unsupported push subscription")
     with rest(token) as c:
         r = c.post(
             "/push_subscriptions",
@@ -572,30 +636,60 @@ def push_subscribe(payload: PushSubscribePayload, token: str = Depends(current_t
 def push_test(payload: PushTestPayload, token: str = Depends(current_token)) -> dict:
     """Send a test push notification to all registered devices for this user."""
     private_key = os.environ.get("VAPID_PRIVATE_KEY")
-    subject = os.environ.get("VAPID_SUBJECT", "mailto:admin@helm.app")
     if not private_key:
         raise HTTPException(503, "VAPID_PRIVATE_KEY is not configured in Vercel")
-    try:
-        from pywebpush import webpush  # type: ignore
-    except ImportError as e:
-        raise HTTPException(500, "pywebpush is not installed") from e
-
     with rest(token) as c:
-        subs = c.get("/push_subscriptions", params={"select": "*"}).json()
+        response = c.get("/push_subscriptions", params={"select": "id,endpoint,p256dh,auth"})
+        response.raise_for_status()
+        subscriptions = response.json()
+        sent = 0
+        for subscription in subscriptions:
+            result = deliver_push(subscription, payload.title, payload.body, payload.url, private_key)
+            if result == "sent":
+                sent += 1
+            elif result == "expired":
+                c.delete("/push_subscriptions", params={"id": f"eq.{subscription['id']}"})
+    return {"sent": sent, "devices": len(subscriptions)}
 
-    sent = 0
-    for s in subs:
-        try:
-            webpush(
-                subscription_info={
-                    "endpoint": s["endpoint"],
-                    "keys": {"p256dh": s["p256dh"], "auth": s["auth"]},
-                },
-                data=json.dumps({"title": payload.title, "body": payload.body, "url": payload.url}),
-                vapid_private_key=private_key,
-                vapid_claims={"sub": subject},
-            )
-            sent += 1
-        except Exception:
-            continue
-    return {"sent": sent, "devices": len(subs)}
+
+@app.get("/api/push/reminders")
+def push_reminders(request: Request) -> dict:
+    secret = os.environ.get("CRON_SECRET")
+    if not secret or not hmac.compare_digest(
+        request.headers.get("Authorization", "").encode(), f"Bearer {secret}".encode()
+    ):
+        raise HTTPException(401, "Invalid scheduler credentials")
+
+    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    private_key = os.environ.get("VAPID_PRIVATE_KEY")
+    if not service_key or not private_key:
+        raise HTTPException(503, "Reminder delivery is missing server credentials")
+
+    with rest(service_key) as c:
+        c.headers["apikey"] = service_key
+        response = c.post("/rpc/claim_task_reminders", json={
+            "local_now": datetime.now(TZ).replace(tzinfo=None).isoformat(),
+        })
+        response.raise_for_status()
+        deliveries = response.json()
+        sent = 0
+        failed = 0
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = [
+                pool.submit(deliver_push, d, "Helm reminder", d["title"][:200], "/actions", private_key)
+                for d in deliveries
+            ]
+            for delivery, future in zip(deliveries, futures):
+                result = future.result()
+                if result == "expired":
+                    c.delete("/push_subscriptions", params={"id": f"eq.{delivery['subscription_id']}"}).raise_for_status()
+                elif result == "sent":
+                    c.patch("/task_reminder_deliveries", params={
+                        "item_id": f"eq.{delivery['item_id']}",
+                        "subscription_id": f"eq.{delivery['subscription_id']}",
+                        "scheduled_for": f"eq.{delivery['scheduled_for']}",
+                    }, json={"sent_at": datetime.now(timezone.utc).isoformat()}).raise_for_status()
+                    sent += 1
+                else:
+                    failed += 1
+    return {"sent": sent, "failed": failed}

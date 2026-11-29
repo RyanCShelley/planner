@@ -6,15 +6,16 @@ const noErrors = async (page: Page) => expect(page.getByText("Something went wro
 test("quick capture adds an item and Inbox triage files it to an Area", async ({ page }) => {
   const title = uid("Call insurance agent");
   await page.goto("/inbox");
-  await page.getByRole("button", { name: "+ Quick Capture" }).click();
+  await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
   await page.getByPlaceholder(/What's on your mind/).fill(title);
   await page.getByRole("button", { name: /Save to Inbox/ }).click();
 
-  await expect(page.getByRole("button", { name: new RegExp(title) })).toBeVisible();
-  await page.getByRole("button", { name: new RegExp(title) }).click();
+  await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: title, exact: true }).click();
+  await page.getByText("When Anytime", { exact: true }).click();
   await page.getByRole("button", { name: "Today", exact: true }).click();
-  await page.getByRole("button", { name: /File & Next/ }).click();
-  await expect(page.getByRole("button", { name: new RegExp(title) })).toHaveCount(0);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: title, exact: true })).toHaveCount(0);
   await noErrors(page);
 });
 
@@ -64,4 +65,39 @@ test("no page scrolls sideways across core Helm routes", async ({ page }) => {
     const [scroll, width] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
     expect(scroll, `${path} is wider than the screen`).toBeLessThanOrEqual(width + 2);
   }
+});
+
+test("complete an undated task directly from the Inbox list", async ({ page }) => {
+  const title = uid("Finish from Inbox");
+  await page.goto("/inbox");
+  await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
+  await page.getByPlaceholder(/What's on your mind/).fill(title);
+  await page.getByRole("button", { name: /Save to Inbox/ }).click();
+
+  const complete = page.getByRole("checkbox", { name: `Mark ${title} complete`, exact: true });
+  await complete.check();
+  await expect(complete).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(complete).toBeVisible();
+  await expect(complete).not.toBeChecked();
+  await noErrors(page);
+});
+
+test("capture a due time and edit it from Today", async ({ page }) => {
+  const title = uid("Timed task");
+  await page.goto("/inbox");
+  await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
+  await page.getByPlaceholder(/What's on your mind/).fill(title);
+  await page.getByText("When Anytime", { exact: true }).click();
+  await page.getByLabel("Time", { exact: true }).fill("14:15");
+  await page.getByRole("button", { name: "Schedule", exact: true }).click();
+  await expect(page.getByText("Tasks scheduled")).toBeVisible();
+
+  await page.goto("/actions");
+  await page.getByRole("button", { name: title, exact: true }).click();
+  await page.getByText("When Today · 2:15pm", { exact: true }).click();
+  await expect(page.getByLabel("Time", { exact: true })).toHaveValue("14:15");
+  await page.getByLabel("Time", { exact: true }).fill("16:45");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: title, exact: true }).getByText("4:45pm", { exact: true })).toBeVisible();
 });

@@ -1,70 +1,90 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Area, Item } from "@/lib/types";
-import { repeatLabel } from "@/lib/repeat";
+import { fmtLen, fmtTime, toHours } from "@/lib/blocks";
 import { dayLabel, today } from "@/lib/dates";
-import { completeItem, db, mutate } from "@/lib/data";
+import { completeItem, undoItemCompletion } from "@/lib/data";
 
 type Select = { selected: Set<string>; toggle: (id: string) => void };
+type RowProps = {
+  item: Item;
+  areas: Area[];
+  onOpen: (item: Item) => void;
+  select?: Select;
+  onSchedule?: (item: Item) => Promise<boolean>;
+  scheduleLabel?: string;
+  showDate?: boolean;
+};
 
-export function ItemRow({ item, areas, onOpen, select }: { item: Item; areas: Area[]; onOpen: (i: Item) => void; select?: Select }) {
-  const [busy, setBusy] = useState(false);
-  const area = areas.find((a) => a.id === item.area_id);
-  const rep = repeatLabel(item);
+export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", showDate = true }: RowProps) {
+  const [busy, setBusy] = useState<"complete" | "schedule" | null>(null);
+  const metadataId = useId();
+  const area = areas.find((candidate) => candidate.id === item.area_id);
   const overdue = item.due_date && item.due_date < today();
+  const hasMetadata = !!(item.due_time || (showDate && item.due_date) || area || item.est_min || item.repeat !== "never" || item.must);
 
-  async function done() {
-    setBusy(true);
+  async function act(kind: "complete" | "schedule", action: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(kind);
     try {
-      if (item.done_at) await mutate(db().from("items").update({ done_at: null }).eq("id", item.id));
-      else await completeItem(item.id);
+      await action();
+    } catch {
+      // Completion errors are reported by the data layer.
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   return (
-    <li className={`group flex items-center gap-3 px-4 py-3 transition ${busy ? "opacity-40" : ""}`}>
-      {select ? (
+    <li className="flex min-h-14 items-center gap-1 px-1 py-1 sm:px-2">
+      <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
         <input
           type="checkbox"
-          checked={select.selected.has(item.id)}
-          onChange={() => select.toggle(item.id)}
-          aria-label={`Select ${item.title}`}
-          className="size-5 shrink-0 accent-[var(--accent)]"
+          checked={select ? select.selected.has(item.id) : busy === "complete" || !!item.done_at}
+          disabled={!select && !!busy}
+          onChange={() => select ? select.toggle(item.id) : void act("complete", () => item.done_at ? undoItemCompletion(item.id) : completeItem(item.id))}
+          aria-label={select ? `Select ${item.title}` : item.done_at ? `Reopen ${item.title}` : `Mark ${item.title} complete`}
+          className="size-5 cursor-pointer accent-accent"
         />
-      ) : (
-      <button
-        onClick={done}
-        disabled={busy}
-        aria-label={item.done_at ? `Reopen ${item.title}` : `Mark ${item.title} complete`}
-        className={`grid size-5 shrink-0 place-items-center rounded-full border transition hover:border-accent ${
-          item.done_at ? "border-accent bg-accent/20 text-[10px] text-accent" : "border-line"
-        }`}
-      >
-        {item.done_at ? "✓" : null}
-      </button>
-      )}
-      <button onClick={() => onOpen(item)} className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm">
-        <span className="size-2 shrink-0 rounded-full" style={{ background: area ? `var(--area-${area.color})` : "var(--line)" }} />
-        <span className={`truncate ${item.done_at ? "text-muted/40 line-through" : ""}`}>{item.title}</span>
-        {item.must && <span className="text-area-amber">★</span>}
-        <span className="ml-auto flex shrink-0 gap-2 text-xs text-muted/50">
-          {rep && <span>↻ {rep}</span>}
-          {item.due_date && <span className={overdue ? "text-area-coral" : ""}>{dayLabel(item.due_date)}</span>}
+      </label>
+      <button type="button" onClick={() => onOpen(item)} aria-label={item.title} aria-describedby={hasMetadata ? metadataId : undefined}
+        className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 py-1 text-left">
+        <span className={`break-words text-sm font-medium ${item.done_at ? "text-muted line-through" : ""}`}>
+          {item.title}{item.must && <span aria-hidden="true" className="ml-1 text-area-amber">★</span>}
         </span>
+        {hasMetadata && (
+          <span id={metadataId} className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
+            {item.must && <span className="sr-only">Must do</span>}
+            {showDate && item.due_date && <span className={overdue ? "text-area-coral" : ""}>{dayLabel(item.due_date)}</span>}
+            {item.due_time && <span className="font-semibold text-button">{fmtTime(toHours(item.due_time))}</span>}
+            {area && <span>{area.name}</span>}
+            {item.est_min ? <span>{fmtLen(item.est_min)}</span> : null}
+            {item.repeat !== "never" && <span>Repeats</span>}
+          </span>
+        )}
       </button>
+      {onSchedule && (
+        <button type="button" disabled={!!busy} onClick={() => void act("schedule", () => onSchedule(item))}
+          aria-label={`${scheduleLabel} for ${item.title}`}
+          className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-semibold text-button hover:bg-bg disabled:opacity-50">
+          {scheduleLabel}
+        </button>
+      )}
     </li>
   );
 }
 
-export function ItemList({ items, areas, onOpen, empty, select }: { items: Item[]; areas: Area[]; onOpen: (i: Item) => void; empty?: string; select?: Select }) {
-  if (!items.length) return <p className="px-1 py-6 text-sm text-muted/50">{empty ?? "Nothing here."}</p>;
+export function ItemList({ items, areas, onOpen, empty, select, onSchedule, scheduleLabel, showDate }: {
+  items: Item[];
+  empty?: string;
+} & Omit<RowProps, "item">) {
+  if (!items.length) return <p className="px-1 py-6 text-sm text-muted">{empty ?? "Nothing here."}</p>;
   return (
     <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-      {items.map((i) => (
-        <ItemRow key={i.id} item={i} areas={areas} onOpen={onOpen} select={select} />
+      {items.map((item) => (
+        <ItemRow key={item.id} item={item} areas={areas} onOpen={onOpen} select={select} onSchedule={onSchedule}
+          scheduleLabel={scheduleLabel} showDate={showDate} />
       ))}
     </ul>
   );

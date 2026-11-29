@@ -1,199 +1,195 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useId, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
-import { completeItem, db, mutate, useBlocks, useGoals } from "@/lib/data";
-import { addDays, dayLabel, firstOfNextMonth, nextMonday, today } from "@/lib/dates";
-import { PARTS } from "@/lib/blocks";
+import { completeItem, convertItemToNote, db, mutate, undoItemCompletion, useBlocks, useGoals, useProjects } from "@/lib/data";
+import { addDays, dayLabel, today } from "@/lib/dates";
+import { fmtLen, PARTS } from "@/lib/blocks";
+import { TaskWhen } from "./task-when";
+import { RichText } from "./rich-text";
+import { useMobileDialog } from "./use-mobile-dialog";
 
-const field = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent";
-const label = "mb-1 block text-xs text-muted/60";
+const field = "min-h-11 min-w-0 w-full rounded-lg border border-line bg-bg px-3 py-2 text-base outline-none focus:border-accent";
+const label = "mb-1 block text-sm text-muted";
 
-// Side sheet on desktop, bottom sheet on iPhone. Saves on close.
-export function ItemSheet({ item, areas, onClose }: { item: Item | null; areas: Area[]; onClose: () => void }) {
-  const [d, setD] = useState<Item | null>(item);
-  useEffect(() => setD(item), [item]);
-  if (!d) return null;
+export function ItemSheet({ item, areas, onClose, onSuggest }: {
+  item: Item | null;
+  areas: Area[];
+  onClose: () => void;
+  onSuggest?: (item: Item) => void;
+}) {
+  return item ? <TaskEditor key={item.id} item={item} areas={areas} onClose={onClose} onSuggest={onSuggest} /> : null;
+}
 
-  const set = <K extends keyof Item>(k: K, v: Item[K]) => setD({ ...d, [k]: v });
+function TaskEditor({ item, areas, onClose, onSuggest }: {
+  item: Item;
+  areas: Area[];
+  onClose: () => void;
+  onSuggest?: (item: Item) => void;
+}) {
+  const [d, setD] = useState(item);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const { ref, error } = useMobileDialog(true);
+  const headingId = useId();
+  const { projects } = useProjects();
 
-  async function save() {
-    if (!d) return;
-    const { id, title, notes, area_id, goal_id, project_id, due_date, repeat, repeat_days, must, block_id, est_min } = d;
-    await mutate(
-      db()
-        .from("items")
-        .update({
-          title: title.trim() || "Untitled",
-          notes,
-          area_id,
-          goal_id,
-          project_id,
-          due_date,
-          repeat,
-          repeat_days: repeat === "days" ? repeat_days : null,
-          must,
-          block_id,
-          est_min: est_min ?? null,
-        })
-        .eq("id", id),
-    );
-    onClose();
+  const set = <K extends keyof Item>(key: K, value: Item[K]) => setD((draft) => ({ ...draft, [key]: value }));
+  const title = d.title.trim() || "Untitled";
+
+  async function persist() {
+    const { notes, area_id, goal_id, project_id, due_date, due_time, repeat, repeat_days, must, block_id, est_min } = d;
+    return mutate(db().from("items").update({
+      title, notes, area_id, goal_id, project_id, due_date, due_time, repeat,
+      repeat_days: repeat === "days" ? repeat_days : null,
+      must, block_id, est_min: est_min ?? null,
+    }).eq("id", d.id));
   }
-  async function remove() {
-    await mutate(db().from("items").delete().eq("id", d!.id));
-    onClose();
+
+  async function run(action: () => Promise<boolean>) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (await action()) onClose();
+    } finally {
+      setBusy(false);
+    }
   }
-  async function done() {
-    await save();
-    await completeItem(d!.id);
+
+  async function toggleComplete() {
+    if (d.done_at) return run(() => undoItemCompletion(d.id));
+    return run(async () => {
+      if (!(await persist())) return false;
+      return completeItem(d.id).then(() => true, () => false);
+    });
   }
-  async function reopen() {
-    await mutate(db().from("items").update({ done_at: null }).eq("id", d!.id));
-    onClose();
-  }
+
   const toggleDay = (n: number) => {
-    const cur = new Set(d.repeat_days ?? []);
-    if (cur.has(n)) cur.delete(n);
-    else cur.add(n);
-    set("repeat_days", [...cur].sort());
+    const days = new Set(d.repeat_days ?? []);
+    if (days.has(n)) days.delete(n);
+    else days.add(n);
+    set("repeat_days", [...days].sort());
   };
 
-  const EST_OPTIONS = [15, 30, 45, 60, 90, 120, 180];
-  const fmtEst = (m: number) => (m < 60 ? `${m}m` : m % 60 === 0 ? `${m / 60}h` : `${Math.floor(m / 60)}h ${m % 60}m`);
-
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-end bg-black/40 md:items-stretch" onClick={save}>
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="max-h-[85dvh] w-full space-y-5 overflow-y-auto rounded-t-2xl border-line bg-surface p-6 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:max-h-none md:w-96 md:rounded-none md:border-l"
-      >
-        <input
-          autoFocus
-          value={d.title}
-          onChange={(e) => set("title", e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && save()}
-          className="w-full bg-transparent text-lg font-medium outline-none"
-          aria-label="Title"
-        />
-
-        <div>
-          <span className={label}>Area</span>
-          <div className="flex flex-wrap gap-2">
-            <Chip on={!d.area_id} onClick={() => set("area_id", null)}>
-              Inbox
-            </Chip>
-            {areas.map((a) => (
-              <Chip key={a.id} on={d.area_id === a.id} color={a.color} onClick={() => set("area_id", a.id)}>
-                {a.name}
-              </Chip>
-            ))}
+    <dialog
+      ref={ref}
+      aria-labelledby={headingId}
+      onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
+      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[25rem] md:rounded-none"
+    >
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-1.5">
+        <h2 id={headingId} className="font-semibold">Task</h2>
+        <button type="button" aria-label="Close task" disabled={busy} className="min-h-11 min-w-11 rounded-lg text-xl hover:bg-bg" onClick={onClose}>×</button>
+      </header>
+      <form onSubmit={(event) => { event.preventDefault(); void run(persist); }} className="flex min-h-0 flex-1 flex-col">
+        <div className="space-y-3 overflow-y-auto overscroll-contain px-4 py-4">
+          <div className="flex items-center gap-2">
+            <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
+              <input type="checkbox" aria-label={d.done_at ? "Reopen task" : "Mark complete"} checked={!!d.done_at} disabled={busy}
+                className="size-5 accent-accent" onChange={() => void toggleComplete()} />
+            </label>
+            <input value={d.title} onChange={(e) => set("title", e.target.value)} aria-label="Title" className={field + " font-semibold"} />
           </div>
+          <TaskWhen date={d.due_date} time={d.due_time} onChange={(due_date, due_time) => setD((draft) => ({
+            ...draft, due_date, due_time, block_id: due_date !== draft.due_date ? null : draft.block_id,
+          }))} />
+          <details className="rounded-xl border border-line">
+            <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">Details</summary>
+            <div className="space-y-3 border-t border-line px-3 py-3">
+              <label className="block">
+                <span className={label}>Area</span>
+                <select value={d.area_id ?? ""} onChange={(e) => set("area_id", e.target.value || null)} className={field}>
+                  <option value="">No area</option>
+                  {areas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className={label}>Project</span>
+                <select value={d.project_id ?? ""} onChange={(e) => {
+                  const project = projects.find((candidate) => candidate.id === e.target.value);
+                  setD((draft) => ({ ...draft, project_id: project?.id ?? null, goal_id: null, area_id: project?.area_id ?? draft.area_id }));
+                }} className={field}>
+                  <option value="">No project</option>
+                  {projects.filter((project) => project.status !== "done" || project.id === d.project_id).map((project) => (
+                    <option key={project.id} value={project.id}>{project.title}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={label}>Estimate</span>
+                <select value={d.est_min ?? ""} onChange={(e) => set("est_min", e.target.value ? Number(e.target.value) : null)} className={field}>
+                  <option value="">No estimate</option>
+                  {[...new Set([15, 30, 45, 60, 90, 120, 180, ...(d.est_min ? [d.est_min] : [])])].sort((a,b) => a-b).map((minutes) => (
+                    <option key={minutes} value={minutes}>{fmtLen(minutes)}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={label}>Repeats</span>
+                <select value={d.repeat} onChange={(e) => set("repeat", e.target.value as Repeat)} className={field}>
+                  {REPEATS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                </select>
+              </label>
+              {d.repeat === "days" && (
+                <div className="flex flex-wrap gap-1">
+                  {WD.map((day, index) => <Chip key={day} on={!!d.repeat_days?.includes(index)} onClick={() => toggleDay(index)}>{day}</Chip>)}
+                </div>
+              )}
+              <GoalPicker item={d} onChange={(goal_id, project_id, area_id) => setD({ ...d, goal_id, project_id, area_id })} />
+              <BlockPicker value={d.block_id} date={d.due_date} onChange={(block_id, date) => setD({ ...d, block_id, due_date: date ?? d.due_date })} />
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input type="checkbox" checked={d.must} onChange={(e) => set("must", e.target.checked)} className="size-5 accent-accent" />
+                Must do
+              </label>
+              <RichText value={d.notes ?? ""} onChange={(notes) => set("notes", notes || null)} label="Notes" placeholder="Add notes…" />
+            </div>
+          </details>
+          <details>
+            <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">More actions</summary>
+            <div className="flex flex-wrap gap-2">
+              {onSuggest && (
+                <button type="button" disabled={busy} className="min-h-11 px-3 text-sm" onClick={() => void run(async () => {
+                  if (!(await persist())) return false;
+                  onSuggest({ ...d, title });
+                  return true;
+                })}>Ask Helm to organize</button>
+              )}
+              {!d.done_at && (
+                <button type="button" disabled={busy} className="min-h-11 px-3 text-sm"
+                  onClick={() => void run(() => convertItemToNote(d.id, title, d.notes, d.area_id))}>Convert to note</button>
+              )}
+              <button type="button" disabled={busy} className="min-h-11 px-3 text-sm text-area-coral" onClick={() => setConfirmDelete(true)}>
+                Delete task
+              </button>
+            </div>
+            {confirmDelete && (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span>Delete this task permanently?</span>
+                <button type="button" className="min-h-11 px-3" onClick={() => setConfirmDelete(false)}>Cancel</button>
+                <button type="button" disabled={busy} className="min-h-11 px-3 text-area-coral"
+                  onClick={() => void run(() => mutate(db().from("items").delete().eq("id", d.id)))}>Delete</button>
+              </div>
+            )}
+          </details>
         </div>
-
-        <div>
-          <span className={label}>Time Estimate</span>
-          <div className="flex flex-wrap gap-1.5">
-            {EST_OPTIONS.map((m) => (
-              <Chip
-                key={m}
-                on={(d.est_min ?? 30) === m}
-                onClick={() => set("est_min", m)}
-              >
-                {fmtEst(m)}
-              </Chip>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <span className={label}>Quick Schedule / Defer</span>
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ["Today", today()],
-                ["Tomorrow", addDays(today(), 1)],
-                ["Next Week", nextMonday()],
-                ["Next Month", firstOfNextMonth()],
-                ["Someday", null],
-              ] as const
-            ).map(([lbl, target]) => (
-              <Chip key={lbl} on={(d.due_date ?? null) === target} onClick={() => set("due_date", target)}>
-                {lbl}
-              </Chip>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <label>
-            <span className={label}>Due</span>
-            <input type="date" value={d.due_date ?? ""} onChange={(e) => set("due_date", e.target.value || null)} className={field} />
-          </label>
-          <label>
-            <span className={label}>Repeats</span>
-            <select value={d.repeat} onChange={(e) => set("repeat", e.target.value as Repeat)} className={field}>
-              {REPEATS.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        {d.repeat === "days" && (
-          <div className="flex gap-1">
-            {WD.map((w, n) => (
-              <Chip key={w} on={!!d.repeat_days?.includes(n)} onClick={() => toggleDay(n)}>
-                {w}
-              </Chip>
-            ))}
-          </div>
-        )}
-
-        <GoalPicker item={d} onChange={(goal_id, project_id, area_id) => setD({ ...d, goal_id, project_id, area_id })} />
-
-        <BlockPicker value={d.block_id} onChange={(v) => set("block_id", v)} />
-
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={d.must} onChange={(e) => set("must", e.target.checked)} className="accent-[var(--accent)]" />
-          Must ★
-        </label>
-
-        <label className="block">
-          <span className={label}>Notes</span>
-          <textarea value={d.notes ?? ""} onChange={(e) => set("notes", e.target.value || null)} rows={3} className={field} />
-        </label>
-
-        <div className="flex items-center gap-2 pt-2">
-          <button onClick={save} className="rounded-lg bg-button px-4 py-2 text-sm font-medium text-white">
-            Save
-          </button>
-          {d.done_at ? (
-            <button onClick={reopen} className="rounded-lg border border-line px-4 py-2 text-sm">
-              Reopen
-            </button>
-          ) : (
-            <button onClick={done} className="rounded-lg border border-line px-4 py-2 text-sm">
-              ✓ Mark complete
-            </button>
-          )}
-          <button onClick={remove} className="ml-auto text-sm text-area-coral/80 hover:text-area-coral">
-            Delete
-          </button>
-        </div>
-      </div>
-    </div>
+        <footer className="shrink-0 border-t border-line bg-surface px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          {error && <p role="alert" className="mb-2 text-sm text-area-coral">{error}</p>}
+          <button type="submit" disabled={busy} className="min-h-11 w-full rounded-xl bg-button px-4 text-sm font-semibold text-white disabled:opacity-50">Save</button>
+        </footer>
+      </form>
+    </dialog>
   );
 }
 
 export function Chip({ on, color, onClick, children }: { on: boolean; color?: string; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
+      type="button"
+      aria-pressed={on}
       onClick={onClick}
-      className={`rounded-full border px-3 py-1 text-xs transition ${on ? "border-accent text-text" : "border-line text-muted/60 hover:text-text"}`}
+      className={`min-h-11 rounded-full border px-3 text-xs transition ${on ? "border-accent text-text" : "border-line text-muted/60 hover:text-text"}`}
       style={on && color ? { borderColor: `var(--area-${color})` } : undefined}
     >
       {children}
@@ -202,16 +198,21 @@ export function Chip({ on, color, onClick, children }: { on: boolean; color?: st
 }
 
 // Put an action into a block without dragging (the way to schedule on iPhone).
-function BlockPicker({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
-  const from = today();
-  const { blocks } = useBlocks(from, addDays(from, 13));
+function BlockPicker({ value, date, onChange }: { value: string | null; date: string | null; onChange: (id: string | null, date?: string) => void }) {
+  const from = date && date < today() ? date : today();
+  const until = date && date > addDays(today(), 13) ? date : addDays(today(), 13);
+  const { blocks } = useBlocks(from, until);
   const order = (p: string) => PARTS.findIndex((x) => x.id === p);
   const sorted = [...blocks].sort((a, b) => a.date.localeCompare(b.date) || order(a.part_of_day) - order(b.part_of_day));
   return (
     <label className="block">
-      <span className={label}>Scheduled in</span>
-      <select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} className={field}>
-        <option value="">Not scheduled</option>
+      <span className={label}>Focus Slot</span>
+      <select value={value ?? ""} onChange={(e) => {
+        const block = sorted.find((candidate) => candidate.id === e.target.value);
+        onChange(block?.id ?? null, block?.date);
+      }} className={field}>
+        <option value="">No Focus Slot</option>
+        {value && !sorted.some((block) => block.id === value) && <option value={value}>Current Focus Slot</option>}
         {sorted.map((b) => (
           <option key={b.id} value={b.id}>
             {dayLabel(b.date)} · {PARTS.find((p) => p.id === b.part_of_day)?.label} · {b.name}

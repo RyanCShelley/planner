@@ -39,3 +39,17 @@ python3 -m pytest tests                                  # API
 DATABASE_URL=postgres://... scripts/test-db.sh --shim    # database, on plain Postgres
 npx playwright test                                      # browser; needs a local Supabase (see ci.yml)
 ```
+
+### Scheduled reminders
+
+A task with a time can send a Web Push notification to registered devices while
+the task is open. Times use the planner's America/New_York timezone. On iPhone,
+open Helm from your Home Screen and enable notifications under Sync & Alerts.
+
+For production, set `SUPABASE_SERVICE_ROLE_KEY` and a generated `CRON_SECRET` as
+server-only environment variables in Vercel, alongside the existing VAPID keys.
+Set the corresponding GitHub Actions secret `HELM_CRON_SECRET` and repository
+variable `HELM_REMINDER_URL` to the production app origin. Run **Send task
+reminders** manually to verify setup. Its five-minute schedule is subject to
+GitHub runner delays. If your Vercel plan supports minute-level Cron, you can
+instead schedule `/api/push/reminders` there using Vercel's `CRON_SECRET` header.
