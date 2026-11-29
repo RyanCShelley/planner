@@ -3,13 +3,11 @@
 import { useEffect, useState } from "react";
 import { RichText } from "@/components/rich-text";
 import { db, mutate, openCapture, useAreas, useItems, useProjects } from "@/lib/data";
-import { today } from "@/lib/dates";
-import { suggestTriage } from "@/lib/integrations";
+import { addDays, firstOfNextMonth, nextMonday, today } from "@/lib/dates";
+import { suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import type { Item, Repeat } from "@/lib/types";
 
 type TriageType = "task" | "note" | "project";
-
-type Suggestion = { type: TriageType; area: string; project: string | null; reason: string };
 
 export default function InboxPage() {
   const { areas } = useAreas();
@@ -18,6 +16,12 @@ export default function InboxPage() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState("");
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [organizingAll, setOrganizingAll] = useState(false);
+  const [applyingAll, setApplyingAll] = useState(false);
+
   const [title, setTitle] = useState("");
   const [notesHtml, setNotesHtml] = useState("");
   const [triageType, setTriageType] = useState<TriageType>("task");
@@ -27,7 +31,7 @@ export default function InboxPage() {
   const [estMin, setEstMin] = useState<number>(30);
   const [cadence, setCadence] = useState<"once" | "repeating" | "ongoing">("once");
   const [saving, setSaving] = useState(false);
-  const [suggestions, setSuggestions] = useState<Record<string, Suggestion>>({});
+  const [suggestions, setSuggestions] = useState<Record<string, TriageSuggestion>>({});
   const [loadingSuggest, setLoadingSuggest] = useState(false);
 
   const selected: Item | null = items.find((i) => i.id === selectedId) ?? items[0] ?? null;
@@ -40,13 +44,99 @@ export default function InboxPage() {
     setSelectedId(selected.id);
     setTitle(selected.title);
     setNotesHtml(selected.notes ?? "");
-    setTriageType("task");
-    setAreaId(areas[0]?.id ?? "");
-    setProjectId("");
+
+    const sug = suggestions[selected.id];
+    if (sug) {
+      setTriageType(sug.type || "task");
+      const matchedArea = areas.find((a) => a.name.toLowerCase() === sug.area?.toLowerCase());
+      setAreaId(matchedArea?.id ?? areas[0]?.id ?? "");
+      const matchedProj = sug.project
+        ? projects.find((p) => p.title.toLowerCase() === sug.project?.toLowerCase())
+        : undefined;
+      setProjectId(matchedProj?.id ?? "");
+      setEstMin(sug.est_min ?? selected.est_min ?? 30);
+    } else {
+      setTriageType("task");
+      setAreaId(areas[0]?.id ?? "");
+      setProjectId("");
+      setEstMin(selected.est_min ?? 30);
+    }
     setDueDate(selected.due_date ?? "");
-    setEstMin(selected.est_min ?? 30);
     setCadence(selected.repeat !== "never" ? "repeating" : "once");
-  }, [selected?.id, areas.length]);
+  }, [selected?.id, areas.length, suggestions]);
+
+  async function saveBulkDump(e: React.FormEvent) {
+    e.preventDefault();
+    const lines = bulkText
+      .split("\n")
+      .map((l) => l.replace(/^[-•*\d.)\s]+/, "").trim())
+      .filter(Boolean);
+    if (!lines.length || bulkSaving) return;
+    setBulkSaving(true);
+    try {
+      await mutate(db().from("items").insert(lines.map((t) => ({ title: t }))));
+      setBulkText("");
+      setBulkOpen(false);
+    } finally {
+      setBulkSaving(false);
+    }
+  }
+
+  async function organizeAllWithHelm() {
+    if (!items.length || organizingAll) return;
+    setOrganizingAll(true);
+    try {
+      const list = await triageBatch(items.map((i) => ({ id: i.id, title: i.title })));
+      const next: Record<string, TriageSuggestion> = { ...suggestions };
+      for (const s of list) {
+        if (s.id) next[s.id] = s;
+      }
+      setSuggestions(next);
+    } finally {
+      setOrganizingAll(false);
+    }
+  }
+
+  async function applyAllSuggestions() {
+    const entries = items.filter((i) => suggestions[i.id]);
+    if (!entries.length || applyingAll) return;
+    setApplyingAll(true);
+    try {
+      for (const item of entries) {
+        const sug = suggestions[item.id];
+        const matchedArea = areas.find((a) => a.name.toLowerCase() === sug.area?.toLowerCase()) ?? areas[0];
+        if (sug.type === "note") {
+          await mutate(
+            db().from("notes").insert({
+              title: item.title,
+              body: item.notes ?? "",
+              kind: "note",
+              area_id: matchedArea?.id ?? null,
+            }),
+          );
+          await mutate(db().from("items").delete().eq("id", item.id));
+        } else {
+          const matchedProj = sug.project
+            ? projects.find((p) => p.title.toLowerCase() === sug.project?.toLowerCase())
+            : undefined;
+          await mutate(
+            db()
+              .from("items")
+              .update({
+                area_id: matchedArea?.id ?? null,
+                project_id: sug.type === "project" && matchedProj ? matchedProj.id : null,
+                est_min: sug.est_min ?? 30,
+              })
+              .eq("id", item.id),
+          );
+        }
+      }
+      setSuggestions({});
+      setMobileDetailOpen(false);
+    } finally {
+      setApplyingAll(false);
+    }
+  }
 
   async function requestSuggestion(item: Item) {
     if (suggestions[item.id] || loadingSuggest) return;
@@ -54,13 +144,6 @@ export default function InboxPage() {
     try {
       const res = await suggestTriage(item.title);
       setSuggestions((prev) => ({ ...prev, [item.id]: res }));
-      if (res.type) setTriageType(res.type);
-      const matchedArea = areas.find((a) => a.name.toLowerCase() === res.area?.toLowerCase());
-      if (matchedArea) setAreaId(matchedArea.id);
-      if (res.project) {
-        const matchedProj = projects.find((p) => p.title.toLowerCase() === res.project?.toLowerCase());
-        if (matchedProj) setProjectId(matchedProj.id);
-      }
     } catch {
       // AI key optional
     } finally {
@@ -124,35 +207,120 @@ export default function InboxPage() {
   }
 
   const activeProjects = projects.filter((p) => p.status !== "done");
+  const suggestedCount = items.filter((i) => suggestions[i.id]).length;
 
   return (
     <div className="-mx-4 -mt-4 flex flex-col bg-white md:-m-8 lg:grid lg:min-h-[calc(100dvh-56px)] lg:grid-cols-[minmax(320px,1fr)_420px]">
-      {/* Left Pane: Capture Queue */}
+      {/* Left Pane: Capture Queue + Bulk Dump + AI Organize All */}
       <section
         className={`${
           mobileDetailOpen ? "hidden" : "flex"
         } flex-col lg:flex lg:border-r lg:border-[#E4E7E5]`}
       >
-        <header className="flex min-h-[64px] items-center justify-between border-b border-[#E4E7E5] px-4 py-3.5 md:min-h-[72px] md:px-6 md:py-4">
+        <header className="flex min-h-[64px] flex-wrap items-center justify-between gap-2 border-b border-[#E4E7E5] px-4 py-3.5 md:min-h-[72px] md:px-6 md:py-4">
           <div className="flex items-center gap-2.5">
             <h1 className="text-[26px] font-bold tracking-[-0.8px] text-[#0B2436] md:font-semibold">Inbox</h1>
             <span className="rounded-full bg-[#F3F6F5] px-2.5 py-0.5 text-xs font-semibold text-[#0B2436]">
               {items.length}
             </span>
           </div>
-          <button
-            onClick={() => openCapture("text")}
-            className="min-h-[38px] whitespace-nowrap rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5] md:min-h-0"
-          >
-            + Quick Capture
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setBulkOpen((v) => !v)}
+              className={`min-h-[38px] whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition md:min-h-0 ${
+                bulkOpen
+                  ? "border-[#1F4D45] bg-[#EAF1EF] text-[#1F4D45]"
+                  : "border-[#E4E7E5] bg-[#F8F8F6] text-[#0B2436] hover:bg-[#F3F6F5]"
+              }`}
+            >
+              + Bulk Dump
+            </button>
+            {items.length > 0 && (
+              <button
+                type="button"
+                onClick={organizeAllWithHelm}
+                disabled={organizingAll}
+                className="min-h-[38px] whitespace-nowrap rounded-full border border-[#B69B6C]/70 bg-[#F8F5EF] px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F2ECE0] disabled:opacity-50 md:min-h-0"
+              >
+                {organizingAll ? "Organizing…" : "✦ Organize All"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openCapture("text")}
+              className="hidden min-h-[38px] whitespace-nowrap rounded-full border border-[#E4E7E5] bg-white px-3 py-1.5 text-xs font-medium text-[#64716D] hover:text-[#0B2436] sm:inline-flex md:min-h-0"
+            >
+              + Quick Capture
+            </button>
+          </div>
         </header>
+
+        {/* Inline Bulk Dump Drawer */}
+        {bulkOpen && (
+          <form onSubmit={saveBulkDump} className="space-y-3 border-b border-[#E4E7E5] bg-[#FAFAF8] p-4 md:px-6">
+            <textarea
+              value={bulkText}
+              onChange={(e) => setBulkText(e.target.value)}
+              rows={5}
+              autoFocus
+              placeholder="Dump everything on your mind — one task or thought per line. Then click ✦ Organize All to sort with Helm AI."
+              className="w-full resize-none rounded-xl border border-[#E4E7E5] bg-white p-3.5 text-sm leading-relaxed text-[#252825] outline-none focus:border-[#1F4D45]"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-[#64716D]">
+                {bulkText.split("\n").filter((l) => l.trim()).length} lines ready
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkOpen(false)}
+                  className="rounded-lg border border-[#E4E7E5] bg-white px-3 py-1.5 text-xs font-medium text-[#252825]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={bulkSaving || !bulkText.trim()}
+                  className="rounded-lg bg-[#1F4D45] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+                >
+                  {bulkSaving ? "Adding…" : "Add All to Inbox"}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {/* User-Approved Batch Apply Bar */}
+        {suggestedCount > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7E5] bg-[#F8F5EF] px-4 py-2.5 md:px-6">
+            <span className="text-xs font-medium text-[#0B2436]">
+              <span className="text-[#B69B6C]">✦</span> Helm suggested sorting for {suggestedCount} item
+              {suggestedCount === 1 ? "" : "s"}. Review below or approve all:
+            </span>
+            <button
+              type="button"
+              onClick={applyAllSuggestions}
+              disabled={applyingAll}
+              className="rounded-full bg-[#1F4D45] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#286459] disabled:opacity-40"
+            >
+              {applyingAll ? "Filing…" : "Approve & File All"}
+            </button>
+          </div>
+        )}
 
         <div className="flex-1 space-y-2.5 overflow-y-auto p-4 md:p-5">
           {!loading && items.length === 0 ? (
             <div className="grid place-items-center rounded-2xl border border-[#E4E7E5] bg-[#FAFAF8] px-6 py-16 text-center">
               <p className="font-serif text-lg font-medium text-[#0B2436]">Inbox zero.</p>
               <p className="mt-1 text-sm text-[#64716D]">Everything has a place.</p>
+              <button
+                type="button"
+                onClick={() => setBulkOpen(true)}
+                className="mt-4 rounded-full bg-[#1F4D45] px-4 py-2 text-xs font-semibold text-white"
+              >
+                + Bulk Dump Tasks
+              </button>
             </div>
           ) : (
             items.map((item) => {
@@ -177,10 +345,13 @@ export default function InboxPage() {
                   </div>
                   <div className="text-sm font-medium leading-snug text-[#0B2436]">{item.title}</div>
                   {sug && (
-                    <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#F8F5EF] px-2.5 py-0.5 text-[11px] font-medium text-[#0B2436]">
+                    <div className="mt-2 inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F8F5EF] px-2.5 py-0.5 text-[11px] font-medium text-[#0B2436]">
                       <span className="text-[#B69B6C]">✦</span>
-                      Suggested: {sug.type} · {sug.area}
-                      {sug.project ? ` → ${sug.project}` : ""}
+                      <span>
+                        {sug.type} · {sug.area}
+                        {sug.project ? ` → ${sug.project}` : ""}
+                        {sug.est_min ? ` · ${sug.est_min}m` : ""}
+                      </span>
                     </div>
                   )}
                 </button>
@@ -190,7 +361,7 @@ export default function InboxPage() {
         </div>
       </section>
 
-      {/* Right Pane: Triage Inspector (Dedicated mobile detail view when opened) */}
+      {/* Right Pane: Triage Inspector */}
       <aside className={`${mobileDetailOpen ? "flex" : "hidden"} flex-col bg-[#FAFAF8] lg:flex`}>
         {selected ? (
           <>
@@ -303,36 +474,43 @@ export default function InboxPage() {
 
               {triageType !== "note" && (
                 <div className="space-y-3 rounded-xl border border-[#E4E7E5] bg-white p-3.5">
-                  <div className="flex items-center justify-between">
+                  <div className="space-y-2">
                     <label htmlFor="triage-date" className="block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">
                       Date
                     </label>
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setDueDate(today())}
-                        className="font-medium text-[#1F4D45] hover:underline"
-                      >
-                        Today
-                      </button>
-                      {dueDate && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          ["Today", today()],
+                          ["Tomorrow", addDays(today(), 1)],
+                          ["Next Week", nextMonday()],
+                          ["Next Month", firstOfNextMonth()],
+                          ["Someday", ""],
+                        ] as const
+                      ).map(([lbl, target]) => (
                         <button
+                          key={lbl}
                           type="button"
-                          onClick={() => setDueDate("")}
-                          className="text-[#64716D] hover:text-[#B4422D]"
+                          onClick={() => setDueDate(target)}
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                            dueDate === target
+                              ? "border-[#1F4D45] bg-[#EAF1EF] text-[#1F4D45]"
+                              : "border-[#E4E7E5] bg-[#FAFAF8] text-[#64716D] hover:text-[#0B2436]"
+                          }`}
                         >
-                          Clear
+                          {lbl}
                         </button>
-                      )}
+                      ))}
                     </div>
+                    <input
+                      id="triage-date"
+                      type="date"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      className="min-h-[44px] w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-2 text-sm text-[#0B2436] outline-none focus:border-[#1F4D45] focus:bg-white"
+                    />
                   </div>
-                  <input
-                    id="triage-date"
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    className="min-h-[44px] w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-2 text-sm text-[#0B2436] outline-none focus:border-[#1F4D45] focus:bg-white"
-                  />
+
                   <div className="space-y-1.5">
                     <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#64716D]">Time Estimate</span>
                     <div className="flex flex-wrap gap-1.5">
@@ -352,6 +530,7 @@ export default function InboxPage() {
                       ))}
                     </div>
                   </div>
+
                   <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#F3F6F5] p-1">
                     {(["once", "repeating", "ongoing"] as const).map((c) => (
                       <button

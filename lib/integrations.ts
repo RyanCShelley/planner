@@ -52,7 +52,16 @@ export async function askHelm(question: string): Promise<string> {
   return data.answer;
 }
 
-export async function suggestTriage(text: string): Promise<{ type: "task" | "note" | "project"; area: string; project: string | null; reason: string }> {
+export type TriageSuggestion = {
+  id?: string;
+  type: "task" | "note" | "project";
+  area: string;
+  project: string | null;
+  est_min?: number;
+  reason: string;
+};
+
+export async function suggestTriage(text: string): Promise<TriageSuggestion> {
   const res = await fetch("/api/ai/triage-suggest", {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
@@ -60,6 +69,21 @@ export async function suggestTriage(text: string): Promise<{ type: "task" | "not
   });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
+}
+
+export async function triageBatch(items: { id: string; title: string }[]): Promise<TriageSuggestion[]> {
+  const res = await fetch("/api/ai/triage-batch", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ items }),
+  });
+  if (!res.ok) {
+    const msg = await res.text();
+    showError(msg || "Batch organize failed.");
+    throw new Error(msg);
+  }
+  const data = (await res.json()) as { suggestions: TriageSuggestion[] };
+  return data.suggestions ?? [];
 }
 
 export async function chunkProject(projectTitle: string, lines: string[]): Promise<{ chunks: { title: string; items: string[] }[] }> {
