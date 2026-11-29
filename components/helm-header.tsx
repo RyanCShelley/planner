@@ -18,6 +18,10 @@ import {
 type CaptureMode = "text" | "voice" | "photo";
 type CaptureTag = "" | "task" | "note" | "idea" | "quote";
 
+function noteHtml(text: string) {
+  return text.split(/\r?\n/).map((line) => `<p>${line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</p>`).join("");
+}
+
 export function HelmHeader() {
   const [askOpen, setAskOpen] = useState(false);
   const [askPrompt, setAskPrompt] = useState<string>("");
@@ -27,6 +31,7 @@ export function HelmHeader() {
   const [captureDate, setCaptureDate] = useState("");
   const [captureTime, setCaptureTime] = useState("");
   const [captureText, setCaptureText] = useState("");
+  const [captureNotes, setCaptureNotes] = useState("");
   const [capturing, setCapturing] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recordSecs, setRecordSecs] = useState(0);
@@ -113,16 +118,18 @@ export function HelmHeader() {
     try {
       if (captureTag === "note" || captureTag === "quote") {
         const title = lines[0].slice(0, 80);
-        const body = lines.length > 1 ? `<p>${lines.slice(1).join("</p><p>")}</p>` : `<p>${lines[0]}</p>`;
+        const body = noteHtml([...(lines.length > 1 ? lines.slice(1) : lines), captureNotes.trim()].filter(Boolean).join("\n"));
         if (!(await mutate(db().from("notes").insert({ title, body, kind: captureTag })))) return;
         flashToast(captureTag === "quote" ? "Saved quote to Notes" : "Saved to Notes");
       } else {
         const schedule = captureDate ? { due_date: captureDate, due_time: captureTime || null } : {};
-        const saved = await mutate(db().from("items").insert(lines.map((title) => ({ title, ...schedule }))));
+        const notes = captureNotes.trim() ? noteHtml(captureNotes.trim()) : null;
+        const saved = await mutate(db().from("items").insert(lines.map((title) => ({ title, notes, ...schedule }))));
         if (!saved) return;
         flashToast(captureDate ? "Tasks scheduled" : lines.length === 1 ? "Saved to Inbox" : `Saved ${lines.length} items to Inbox`);
       }
       setCaptureText("");
+      setCaptureNotes("");
       setCaptureDate("");
       setCaptureTime("");
       setCaptureTag("");
@@ -292,21 +299,31 @@ export function HelmHeader() {
             </header>
             <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-4">
               {captureMode === "text" && (
-                <textarea
-                  value={captureText}
-                  onChange={(e) => setCaptureText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      saveCapture();
-                    }
-                  }}
-                  rows={3}
-                  ref={(input) => { if (input) input.autofocus = true; }}
-                  aria-label="Task text"
-                  placeholder="What's on your mind?"
-                  className="w-full resize-none rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-3.5 text-base leading-relaxed text-[#252825] outline-none focus:border-[#1F4D45] focus:bg-white"
-                />
+                <div className="space-y-2">
+                  <textarea
+                    value={captureText}
+                    onChange={(e) => setCaptureText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        saveCapture();
+                      }
+                    }}
+                    rows={3}
+                    ref={(input) => { if (input) input.autofocus = true; }}
+                    aria-label="Task text"
+                    placeholder="What's on your mind?"
+                    className="w-full resize-none rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-3.5 text-base leading-relaxed text-[#252825] outline-none focus:border-[#1F4D45] focus:bg-white"
+                  />
+                  <textarea
+                    aria-label="Notes and links"
+                    placeholder="Notes or links (optional)"
+                    value={captureNotes}
+                    onChange={(event) => setCaptureNotes(event.target.value)}
+                    rows={2}
+                    className="w-full rounded-xl border border-line bg-bg px-3 py-2.5 text-base text-text outline-none focus:border-accent"
+                  />
+                </div>
               )}
 
               {captureMode === "voice" && (
