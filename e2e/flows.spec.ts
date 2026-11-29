@@ -10,12 +10,12 @@ test("quick capture adds an item and Inbox triage files it to an Area", async ({
   await page.getByPlaceholder(/What's on your mind/).fill(title);
   await page.getByRole("button", { name: /Save to Inbox/ }).click();
 
-  await expect(page.getByRole("button", { name: new RegExp(title) })).toBeVisible();
-  await page.getByRole("button", { name: new RegExp(title) }).click();
+  await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: title, exact: true }).click();
   await page.getByText("When Anytime", { exact: true }).click();
   await page.getByRole("button", { name: "Today", exact: true }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("button", { name: new RegExp(title) })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: title, exact: true })).toHaveCount(0);
   await noErrors(page);
 });
 
