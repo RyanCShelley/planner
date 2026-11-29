@@ -92,7 +92,7 @@ export default function LifePlanPage() {
       </header>
 
       {/* 3 Editorial Sub-Tabs with Gold Underline */}
-      <div className="flex gap-6 border-b border-[#E4E7E5]">
+      <div className="-mx-4 flex gap-5 overflow-x-auto border-b border-[#E4E7E5] px-4 md:mx-0 md:gap-6 md:px-0">
         {(
           [
             ["resolutions", "Mission & Resolutions"],
@@ -103,7 +103,7 @@ export default function LifePlanPage() {
           <button
             key={id}
             onClick={() => setTab(id)}
-            className={`border-b-2 pb-3 text-sm font-medium transition ${
+            className={`shrink-0 whitespace-nowrap border-b-2 pb-3 text-sm font-medium transition ${
               tab === id
                 ? "border-[#B69B6C] font-semibold text-[#0B2436]"
                 : "border-transparent text-[#64716D] hover:text-[#0B2436]"

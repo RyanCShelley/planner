@@ -23,6 +23,7 @@ export default function NotesPage() {
   const [query, setQuery] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | NoteKind>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [kind, setKind] = useState<NoteKind>("note");
@@ -45,7 +46,10 @@ export default function NotesPage() {
   const activeNote: Note | null = filtered.find((n) => n.id === selectedId) ?? filtered[0] ?? null;
 
   useEffect(() => {
-    if (!activeNote) return;
+    if (!activeNote) {
+      setMobileDetailOpen(false);
+      return;
+    }
     setSelectedId(activeNote.id);
     setTitle(activeNote.title);
     setBody(activeNote.body);
@@ -66,6 +70,7 @@ export default function NotesPage() {
       .single();
     if (data) {
       setSelectedId(data.id);
+      setMobileDetailOpen(true);
       await mutate(Promise.resolve({ error: null }));
     }
   }
@@ -118,34 +123,53 @@ export default function NotesPage() {
     const next = filtered.find((n) => n.id !== activeNote.id);
     await mutate(db().from("notes").delete().eq("id", activeNote.id));
     setSelectedId(next?.id ?? null);
+    setMobileDetailOpen(false);
   }
 
   return (
-    <div className="-m-5 grid min-h-[calc(100dvh-56px)] grid-cols-1 bg-white md:-m-8 lg:grid-cols-[310px_1fr]">
-      {/* Left Pane: Searchable & Filterable Notes List */}
-      <section className="flex flex-col border-b border-[#E4E7E5] bg-[#FAFAF8] lg:border-b-0 lg:border-r">
-        <header className="space-y-3 border-b border-[#E4E7E5] bg-white p-4">
-          <div className="flex items-center justify-between">
-            <h1 className="text-[22px] font-semibold tracking-[-0.6px] text-[#0B2436]">Notes</h1>
+    <div className="-mx-4 -mt-4 flex flex-col bg-white md:-m-8 lg:grid lg:min-h-[calc(100dvh-56px)] lg:grid-cols-[310px_1fr]">
+      {/* Left Pane: Notes List (Full-screen primary view on mobile when not in detail) */}
+      <section
+        className={`${
+          mobileDetailOpen ? "hidden" : "flex"
+        } flex-col bg-white lg:flex lg:border-r lg:border-[#E4E7E5] lg:bg-[#FAFAF8]`}
+      >
+        <header className="space-y-3 bg-white px-4 pb-3 pt-4 lg:border-b lg:border-[#E4E7E5] lg:p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-[26px] font-bold tracking-[-0.8px] text-[#0B2436] lg:text-[22px] lg:font-semibold">
+              Notes
+            </h1>
             <button
               onClick={createNote}
-              className="rounded-full bg-[#1F4D45] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#286459]"
+              className="min-h-[40px] whitespace-nowrap rounded-full bg-[#1F4D45] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#286459] lg:min-h-0 lg:px-3.5 lg:font-medium"
             >
               + New Note
             </button>
           </div>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search notes & quotes…"
-            className="w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-2 text-xs text-[#252825] outline-none focus:border-[#1F4D45] focus:bg-white"
-          />
-          <div className="flex flex-wrap gap-1">
+          <div className="relative flex items-center">
+            <svg
+              viewBox="0 0 24 24"
+              className="pointer-events-none absolute left-3 size-4 text-[#64716D]"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search notes & quotes…"
+              className="min-h-[44px] w-full rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] py-2 pl-9 pr-3 text-sm text-[#252825] outline-none focus:border-[#1F4D45] focus:bg-white lg:min-h-0 lg:rounded-lg lg:text-xs"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
             {KINDS.map((k) => (
               <button
                 key={k.id}
                 onClick={() => setKindFilter(k.id)}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                className={`min-h-[34px] whitespace-nowrap rounded-full px-3.5 py-1 text-xs font-medium transition lg:min-h-0 lg:px-2.5 lg:text-[11px] ${
                   kindFilter === k.id
                     ? "bg-[#0B2436] text-white"
                     : "bg-[#F3F6F5] text-[#64716D] hover:text-[#0B2436]"
@@ -157,9 +181,36 @@ export default function NotesPage() {
           </div>
         </header>
 
-        <div className="flex-1 space-y-2 overflow-y-auto p-3">
+        <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3 lg:p-3">
           {!loading && filtered.length === 0 ? (
-            <div className="px-3 py-10 text-center text-xs text-[#64716D]">No notes yet. Create your first note above.</div>
+            <div className="flex flex-col items-center justify-center px-6 py-14 text-center lg:py-10">
+              <div className="mb-5 grid size-24 place-items-center rounded-full bg-[#F3F4EF] lg:hidden">
+                <svg viewBox="0 0 48 48" className="size-12" fill="none">
+                  <path d="M24 10v5M16 12l2 4M32 12l-2 4" stroke="#B69B6C" strokeWidth="2.2" strokeLinecap="round" />
+                  <path
+                    d="M8 18c5 0 11 1.5 16 5 5-3.5 11-5 16-5v19c-5 0-11 1.5-16 5-5-3.5-11-5-16-5V18Z"
+                    stroke="#1F4D45"
+                    strokeWidth="2.4"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M24 23v19" stroke="#1F4D45" strokeWidth="2.2" />
+                  <path d="M31 19v10l2.5-2 2.5 2V19" fill="#B69B6C" />
+                </svg>
+              </div>
+              <h2 className="text-xl font-bold tracking-tight text-[#0B2436] lg:text-sm lg:font-semibold">
+                Capture what matters.
+              </h2>
+              <p className="mt-2 max-w-[260px] text-sm leading-relaxed text-[#64716D] lg:text-xs">
+                A place for your thoughts, meaningful quotes, ideas and reflections.
+              </p>
+              <button
+                type="button"
+                onClick={createNote}
+                className="mt-6 min-h-[46px] rounded-full bg-[#1F4D45] px-7 text-sm font-semibold text-white shadow-xs transition hover:bg-[#286459] lg:hidden"
+              >
+                Create your first note
+              </button>
+            </div>
           ) : (
             filtered.map((n) => {
               const active = activeNote?.id === n.id;
@@ -167,11 +218,14 @@ export default function NotesPage() {
               return (
                 <button
                   key={n.id}
-                  onClick={() => setSelectedId(n.id)}
+                  onClick={() => {
+                    setSelectedId(n.id);
+                    setMobileDetailOpen(true);
+                  }}
                   className={`w-full rounded-xl border p-3.5 text-left transition ${
                     active
-                      ? "border-[#1F4D45] bg-white shadow-xs"
-                      : "border-transparent bg-transparent hover:border-[#E4E7E5] hover:bg-white/70"
+                      ? "border-[#1F4D45] bg-[#FAFAF8] shadow-xs lg:bg-white"
+                      : "border-[#E4E7E5] bg-white hover:border-[#DCD5C3] lg:border-transparent lg:bg-transparent lg:hover:border-[#E4E7E5] lg:hover:bg-white/70"
                   }`}
                 >
                   <div className="truncate text-sm font-semibold text-[#0B2436]">{n.title}</div>
@@ -192,12 +246,19 @@ export default function NotesPage() {
         </div>
       </section>
 
-      {/* Right Pane: Distraction-Free Editorial Note Workspace */}
-      <section className="flex flex-col bg-white">
+      {/* Right Pane: Distraction-Free Editorial Note Workspace (Dedicated full-screen detail on mobile) */}
+      <section className={`${mobileDetailOpen ? "flex" : "hidden"} flex-col bg-white lg:flex`}>
         {activeNote ? (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7E5] px-6 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7E5] px-4 py-3 lg:px-6">
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileDetailOpen(false)}
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3 text-xs font-semibold text-[#0B2436] lg:hidden"
+                >
+                  ← Notes
+                </button>
                 <select
                   value={kind}
                   onChange={(e) => {
@@ -205,7 +266,7 @@ export default function NotesPage() {
                     setKind(next);
                     saveNote({ kind: next });
                   }}
-                  className="rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3 py-1 text-xs font-medium capitalize text-[#0B2436] outline-none"
+                  className="min-h-[36px] rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3 py-1 text-xs font-medium capitalize text-[#0B2436] outline-none lg:min-h-0"
                 >
                   <option value="note">Note</option>
                   <option value="quote">Quote</option>
@@ -218,7 +279,7 @@ export default function NotesPage() {
                     setAreaId(next);
                     saveNote({ area_id: next || null });
                   }}
-                  className="rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3 py-1 text-xs font-medium text-[#0B2436] outline-none"
+                  className="min-h-[36px] rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3 py-1 text-xs font-medium text-[#0B2436] outline-none lg:min-h-0"
                 >
                   <option value="">General</option>
                   {areas.map((a) => (
@@ -230,7 +291,7 @@ export default function NotesPage() {
                 <button
                   type="button"
                   onClick={turnIntoTask}
-                  className="rounded-full border border-[#E4E7E5] bg-white px-3 py-1 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5]"
+                  className="min-h-[36px] whitespace-nowrap rounded-full border border-[#E4E7E5] bg-white px-3 py-1 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5] lg:min-h-0"
                 >
                   Turn into Task
                 </button>
@@ -240,7 +301,7 @@ export default function NotesPage() {
                 <button
                   type="button"
                   onClick={() => openAskHelm(`Help me reflect on or extract actions from my note "${title}":\n${stripHtml(body)}`)}
-                  className="rounded-full border border-[#B69B6C]/60 bg-[#F8F5EF] px-3 py-1 text-xs font-medium text-[#0B2436] hover:bg-[#F2ECE0]"
+                  className="min-h-[36px] whitespace-nowrap rounded-full border border-[#B69B6C]/60 bg-[#F8F5EF] px-3 py-1 text-xs font-medium text-[#0B2436] hover:bg-[#F2ECE0] lg:min-h-0"
                 >
                   ✦ Ask Helm
                 </button>
@@ -250,14 +311,14 @@ export default function NotesPage() {
                     saveNote();
                     flash("Saved");
                   }}
-                  className="rounded-full bg-[#1F4D45] px-3.5 py-1 text-xs font-medium text-white hover:bg-[#286459]"
+                  className="min-h-[36px] rounded-full bg-[#1F4D45] px-4 py-1 text-xs font-medium text-white hover:bg-[#286459] lg:min-h-0 lg:px-3.5"
                 >
                   Save
                 </button>
                 <button
                   type="button"
                   onClick={deleteNote}
-                  className="rounded-full px-2 py-1 text-xs text-[#64716D] hover:text-[#B4422D]"
+                  className="grid size-9 place-items-center rounded-full text-xs text-[#64716D] hover:bg-[#FCF2EF] hover:text-[#B4422D] lg:size-auto lg:px-2 lg:py-1"
                   title="Delete note"
                 >
                   ✕
@@ -265,7 +326,7 @@ export default function NotesPage() {
               </div>
             </div>
 
-            <div className="mx-auto flex w-full max-w-[740px] flex-1 flex-col px-6 py-8">
+            <div className="mx-auto flex w-full max-w-[740px] flex-1 flex-col px-4 py-6 lg:px-6 lg:py-8">
               <div className="mb-3 text-xs capitalize text-[#64716D]">
                 {kind}
                 {areaId && areaById.get(areaId) ? ` · ${areaById.get(areaId)?.name}` : ""} · Updated{" "}
@@ -276,7 +337,7 @@ export default function NotesPage() {
                 onChange={(e) => setTitle(e.target.value)}
                 onBlur={() => saveNote()}
                 placeholder="Note title…"
-                className="mb-4 w-full bg-transparent font-serif text-[26px] font-semibold tracking-tight text-[#0B2436] outline-none"
+                className="mb-4 w-full bg-transparent font-serif text-[24px] font-semibold tracking-tight text-[#0B2436] outline-none lg:text-[26px]"
               />
               <div className="flex-1 rounded-xl border border-[#E4E7E5] bg-[#FAFAF8]/60 p-4">
                 <RichText
@@ -343,9 +404,9 @@ export default function NotesPage() {
             </div>
           </>
         ) : (
-          <div className="grid flex-1 place-items-center p-10 text-center">
+          <div className="hidden flex-1 place-items-center p-10 text-center lg:grid">
             <div>
-              <p className="font-serif text-lg font-medium text-[#0B2436]">Your Notes &amp; Quotes</p>
+              <p className="font-serif text-lg font-medium text-[#0B2436]">Capture what matters.</p>
               <button
                 onClick={createNote}
                 className="mt-4 rounded-full bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white"
@@ -358,7 +419,7 @@ export default function NotesPage() {
       </section>
 
       {toast && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#0B2436] px-4 py-2 text-xs font-medium text-white shadow-xl">
+        <div className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#0B2436] px-4 py-2 text-xs font-medium text-white shadow-xl md:bottom-6">
           ✓ {toast}
         </div>
       )}

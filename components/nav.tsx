@@ -26,9 +26,9 @@ export const NAV = [
   { href: "/areas", label: "Life Plan", icon: "areas" },
 ];
 
-function Icon({ name }: { name: string }) {
+function Icon({ name, className = "size-[18px]" }: { name: string; className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" className="size-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" strokeLinecap="round">
+    <svg viewBox="0 0 24 24" className={`${className} shrink-0`} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" strokeLinecap="round">
       <path d={ICON[name]} />
     </svg>
   );
@@ -95,67 +95,163 @@ export function Sidebar() {
 
 export function TabBar() {
   const path = usePathname();
+  const { areas } = useAreas();
+  const { items } = useItems();
   const [moreOpen, setMoreOpen] = useState(false);
 
+  const inboxCount = useMemo(() => items.filter((i) => !i.done_at && !i.area_id).length, [items]);
+  const isMoreActive = path.startsWith("/review") || path.startsWith("/areas");
+
   return (
-    <div className="fixed inset-x-3.5 bottom-4 z-40 flex items-center gap-2.5 md:hidden">
+    <>
+      {/* Mobile More Sheet */}
       {moreOpen && (
-        <div className="fixed bottom-20 right-16 z-50 flex min-w-40 flex-col gap-1 rounded-xl border border-line bg-white p-1.5 shadow-xl">
-          <Link
-            href="/review"
-            onClick={() => setMoreOpen(false)}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-heading hover:bg-surface"
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-[#0B2436]/35 md:hidden"
+          onClick={() => setMoreOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full rounded-t-2xl bg-white px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 shadow-2xl"
           >
-            Weekly Review
-          </Link>
-          <Link
-            href="/areas"
-            onClick={() => setMoreOpen(false)}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-heading hover:bg-surface"
-          >
-            Life Plan &amp; Areas
-          </Link>
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-[#DCD5C3]" />
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[#64716D]">More</span>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(false)}
+                aria-label="Close menu"
+                className="grid size-9 place-items-center rounded-full text-sm text-[#64716D] hover:bg-[#F3F6F5]"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-1">
+              <Link
+                href="/review"
+                onClick={() => setMoreOpen(false)}
+                className={`flex min-h-[46px] items-center gap-3 rounded-xl px-3.5 text-sm font-medium ${
+                  path.startsWith("/review") ? "bg-[#EAF1EF] font-semibold text-[#0B2436]" : "text-[#252825] hover:bg-[#F8F8F6]"
+                }`}
+              >
+                <Icon name="review" className="size-5" />
+                <span>Weekly Review</span>
+              </Link>
+              <Link
+                href="/areas"
+                onClick={() => setMoreOpen(false)}
+                className={`flex min-h-[46px] items-center gap-3 rounded-xl px-3.5 text-sm font-medium ${
+                  path === "/areas" ? "bg-[#EAF1EF] font-semibold text-[#0B2436]" : "text-[#252825] hover:bg-[#F8F8F6]"
+                }`}
+              >
+                <Icon name="areas" className="size-5" />
+                <span>Life Plan &amp; Areas</span>
+              </Link>
+            </div>
+
+            {areas.length > 0 && (
+              <div className="mt-4 border-t border-[#E4E7E5] pt-4">
+                <div className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-[#64716D]">
+                  Areas &amp; Roles
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {areas.map((a) => (
+                    <Link
+                      key={a.id}
+                      href={`/areas/${a.id}`}
+                      onClick={() => setMoreOpen(false)}
+                      className={`flex min-h-[44px] items-center gap-2 rounded-xl border px-3 text-sm font-medium ${
+                        path === `/areas/${a.id}`
+                          ? "border-[#1F4D45] bg-[#EAF1EF] text-[#0B2436]"
+                          : "border-[#E4E7E5] bg-[#FAFAF8] text-[#252825]"
+                      }`}
+                    >
+                      <AreaIcon icon={a.icon} color={a.color} className="size-4 shrink-0" />
+                      <span className="truncate">{a.name}</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      <nav className="flex h-[54px] flex-1 items-center justify-around rounded-full border border-line bg-white/95 px-2 shadow-lg backdrop-blur">
-        {NAV.slice(0, 4).map((n) => {
-          const active = path.startsWith(n.href) || (n.href === "/projects" && path.startsWith("/goals"));
-          return (
-            <Link
-              key={n.href}
-              href={n.href}
-              aria-label={n.label}
-              className={`grid size-11 place-items-center rounded-full transition ${
-                active ? "bg-[#EAF1EF] text-[#0B2436]" : "text-muted"
-              }`}
-            >
-              <Icon name={n.icon} />
-            </Link>
-          );
-        })}
-        <button
-          onClick={() => setMoreOpen((v) => !v)}
-          aria-label="More"
-          className="grid size-11 place-items-center rounded-full text-muted"
-        >
-          <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.2}>
-            <circle cx="5" cy="12" r="1" />
-            <circle cx="12" cy="12" r="1" />
-            <circle cx="19" cy="12" r="1" />
-          </svg>
-        </button>
-      </nav>
-
+      {/* Floating 56px Forest Green Capture FAB */}
       <button
         type="button"
         onClick={() => openCapture("text")}
         aria-label="Quick Capture"
-        className="grid size-[54px] shrink-0 place-items-center rounded-full bg-[#0B2436] text-2xl font-normal text-white shadow-lg"
+        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-40 grid size-14 place-items-center rounded-full bg-[#1F4D45] text-[28px] font-light leading-none text-white shadow-[0_8px_24px_rgba(11,36,54,0.28)] transition active:scale-95 md:hidden"
       >
         +
       </button>
-    </div>
+
+      {/* Persistent 64px Bottom Navigation Bar with 5 Destinations */}
+      <nav
+        aria-label="Primary"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E4E7E5] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      >
+        <div className="grid h-16 grid-cols-5 items-center px-1">
+          {NAV.slice(0, 4).map((n) => {
+            const active = path.startsWith(n.href) || (n.href === "/projects" && path.startsWith("/goals"));
+            const badge = n.href === "/inbox" && inboxCount > 0 ? inboxCount : 0;
+            return (
+              <Link
+                key={n.href}
+                href={n.href}
+                onClick={() => setMoreOpen(false)}
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition ${
+                  active ? "text-[#0B2436]" : "text-[#64716D]"
+                }`}
+              >
+                <span
+                  className={`relative grid h-8 w-12 place-items-center rounded-full transition ${
+                    active ? "bg-[#EAF1EF]" : ""
+                  }`}
+                >
+                  <Icon name={n.icon} className="size-5" />
+                  {badge > 0 && (
+                    <span className="absolute right-1.5 top-0.5 grid min-w-[15px] place-items-center rounded-full bg-[#B69B6C] px-1 text-[9px] font-bold leading-[15px] text-[#0B2436]">
+                      {badge > 9 ? "9+" : badge}
+                    </span>
+                  )}
+                </span>
+                <span className={`text-[11px] leading-tight ${active ? "font-semibold text-[#0B2436]" : "font-medium"}`}>
+                  {n.label}
+                </span>
+              </Link>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMoreOpen((v) => !v)}
+            aria-label="More"
+            aria-expanded={moreOpen}
+            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition ${
+              isMoreActive || moreOpen ? "text-[#0B2436]" : "text-[#64716D]"
+            }`}
+          >
+            <span
+              className={`grid h-8 w-12 place-items-center rounded-full transition ${
+                isMoreActive || moreOpen ? "bg-[#EAF1EF]" : ""
+              }`}
+            >
+              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.2}>
+                <circle cx="5" cy="12" r="1.2" fill="currentColor" />
+                <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+                <circle cx="19" cy="12" r="1.2" fill="currentColor" />
+              </svg>
+            </span>
+            <span className={`text-[11px] leading-tight ${isMoreActive || moreOpen ? "font-semibold text-[#0B2436]" : "font-medium"}`}>
+              More
+            </span>
+          </button>
+        </div>
+      </nav>
+    </>
   );
 }
 
