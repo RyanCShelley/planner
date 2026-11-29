@@ -15,11 +15,14 @@ export function RichText({
   onChange,
   label,
   placeholder,
+  minimal = false,
 }: {
   value: string;
   onChange?: (html: string) => void;
   label: string;
   placeholder?: string;
+  /** Only the link tools (Quick Capture notes, where voice adds tasks instead). */
+  minimal?: boolean;
 }) {
   const editable = !!onChange;
   const editor = useEditor({
@@ -48,7 +51,7 @@ export function RichText({
 
   return (
     <div className="space-y-2">
-      {editable && editor && <Toolbar editor={editor} />}
+      {editable && editor && <Toolbar editor={editor} minimal={minimal} />}
       <EditorContent editor={editor} />
     </div>
   );
@@ -56,9 +59,12 @@ export function RichText({
 
 type Ed = NonNullable<ReturnType<typeof useEditor>>;
 
-function Toolbar({ editor }: { editor: Ed }) {
+function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
 
@@ -72,6 +78,7 @@ function Toolbar({ editor }: { editor: Ed }) {
       ordered: e.isActive("orderedList"),
       quote: e.isActive("blockquote"),
       link: e.isActive("link"),
+      href: e.isActive("link") ? String(e.getAttributes("link").href ?? "") : "",
     }),
   });
 
@@ -93,10 +100,32 @@ function Toolbar({ editor }: { editor: Ed }) {
 
   const c = () => editor.chain().focus();
 
+  // Opens the link field; on an existing link it edits that link instead of removing it.
   function link() {
-    if (s.link) return c().unsetLink().run();
-    const url = window.prompt("Link URL:");
-    if (url) c().setLink({ href: /^https?:\/\//.test(url) ? url : `https://${url}` }).run();
+    setLinkUrl(linkOpen ? "" : s.href);
+    setLinkOpen((open) => !open);
+  }
+
+  function removeLink() {
+    c().extendMarkRange("link").unsetLink().run();
+    setLinkUrl("");
+    setLinkOpen(false);
+  }
+
+  // Selected text becomes the link; with nothing selected the URL is added as its own link.
+  function addLink() {
+    const url = linkUrl.trim();
+    if (!url) return;
+    const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+    if (s.link) {
+      c().extendMarkRange("link").setLink({ href }).run();
+    } else if (editor.state.selection.empty) {
+      c().insertContent([{ type: "text", text: href, marks: [{ type: "link", attrs: { href } }] }, { type: "text", text: " " }]).run();
+    } else {
+      c().setLink({ href }).run();
+    }
+    setLinkUrl("");
+    setLinkOpen(false);
   }
 
   function linkNote() {
@@ -105,6 +134,7 @@ function Toolbar({ editor }: { editor: Ed }) {
   }
 
   async function toggleVoice() {
+    setVoiceError(null);
     if (recording) {
       recorderRef.current?.stop();
       setRecording(false);
@@ -123,6 +153,9 @@ function Toolbar({ editor }: { editor: Ed }) {
         try {
           const text = await transcribeAudio(blob);
           if (text.trim()) c().insertContent(`${text.trim()} `).run();
+          else setVoiceError("Nothing was heard. Try again.");
+        } catch {
+          setVoiceError("Couldn't transcribe. Your notes are unchanged; try again.");
         } finally {
           setTranscribing(false);
         }
@@ -132,11 +165,14 @@ function Toolbar({ editor }: { editor: Ed }) {
       setRecording(true);
     } catch {
       setRecording(false);
+      setVoiceError("Microphone unavailable. Check the browser's microphone permission.");
     }
   }
 
   return (
+    <>
     <div role="toolbar" aria-label="Format" className="flex flex-wrap items-center gap-0.5 border-b border-[#E4E7E5] pb-1.5">
+      {!minimal && <>
       <B on={s.bold} label="Bold" run={() => c().toggleBold().run()}>
         <b>B</b>
       </B>
@@ -155,16 +191,23 @@ function Toolbar({ editor }: { editor: Ed }) {
       <B on={s.quote} label="Quote" run={() => c().toggleBlockquote().run()}>
         “ ”
       </B>
+      </>}
       <B on={s.link} label="Link URL" run={link}>
         🔗
       </B>
-      <B label="Link Note" run={linkNote}>
+      {s.href && (
+        <a href={s.href} target="_blank" rel="noopener noreferrer" className="grid h-7 place-items-center rounded-md px-1.5 text-xs font-medium text-button underline">
+          Open link
+        </a>
+      )}
+      {!minimal && <B label="Link Note" run={linkNote}>
         📝
-      </B>
-      <button
+      </B>}
+      {!minimal && <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={toggleVoice}
+        aria-label={recording ? "Stop dictation" : "Dictate into notes"}
         title={recording ? "Stop dictation" : "Voice dictation"}
         className={`ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition ${
           recording
@@ -174,7 +217,25 @@ function Toolbar({ editor }: { editor: Ed }) {
       >
         <span>🎤</span>
         <span>{recording ? "Stop" : transcribing ? "Transcribing…" : "Voice"}</span>
-      </button>
+      </button>}
     </div>
+    {linkOpen && (
+      <div className="flex gap-2">
+        <input type="url" inputMode="url" autoFocus aria-label="Link URL" placeholder="https://…" value={linkUrl}
+          onChange={(event) => setLinkUrl(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") { event.preventDefault(); addLink(); }
+            if (event.key === "Escape") { event.preventDefault(); setLinkOpen(false); }
+          }}
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-base outline-none focus:border-accent" />
+        <button type="button" onClick={addLink} disabled={!linkUrl.trim()}
+          className="min-h-11 rounded-lg border border-line px-3 text-sm font-medium disabled:opacity-50">{s.link ? "Update link" : "Add link"}</button>
+        {s.link && (
+          <button type="button" onClick={removeLink} className="min-h-11 rounded-lg px-2 text-sm text-area-coral">Remove</button>
+        )}
+      </div>
+    )}
+    {voiceError && <p role="alert" className="text-xs text-area-coral">{voiceError}</p>}
+    </>
   );
 }

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
+import { GroupToggle, useGroupMode } from "@/components/area-badge";
+import { DayCalendar, useMediaQuery } from "@/components/day-calendar";
 import { changed, convertItemToNote, db, mutate, showError, useAreas, useItems, useProjects } from "@/lib/data";
 import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import type { Item } from "@/lib/types";
@@ -22,6 +24,9 @@ export default function InboxPage() {
   const [organizing, setOrganizing] = useState(false);
   const [applying, setApplying] = useState(false);
   const [suggestions, setSuggestions] = useState<Record<string, TriageSuggestion>>({});
+  const [groupMode, setGroupMode] = useGroupMode("inbox");
+  // On a Mac-sized screen the Inbox sits beside the calendar, as in Akiflow.
+  const wide = useMediaQuery("(min-width: 1024px)");
 
   const inbox = openItems.filter((item) => !item.due_date && !item.block_id);
   const items = showAll ? openItems.filter((item) => !areaFilter || item.area_id === areaFilter) : inbox;
@@ -111,11 +116,15 @@ export default function InboxPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="lg:-m-8 lg:grid lg:h-[calc(100dvh-56px)] lg:grid-cols-[minmax(420px,1fr)_minmax(460px,1.15fr)] lg:overflow-hidden">
+    <div className="mx-auto max-w-3xl space-y-4 lg:w-full lg:max-w-none lg:overflow-y-auto lg:border-r lg:border-line lg:px-6 lg:py-6">
       <header className="relative flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{showAll ? "All Tasks" : "Inbox"}</h1>
+        <div className="flex items-center gap-2">
+        <GroupToggle mode={groupMode} onChange={setGroupMode} />
         <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}
           className="min-h-11 min-w-11 rounded-xl border border-line bg-surface px-3 text-sm">Options</button>
+        </div>
         {menuOpen && (
           <div className="absolute right-0 top-full z-20 mt-1 grid min-w-44 rounded-xl border border-line bg-surface p-1 shadow-xl">
             <button className="min-h-11 px-3 text-left text-sm" type="button" onClick={() => {
@@ -196,10 +205,13 @@ export default function InboxPage() {
       )}
 
       {loading ? <p role="status" className="text-sm text-muted">Loading tasks…</p> : (
-        <ItemList items={items} areas={areas} onOpen={setEditing} empty={showAll ? "No open tasks." : "Inbox is empty."} />
+        <ItemList items={items} areas={areas} onOpen={setEditing} activeId={editing?.id} grouped={groupMode === "area"}
+          empty={showAll ? "No open tasks." : "Inbox is empty."} />
       )}
-      <CompletedTasks areas={areas} onOpen={setEditing} />
+      <CompletedTasks areas={areas} onOpen={setEditing} activeId={editing?.id} />
       <ItemSheet item={editing} areas={areas} onClose={() => setEditing(null)} onSuggest={(item) => void organize(item)} />
+    </div>
+    {wide && <DayCalendar className="flex h-full min-h-0" onOpenItem={setEditing} />}
     </div>
   );
 }
