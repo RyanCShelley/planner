@@ -47,7 +47,7 @@ export function Sidebar() {
 
   return (
     <aside
-      className="relative hidden w-[248px] shrink-0 flex-col overflow-hidden px-3.5 py-6 text-white md:flex"
+      className="relative hidden w-[248px] shrink-0 flex-col overflow-hidden px-3.5 py-6 text-white md:sticky md:top-0 md:flex md:h-dvh"
       style={{ background: "linear-gradient(160deg, #123445, #0B2436)" }}
     >
       <div className="relative z-10 flex flex-1 flex-col overflow-y-auto pb-12">

@@ -71,6 +71,7 @@ function eventPart(ev: CalendarEvent): Part {
 export default function TodayPage() {
   const t = today();
   const [startDate, setStartDate] = useState(t);
+  const [daySpan, setDaySpan] = useState<1 | 3 | 5>(3);
   const [calMode, setCalMode] = useState<"24h" | "slots">("24h");
   const [quickText, setQuickText] = useState("");
   const [openItem, setOpenItem] = useState<Item | null>(null);
@@ -82,13 +83,16 @@ export default function TodayPage() {
   const [slotTaskIds, setSlotTaskIds] = useState<Set<string>>(new Set());
   const calScrollRef = useRef<HTMLDivElement>(null);
 
-  const days = useMemo(() => [startDate, addDays(startDate, 1), addDays(startDate, 2)], [startDate]);
+  const days = useMemo(
+    () => Array.from({ length: daySpan }, (_, i) => addDays(startDate, i)),
+    [startDate, daySpan],
+  );
   const { areas } = useAreas();
   const { items } = useItems();
-  const { blocks } = useBlocks(days[0], days[2]);
+  const { blocks } = useBlocks(days[0], days[days.length - 1]);
 
   useEffect(() => {
-    fetchCalendarEvents(days[0], days[2])
+    fetchCalendarEvents(days[0], days[days.length - 1])
       .then((res) => setGcalEvents(res.events))
       .catch(() => {});
   }, [days]);
@@ -161,10 +165,10 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="-m-5 grid min-h-[calc(100dvh-56px)] grid-cols-1 bg-white md:-m-8 lg:grid-cols-[minmax(360px,1fr)_minmax(480px,1.3fr)]">
+    <div className="-m-5 grid min-h-[calc(100dvh-56px)] grid-cols-1 bg-white md:-m-8 lg:h-[calc(100dvh-56px)] lg:grid-cols-[minmax(360px,1fr)_minmax(480px,1.35fr)] lg:overflow-hidden">
       {/* Left Pane: Today Action List */}
-      <section className="flex flex-col border-b border-[#E4E7E5] lg:border-b-0 lg:border-r">
-        <header className="flex min-h-[72px] items-center justify-between border-b border-[#E4E7E5] px-6 py-4">
+      <section className="flex min-h-0 flex-col border-b border-[#E4E7E5] lg:border-b-0 lg:border-r">
+        <header className="flex min-h-[72px] shrink-0 items-center justify-between border-b border-[#E4E7E5] px-6 py-4">
           <h1 className="text-[26px] font-semibold tracking-[-0.8px] text-[#0B2436]">Today</h1>
           <span className="text-[13px] text-[#64716D]">{fmtFullDate(t)}</span>
         </header>
@@ -277,17 +281,17 @@ export default function TodayPage() {
         </div>
       </section>
 
-      {/* Right Pane: 3-Day Calendar */}
-      <section className="flex flex-col overflow-hidden bg-white">
-        <header className="flex min-h-[72px] flex-wrap items-center justify-between gap-3 border-b border-[#E4E7E5] px-5 py-4">
+      {/* Right Pane: Sticky Scrollable 1/3/5-Day Calendar */}
+      <section className="flex h-[78dvh] min-h-0 flex-col overflow-hidden bg-white lg:h-full">
+        <header className="flex min-h-[72px] shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-[#E4E7E5] px-5 py-3.5">
           <div className="flex items-center gap-2">
             <h2 className="text-[20px] font-semibold text-[#0B2436]">{fmtMonthYear(days[0])}</h2>
             <span className="rounded-md bg-[#F3F6F5] px-2 py-0.5 text-[11px] font-semibold text-[#64716D]">
               W{isoWeek(days[0])}
             </span>
             <button
-              onClick={() => setStartDate(addDays(startDate, -3))}
-              aria-label="Previous 3 days"
+              onClick={() => setStartDate(addDays(startDate, -daySpan))}
+              aria-label={`Previous ${daySpan} day${daySpan === 1 ? "" : "s"}`}
               className="px-1.5 text-lg text-[#0B2436] hover:opacity-70"
             >
               ‹
@@ -299,41 +303,62 @@ export default function TodayPage() {
               Today
             </button>
             <button
-              onClick={() => setStartDate(addDays(startDate, 3))}
-              aria-label="Next 3 days"
+              onClick={() => setStartDate(addDays(startDate, daySpan))}
+              aria-label={`Next ${daySpan} day${daySpan === 1 ? "" : "s"}`}
               className="px-1.5 text-lg text-[#0B2436] hover:opacity-70"
             >
               ›
             </button>
           </div>
 
-          <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5">
-            <button
-              onClick={() => setCalMode("24h")}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                calMode === "24h" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
-              }`}
-            >
-              24 Hour
-            </button>
-            <button
-              onClick={() => setCalMode("slots")}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                calMode === "slots" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
-              }`}
-            >
-              Morning / Midday / Evening
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5">
+              {([1, 3, 5] as const).map((n) => (
+                <button
+                  key={n}
+                  onClick={() => setDaySpan(n)}
+                  className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                    daySpan === n ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+                  }`}
+                >
+                  {n} {n === 1 ? "Day" : "Days"}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5">
+              <button
+                onClick={() => setCalMode("24h")}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                  calMode === "24h" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+                }`}
+              >
+                24 Hour
+              </button>
+              <button
+                onClick={() => setCalMode("slots")}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                  calMode === "slots" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+                }`}
+              >
+                Morning / Midday / Evening
+              </button>
+            </div>
           </div>
         </header>
 
-        {/* Day Column Headers */}
-        <div className="grid grid-cols-[58px_repeat(3,minmax(0,1fr))] border-b border-[#E4E7E5] px-2.5 text-center text-[13px]">
-          <div className="py-3.5 text-xs text-[#64716D]">EST</div>
+        {/* Pinned Day Column Headers */}
+        <div
+          className="grid shrink-0 border-b border-[#E4E7E5] bg-white px-2.5 text-center text-[13px]"
+          style={{
+            gridTemplateColumns: `${calMode === "24h" ? "58px" : "78px"} repeat(${daySpan}, minmax(0, 1fr))`,
+          }}
+        >
+          <div className="py-3 text-xs text-[#64716D]">EST</div>
           {days.map((d) => {
             const isToday = d === t;
             return (
-              <div key={d} className={`py-3.5 ${isToday ? "font-semibold text-[#0B2436]" : "text-[#64716D]"}`}>
+              <div key={d} className={`py-3 ${isToday ? "font-semibold text-[#0B2436]" : "text-[#64716D]"}`}>
                 {fmtShortDay(d)}
                 <span
                   className={`ml-1.5 inline-block rounded-lg px-2 py-0.5 text-xs ${
@@ -347,14 +372,15 @@ export default function TodayPage() {
           })}
         </div>
 
-        {/* Full 24-Hour Scrollable Grid */}
+        {/* Full 24-Hour Independently Scrollable Grid */}
         {calMode === "24h" ? (
-          <div ref={calScrollRef} className="flex-1 overflow-y-auto px-2.5">
+          <div ref={calScrollRef} className="min-h-0 flex-1 overflow-y-auto px-2.5">
             {Array.from({ length: 24 }, (_, h) => (
               <div
                 key={h}
                 data-hour={h}
-                className="grid min-h-[64px] grid-cols-[58px_repeat(3,minmax(0,1fr))] border-b border-[#EEF0F1]"
+                className="grid min-h-[64px] border-b border-[#EEF0F1]"
+                style={{ gridTemplateColumns: `58px repeat(${daySpan}, minmax(0, 1fr))` }}
               >
                 <div className="py-2.5 pr-2 text-right text-xs text-[#87939E]">{fmtHour(h)}</div>
                 {days.map((d) => {
@@ -402,11 +428,12 @@ export default function TodayPage() {
           </div>
         ) : (
           /* Morning / Midday / Evening Slots Grid (with BOTH Helm blocks & Google Calendar events) */
-          <div className="flex-1 overflow-y-auto px-2.5">
+          <div className="min-h-0 flex-1 overflow-y-auto px-2.5">
             {PARTS.map((p) => (
               <div
                 key={p.id}
-                className="grid min-h-[160px] grid-cols-[78px_repeat(3,minmax(0,1fr))] border-b border-[#E4E7E5]"
+                className="grid min-h-[160px] border-b border-[#E4E7E5]"
+                style={{ gridTemplateColumns: `78px repeat(${daySpan}, minmax(0, 1fr))` }}
               >
                 <div className="bg-[#FAFAF8] px-2.5 py-4 text-right text-xs font-semibold text-[#64716D]">
                   {p.label === "Afternoon" ? "Midday" : p.label}

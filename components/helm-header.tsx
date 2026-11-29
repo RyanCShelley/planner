@@ -151,7 +151,7 @@ export function HelmHeader() {
 
   return (
     <>
-      <div className="relative flex h-14 shrink-0 items-center justify-between border-b border-[#E4E7E5] bg-white px-5 md:justify-end md:px-6">
+      <div className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-[#E4E7E5] bg-white px-5 md:justify-end md:px-6">
         <div className="flex items-center gap-2 font-semibold text-[#0B2436] md:hidden">
           <HelmMark className="h-6 w-9 text-[#0B2436]" />
           <span className="text-lg tracking-tight">Helm</span>
