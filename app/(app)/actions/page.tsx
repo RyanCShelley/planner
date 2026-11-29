@@ -445,9 +445,10 @@ export default function TodayPage() {
               W{isoWeek(days[0])}
             </span>
             <button
-              onClick={() => setStartDate(addDays(startDate, -daySpan))}
-              aria-label={`Previous ${daySpan} day${daySpan === 1 ? "" : "s"}`}
-              className="px-1.5 text-lg text-[#0B2436] hover:opacity-70"
+              onClick={() => setStartDate(addDays(startDate, -1))}
+              aria-label="Previous day"
+              title="Slide back 1 day"
+              className="rounded-md px-1.5 py-0.5 text-lg text-[#0B2436] hover:bg-[#F3F6F5]"
             >
               ‹
             </button>
@@ -458,9 +459,10 @@ export default function TodayPage() {
               Today
             </button>
             <button
-              onClick={() => setStartDate(addDays(startDate, daySpan))}
-              aria-label={`Next ${daySpan} day${daySpan === 1 ? "" : "s"}`}
-              className="px-1.5 text-lg text-[#0B2436] hover:opacity-70"
+              onClick={() => setStartDate(addDays(startDate, 1))}
+              aria-label="Next day"
+              title="Slide forward 1 day"
+              className="rounded-md px-1.5 py-0.5 text-lg text-[#0B2436] hover:bg-[#F3F6F5]"
             >
               ›
             </button>
