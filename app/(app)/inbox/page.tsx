@@ -23,7 +23,6 @@ export default function InboxPage() {
   const [triageType, setTriageType] = useState<TriageType>("task");
   const [areaId, setAreaId] = useState("");
   const [projectId, setProjectId] = useState("");
-  const [schedulePreset, setSchedulePreset] = useState<"morning" | "afternoon" | "pick" | "none">("none");
   const [dueDate, setDueDate] = useState("");
   const [estMin, setEstMin] = useState<number>(30);
   const [cadence, setCadence] = useState<"once" | "repeating" | "ongoing">("once");
@@ -44,7 +43,6 @@ export default function InboxPage() {
     setTriageType("task");
     setAreaId(areas[0]?.id ?? "");
     setProjectId("");
-    setSchedulePreset("none");
     setDueDate(selected.due_date ?? "");
     setEstMin(selected.est_min ?? 30);
     setCadence(selected.repeat !== "never" ? "repeating" : "once");
@@ -88,12 +86,6 @@ export default function InboxPage() {
         );
         await mutate(db().from("items").delete().eq("id", selected.id));
       } else {
-        const resolvedDate =
-          schedulePreset === "morning" || schedulePreset === "afternoon"
-            ? today()
-            : schedulePreset === "pick" && dueDate
-              ? dueDate
-              : null;
         const repeat: Repeat = cadence === "repeating" ? "weekly" : "never";
         await mutate(
           db()
@@ -103,7 +95,7 @@ export default function InboxPage() {
               notes: notesHtml || null,
               area_id: targetArea,
               project_id: triageType === "project" && projectId ? projectId : null,
-              due_date: resolvedDate,
+              due_date: dueDate || null,
               est_min: estMin,
               repeat,
             })
@@ -311,39 +303,36 @@ export default function InboxPage() {
 
               {triageType !== "note" && (
                 <div className="space-y-3 rounded-xl border border-[#E4E7E5] bg-white p-3.5">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">
-                    Schedule &amp; Cadence
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        ["morning", "Today · Morning"],
-                        ["afternoon", "Today · Afternoon"],
-                        ["pick", "Pick a day…"],
-                      ] as const
-                    ).map(([k, lbl]) => (
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="triage-date" className="block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">
+                      Date
+                    </label>
+                    <div className="flex items-center gap-2 text-[11px]">
                       <button
-                        key={k}
                         type="button"
-                        onClick={() => setSchedulePreset(schedulePreset === k ? "none" : k)}
-                        className={`min-h-[36px] whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition lg:min-h-0 ${
-                          schedulePreset === k
-                            ? "border-[#1F4D45] bg-[#EAF1EF] text-[#1F4D45]"
-                            : "border-[#E4E7E5] bg-[#FAFAF8] text-[#64716D] hover:text-[#0B2436]"
-                        }`}
+                        onClick={() => setDueDate(today())}
+                        className="font-medium text-[#1F4D45] hover:underline"
                       >
-                        {lbl}
+                        Today
                       </button>
-                    ))}
+                      {dueDate && (
+                        <button
+                          type="button"
+                          onClick={() => setDueDate("")}
+                          className="text-[#64716D] hover:text-[#B4422D]"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {schedulePreset === "pick" && (
-                    <input
-                      type="date"
-                      value={dueDate}
-                      onChange={(e) => setDueDate(e.target.value)}
-                      className="min-h-[44px] w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-1.5 text-sm outline-none focus:border-[#1F4D45]"
-                    />
-                  )}
+                  <input
+                    id="triage-date"
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-2 text-sm text-[#0B2436] outline-none focus:border-[#1F4D45] focus:bg-white"
+                  />
                   <div className="space-y-1.5">
                     <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#64716D]">Time Estimate</span>
                     <div className="flex flex-wrap gap-1.5">
