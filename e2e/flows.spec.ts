@@ -17,7 +17,7 @@ test("quick capture adds an item and Inbox triage files it to an Area", async ({
   await noErrors(page);
 });
 
-test("Notes workspace creates, edits, and turns a note into a task", async ({ page }) => {
+test("Notes workspace creates, edits, and turns a note into a task", async ({ page }, info) => {
   const title = uid("Leadership reflection");
   await page.goto("/bench");
   await page.getByRole("button", { name: "+ New Note" }).first().click();
@@ -25,10 +25,14 @@ test("Notes workspace creates, edits, and turns a note into a task", async ({ pa
   await expect(titleInput).toBeVisible();
   await titleInput.fill(title);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("button", { name: new RegExp(title) })).toBeVisible();
 
   await page.getByRole("button", { name: "Turn into Task" }).click();
   await expect(page.getByText("Created task from note")).toBeVisible();
+
+  if (info.project.name === "iphone") {
+    await page.getByRole("button", { name: "← Notes" }).click();
+  }
+  await expect(page.getByRole("button", { name: new RegExp(title) })).toBeVisible();
   await noErrors(page);
 });
 

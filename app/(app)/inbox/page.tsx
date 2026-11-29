@@ -17,6 +17,7 @@ export default function InboxPage() {
   const { items, loading } = useItems({ inbox: true });
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [notesHtml, setNotesHtml] = useState("");
   const [triageType, setTriageType] = useState<TriageType>("task");
@@ -32,7 +33,10 @@ export default function InboxPage() {
   const selected: Item | null = items.find((i) => i.id === selectedId) ?? items[0] ?? null;
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected) {
+      setMobileDetailOpen(false);
+      return;
+    }
     setSelectedId(selected.id);
     setTitle(selected.title);
     setNotesHtml(selected.notes ?? "");
@@ -105,6 +109,7 @@ export default function InboxPage() {
       }
       const next = items.find((i) => i.id !== selected.id);
       setSelectedId(next?.id ?? null);
+      if (!next) setMobileDetailOpen(false);
     } finally {
       setSaving(false);
     }
@@ -117,6 +122,7 @@ export default function InboxPage() {
       await mutate(db().from("items").delete().eq("id", selected.id));
       const next = items.find((i) => i.id !== selected.id);
       setSelectedId(next?.id ?? null);
+      if (!next) setMobileDetailOpen(false);
     } finally {
       setSaving(false);
     }
@@ -125,25 +131,29 @@ export default function InboxPage() {
   const activeProjects = projects.filter((p) => p.status !== "done");
 
   return (
-    <div className="-m-5 grid min-h-[calc(100dvh-56px)] grid-cols-1 bg-white md:-m-8 lg:grid-cols-[minmax(320px,1fr)_420px]">
+    <div className="-mx-4 -mt-4 flex flex-col bg-white md:-m-8 lg:grid lg:min-h-[calc(100dvh-56px)] lg:grid-cols-[minmax(320px,1fr)_420px]">
       {/* Left Pane: Capture Queue */}
-      <section className="flex flex-col border-b border-[#E4E7E5] lg:border-b-0 lg:border-r">
-        <header className="flex min-h-[72px] items-center justify-between border-b border-[#E4E7E5] px-6 py-4">
-          <div className="flex items-center gap-3">
-            <h1 className="text-[26px] font-semibold tracking-[-0.8px] text-[#0B2436]">Inbox</h1>
+      <section
+        className={`${
+          mobileDetailOpen ? "hidden" : "flex"
+        } flex-col lg:flex lg:border-r lg:border-[#E4E7E5]`}
+      >
+        <header className="flex min-h-[64px] items-center justify-between border-b border-[#E4E7E5] px-4 py-3.5 md:min-h-[72px] md:px-6 md:py-4">
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-[26px] font-bold tracking-[-0.8px] text-[#0B2436] md:font-semibold">Inbox</h1>
             <span className="rounded-full bg-[#F3F6F5] px-2.5 py-0.5 text-xs font-semibold text-[#0B2436]">
               {items.length}
             </span>
           </div>
           <button
             onClick={() => openCapture("text")}
-            className="rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5]"
+            className="min-h-[38px] whitespace-nowrap rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5] md:min-h-0"
           >
             + Quick Capture
           </button>
         </header>
 
-        <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
+        <div className="flex-1 space-y-2.5 overflow-y-auto p-4 md:p-5">
           {!loading && items.length === 0 ? (
             <div className="grid place-items-center rounded-2xl border border-[#E4E7E5] bg-[#FAFAF8] px-6 py-16 text-center">
               <p className="font-serif text-lg font-medium text-[#0B2436]">Inbox zero.</p>
@@ -156,7 +166,10 @@ export default function InboxPage() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setSelectedId(item.id)}
+                  onClick={() => {
+                    setSelectedId(item.id);
+                    setMobileDetailOpen(true);
+                  }}
                   className={`w-full rounded-xl border p-4 text-left transition ${
                     active
                       ? "border-[#1F4D45] bg-[#F3F6F5] shadow-xs"
@@ -167,7 +180,7 @@ export default function InboxPage() {
                     <span>Capture</span>
                     <span>{new Date(item.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
                   </div>
-                  <div className="text-sm font-medium text-[#0B2436]">{item.title}</div>
+                  <div className="text-sm font-medium leading-snug text-[#0B2436]">{item.title}</div>
                   {sug && (
                     <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#F8F5EF] px-2.5 py-0.5 text-[11px] font-medium text-[#0B2436]">
                       <span className="text-[#B69B6C]">✦</span>
@@ -182,29 +195,38 @@ export default function InboxPage() {
         </div>
       </section>
 
-      {/* Right Pane: Triage Inspector */}
-      <aside className="flex flex-col bg-[#FAFAF8]">
+      {/* Right Pane: Triage Inspector (Dedicated mobile detail view when opened) */}
+      <aside className={`${mobileDetailOpen ? "flex" : "hidden"} flex-col bg-[#FAFAF8] lg:flex`}>
         {selected ? (
           <>
-            <header className="flex min-h-[72px] items-center justify-between border-b border-[#E4E7E5] bg-white px-5 py-4">
-              <span className="text-sm font-semibold text-[#0B2436]">Triage Inspector</span>
+            <header className="flex min-h-[64px] items-center justify-between gap-2 border-b border-[#E4E7E5] bg-white px-4 py-3 md:min-h-[72px] md:px-5 md:py-4">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileDetailOpen(false)}
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3 text-xs font-semibold text-[#0B2436] lg:hidden"
+                >
+                  ← Inbox
+                </button>
+                <span className="text-sm font-semibold text-[#0B2436]">Triage</span>
+              </div>
               <button
                 type="button"
                 onClick={() => requestSuggestion(selected)}
                 disabled={loadingSuggest}
-                className="rounded-full border border-[#B69B6C]/60 bg-[#F8F5EF] px-3 py-1 text-xs font-medium text-[#0B2436] hover:bg-[#F2ECE0] disabled:opacity-50"
+                className="min-h-[38px] whitespace-nowrap rounded-full border border-[#B69B6C]/60 bg-[#F8F5EF] px-3 py-1 text-xs font-medium text-[#0B2436] hover:bg-[#F2ECE0] disabled:opacity-50 lg:min-h-0"
               >
                 {loadingSuggest ? "Thinking…" : "✦ Suggest with Helm"}
               </button>
             </header>
 
-            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+            <div className="flex-1 space-y-5 overflow-y-auto p-4 md:p-5">
               <div>
                 <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">Title</label>
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full rounded-xl border border-[#E4E7E5] bg-white px-3.5 py-2.5 text-sm font-medium text-[#0B2436] outline-none focus:border-[#1F4D45]"
+                  className="min-h-[44px] w-full rounded-xl border border-[#E4E7E5] bg-white px-3.5 py-2.5 text-sm font-medium text-[#0B2436] outline-none focus:border-[#1F4D45]"
                 />
               </div>
 
@@ -230,14 +252,14 @@ export default function InboxPage() {
                     [
                       ["task", "Task"],
                       ["note", "Note"],
-                      ["project", "Add to Project"],
+                      ["project", "Project"],
                     ] as const
                   ).map(([val, label]) => (
                     <button
                       key={val}
                       type="button"
                       onClick={() => setTriageType(val)}
-                      className={`rounded-lg py-2 text-xs font-medium transition ${
+                      className={`min-h-[38px] whitespace-nowrap rounded-lg py-2 text-xs font-medium transition lg:min-h-0 ${
                         triageType === val ? "bg-[#0B2436] text-white" : "text-[#64716D] hover:bg-[#F3F6F5]"
                       }`}
                     >
@@ -253,7 +275,7 @@ export default function InboxPage() {
                   <select
                     value={areaId}
                     onChange={(e) => setAreaId(e.target.value)}
-                    className="w-full rounded-xl border border-[#E4E7E5] bg-white px-3 py-2 text-sm text-[#0B2436] outline-none focus:border-[#1F4D45]"
+                    className="min-h-[44px] w-full rounded-xl border border-[#E4E7E5] bg-white px-3 py-2 text-sm text-[#0B2436] outline-none focus:border-[#1F4D45]"
                   >
                     {areas.map((a) => (
                       <option key={a.id} value={a.id}>
@@ -271,7 +293,7 @@ export default function InboxPage() {
                     <select
                       value={projectId}
                       onChange={(e) => setProjectId(e.target.value)}
-                      className="w-full rounded-xl border border-[#E4E7E5] bg-white px-3 py-2 text-sm text-[#0B2436] outline-none focus:border-[#1F4D45]"
+                      className="min-h-[44px] w-full rounded-xl border border-[#E4E7E5] bg-white px-3 py-2 text-sm text-[#0B2436] outline-none focus:border-[#1F4D45]"
                     >
                       <option value="">Choose project…</option>
                       {activeProjects.map((p) => (
@@ -301,7 +323,7 @@ export default function InboxPage() {
                         key={k}
                         type="button"
                         onClick={() => setSchedulePreset(schedulePreset === k ? "none" : k)}
-                        className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                        className={`min-h-[36px] whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition lg:min-h-0 ${
                           schedulePreset === k
                             ? "border-[#1F4D45] bg-[#EAF1EF] text-[#1F4D45]"
                             : "border-[#E4E7E5] bg-[#FAFAF8] text-[#64716D] hover:text-[#0B2436]"
@@ -316,7 +338,7 @@ export default function InboxPage() {
                       type="date"
                       value={dueDate}
                       onChange={(e) => setDueDate(e.target.value)}
-                      className="w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-1.5 text-sm outline-none focus:border-[#1F4D45]"
+                      className="min-h-[44px] w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-1.5 text-sm outline-none focus:border-[#1F4D45]"
                     />
                   )}
                   <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#F3F6F5] p-1">
@@ -325,7 +347,7 @@ export default function InboxPage() {
                         key={c}
                         type="button"
                         onClick={() => setCadence(c)}
-                        className={`rounded-md py-1.5 text-xs font-medium capitalize transition ${
+                        className={`min-h-[36px] rounded-md py-1.5 text-xs font-medium capitalize transition lg:min-h-0 ${
                           cadence === c ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
                         }`}
                       >
@@ -337,12 +359,12 @@ export default function InboxPage() {
               )}
             </div>
 
-            <footer className="flex items-center justify-between border-t border-[#E4E7E5] bg-white px-5 py-3.5">
+            <footer className="flex items-center justify-between border-t border-[#E4E7E5] bg-white px-4 py-3.5 md:px-5">
               <button
                 type="button"
                 onClick={discard}
                 disabled={saving}
-                className="rounded-lg px-3 py-2 text-xs font-medium text-[#B4422D] hover:bg-[#FCF2EF]"
+                className="min-h-[44px] rounded-lg px-3 py-2 text-xs font-medium text-[#B4422D] hover:bg-[#FCF2EF] lg:min-h-0"
               >
                 Discard
               </button>
@@ -350,14 +372,14 @@ export default function InboxPage() {
                 type="button"
                 onClick={fileAndNext}
                 disabled={saving}
-                className="rounded-lg bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white hover:bg-[#286459] disabled:opacity-40"
+                className="min-h-[44px] rounded-xl bg-[#1F4D45] px-5 py-2 text-xs font-semibold text-white hover:bg-[#286459] disabled:opacity-40 lg:min-h-0 lg:rounded-lg lg:px-4 lg:font-medium"
               >
                 {saving ? "Filing…" : "File & Next ↵"}
               </button>
             </footer>
           </>
         ) : (
-          <div className="grid flex-1 place-items-center p-8 text-center text-sm text-[#64716D]">
+          <div className="hidden flex-1 place-items-center p-8 text-center text-sm text-[#64716D] lg:grid">
             Select an item to triage.
           </div>
         )}

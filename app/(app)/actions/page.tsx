@@ -173,6 +173,8 @@ export default function TodayPage() {
   const t = today();
   const [startDate, setStartDate] = useState(t);
   const [daySpan, setDaySpan] = useState<1 | 3 | 5>(3);
+  const [mobileTab, setMobileTab] = useState<"tasks" | "calendar">("tasks");
+  const [collapsedParts, setCollapsedParts] = useState<Record<string, boolean>>({});
   const [calMode, setCalMode] = useState<"24h" | "slots">("24h");
   const [quickText, setQuickText] = useState("");
   const [openItem, setOpenItem] = useState<Item | null>(null);
@@ -189,6 +191,20 @@ export default function TodayPage() {
     return d.getHours() * 60 + d.getMinutes();
   });
   const calScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.innerWidth < 768) setDaySpan(1);
+    const saved = window.sessionStorage.getItem("helm:today:mobileTab");
+    if (saved === "tasks" || saved === "calendar") setMobileTab(saved);
+  }, []);
+
+  function switchMobileTab(next: "tasks" | "calendar") {
+    setMobileTab(next);
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem("helm:today:mobileTab", next);
+    }
+  }
 
   const days = useMemo(
     () => Array.from({ length: daySpan }, (_, i) => addDays(startDate, i)),
@@ -320,18 +336,54 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="-m-5 grid min-h-[calc(100dvh-56px)] grid-cols-1 bg-white md:-m-8 lg:h-[calc(100dvh-56px)] lg:grid-cols-[minmax(360px,1fr)_minmax(480px,1.35fr)] lg:overflow-hidden">
+    <div className="-mx-4 -mt-4 flex flex-col bg-white md:-m-8 lg:grid lg:h-[calc(100dvh-56px)] lg:grid-cols-[minmax(360px,1fr)_minmax(480px,1.35fr)] lg:overflow-hidden">
+      {/* Mobile Header + Segmented Control (Tasks | Calendar) */}
+      <div className="space-y-3 border-b border-[#E4E7E5] bg-white px-4 pb-3.5 pt-4 lg:hidden">
+        <div className="flex items-baseline justify-between">
+          <h1 className="text-[26px] font-bold tracking-[-0.8px] text-[#0B2436]">Today</h1>
+          <span className="text-[13px] font-medium text-[#64716D]">{fmtFullDate(t)}</span>
+        </div>
+        <div role="tablist" aria-label="Today view" className="grid grid-cols-2 rounded-xl bg-[#F3F6F5] p-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === "tasks"}
+            onClick={() => switchMobileTab("tasks")}
+            className={`min-h-[40px] rounded-lg text-sm font-semibold transition ${
+              mobileTab === "tasks" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+            }`}
+          >
+            Tasks
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === "calendar"}
+            onClick={() => switchMobileTab("calendar")}
+            className={`min-h-[40px] rounded-lg text-sm font-semibold transition ${
+              mobileTab === "calendar" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+            }`}
+          >
+            Calendar
+          </button>
+        </div>
+      </div>
+
       {/* Left Pane: Today Action List */}
-      <section className="flex min-h-0 flex-col border-b border-[#E4E7E5] lg:border-b-0 lg:border-r">
-        <header className="flex min-h-[72px] shrink-0 items-center justify-between border-b border-[#E4E7E5] px-6 py-4">
+      <section
+        className={`${
+          mobileTab === "tasks" ? "flex" : "hidden"
+        } min-h-0 flex-col lg:flex lg:border-r lg:border-[#E4E7E5]`}
+      >
+        <header className="hidden min-h-[72px] shrink-0 items-center justify-between border-b border-[#E4E7E5] px-6 py-4 lg:flex">
           <h1 className="text-[26px] font-semibold tracking-[-0.8px] text-[#0B2436]">Today</h1>
           <span className="text-[13px] text-[#64716D]">{fmtFullDate(t)}</span>
         </header>
 
-        <div className="flex-1 overflow-y-auto px-5 py-6">
+        <div className="flex-1 overflow-y-auto px-4 py-4 md:px-5 md:py-6">
           <form
             onSubmit={addQuickTask}
-            className="mb-6 flex items-center gap-2.5 rounded-[10px] border border-[#D9DEDB] bg-[#F7F7F5] px-3.5 py-3"
+            className="mb-5 flex min-h-[46px] items-center gap-2.5 rounded-xl border border-[#D9DEDB] bg-[#F7F7F5] px-3.5 py-2.5 md:mb-6 md:rounded-[10px]"
           >
             <span className="text-base leading-none text-[#64716D]">+</span>
             <input
@@ -343,93 +395,113 @@ export default function TodayPage() {
           </form>
 
           {overdue.length > 0 && (
-            <div className="mb-6">
-              <div className="mb-2 flex items-center justify-between rounded-lg bg-[#FCF2EF] px-3 py-2.5 text-sm font-semibold text-[#B4422D]">
+            <div className="mb-4 md:mb-6">
+              <div className="mb-2 flex items-center justify-between rounded-xl bg-[#FCF2EF] px-3.5 py-2.5 text-sm font-semibold text-[#B4422D] md:rounded-lg md:px-3">
                 <span>Overdue · {overdue.length}</span>
                 <span className="text-xs font-medium">{fmtTotalMin(overdue)}</span>
               </div>
-              {overdue.map((item) => {
-                const area = item.area_id ? areaById.get(item.area_id) : null;
-                return (
-                  <div
-                    key={item.id}
-                    className="flex min-h-[46px] items-center gap-3 rounded-lg px-1.5 py-2 hover:bg-[#F7F7F5]"
-                  >
-                    <input
-                      type="checkbox"
-                      onChange={() => completeItem(item.id)}
-                      className="size-[18px] shrink-0 cursor-pointer accent-[#1F4D45]"
-                    />
-                    <button
-                      onClick={() => setOpenItem(item)}
-                      className="flex-1 truncate text-left text-sm text-[#252825]"
+              <div className="divide-y divide-[#EEF0F1] md:divide-y-0">
+                {overdue.map((item) => {
+                  const area = item.area_id ? areaById.get(item.area_id) : null;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex min-h-[48px] items-start gap-3 py-2.5 md:items-center md:rounded-lg md:px-1.5 md:py-2 md:hover:bg-[#F7F7F5]"
                     >
-                      {item.title}
-                    </button>
-                    {area && (
-                      <span className="rounded-md bg-[#EAF1ED] px-2 py-1 text-[11px] font-medium text-[#1F4D45]">
-                        {area.name}
-                      </span>
-                    )}
-                    <span className="rounded-md bg-[#FCEEEA] px-2 py-1 text-[11px] font-medium text-[#B4422D]">
-                      {item.due_date ? daysAgoLabel(item.due_date, t) : ""}
-                    </span>
-                  </div>
-                );
-              })}
+                      <input
+                        type="checkbox"
+                        onChange={() => completeItem(item.id)}
+                        className="mt-0.5 size-5 shrink-0 cursor-pointer accent-[#1F4D45] md:mt-0 md:size-[18px]"
+                      />
+                      <div className="min-w-0 flex-1 md:flex md:items-center md:gap-2">
+                        <button
+                          onClick={() => setOpenItem(item)}
+                          className="line-clamp-2 w-full text-left text-sm font-medium leading-snug text-[#252825] md:line-clamp-1 md:flex-1 md:font-normal"
+                        >
+                          {item.title}
+                        </button>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 md:mt-0 md:shrink-0">
+                          {area && (
+                            <span className="rounded-md bg-[#EAF1ED] px-2 py-0.5 text-[11px] font-medium text-[#1F4D45] md:py-1">
+                              {area.name}
+                            </span>
+                          )}
+                          <span className="rounded-md bg-[#FCEEEA] px-2 py-0.5 text-[11px] font-medium text-[#B4422D] md:py-1">
+                            {item.due_date ? daysAgoLabel(item.due_date, t) : ""}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
           {PARTS.map((p) => {
             const list = byPart[p.id];
+            const isCollapsed = collapsedParts[p.id] ?? list.length === 0;
             return (
-              <div key={p.id} className="mb-6">
-                <div className="mb-2 flex items-center justify-between rounded-lg bg-[#F3F6F5] px-3 py-2.5 text-sm font-semibold text-[#0B2436]">
+              <div key={p.id} className="mb-3.5 md:mb-6">
+                <button
+                  type="button"
+                  onClick={() => setCollapsedParts((prev) => ({ ...prev, [p.id]: !isCollapsed }))}
+                  className="mb-1.5 flex min-h-[44px] w-full items-center justify-between rounded-xl bg-[#F3F6F5] px-3.5 py-2.5 text-left text-sm font-semibold text-[#0B2436] md:mb-2 md:min-h-0 md:rounded-lg md:px-3"
+                >
                   <span>
                     {p.label} · {list.length}
                   </span>
-                  {list.length > 0 && <span className="text-xs font-medium text-[#64716D]">{fmtTotalMin(list)}</span>}
-                </div>
-                {list.length === 0 ? (
-                  <p className="px-2 py-1 text-xs text-[#64716D]">Open</p>
-                ) : (
-                  list.map((item) => {
-                    const area = item.area_id ? areaById.get(item.area_id) : null;
-                    return (
-                      <div
-                        key={item.id}
-                        className="flex min-h-[46px] items-center gap-3 rounded-lg px-1.5 py-2 hover:bg-[#F7F7F5]"
-                      >
-                        <input
-                          type="checkbox"
-                          onChange={() => completeItem(item.id)}
-                          className="size-[18px] shrink-0 cursor-pointer accent-[#1F4D45]"
-                        />
-                        <button
-                          onClick={() => setOpenItem(item)}
-                          className="flex-1 truncate text-left text-sm text-[#252825]"
-                        >
-                          {item.title}
-                        </button>
-                        {item.est_min && (
-                          <span className="rounded-md bg-[#F2F1ED] px-2 py-1 text-[11px] text-[#64716D]">
-                            {item.est_min}m
-                          </span>
-                        )}
-                        {item.repeat !== "never" && (
-                          <span className="rounded-md bg-[#EAF1ED] px-2 py-1 text-[11px] text-[#1F4D45]">
-                            ↻ {item.repeat}
-                          </span>
-                        )}
-                        {area && (
-                          <span className="rounded-md bg-[#EAF1ED] px-2 py-1 text-[11px] font-medium text-[#1F4D45]">
-                            {area.name}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
+                  <span className="flex items-center gap-2 text-xs font-medium text-[#64716D]">
+                    {list.length > 0 && <span>{fmtTotalMin(list)}</span>}
+                    <span className="text-sm leading-none md:hidden">{isCollapsed ? "⌄" : "⌃"}</span>
+                  </span>
+                </button>
+                {!isCollapsed &&
+                  (list.length === 0 ? (
+                    <p className="px-3 py-1.5 text-xs text-[#64716D]">No tasks scheduled</p>
+                  ) : (
+                    <div className="divide-y divide-[#EEF0F1] md:divide-y-0">
+                      {list.map((item) => {
+                        const area = item.area_id ? areaById.get(item.area_id) : null;
+                        const est = item.est_min ?? 30;
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex min-h-[48px] items-start gap-3 py-2.5 md:items-center md:rounded-lg md:px-1.5 md:py-2 md:hover:bg-[#F7F7F5]"
+                          >
+                            <input
+                              type="checkbox"
+                              onChange={() => completeItem(item.id)}
+                              className="mt-0.5 size-5 shrink-0 cursor-pointer accent-[#1F4D45] md:mt-0 md:size-[18px]"
+                            />
+                            <div className="min-w-0 flex-1 md:flex md:items-center md:gap-2">
+                              <button
+                                onClick={() => setOpenItem(item)}
+                                className="line-clamp-2 w-full text-left text-sm font-medium leading-snug text-[#252825] md:line-clamp-1 md:flex-1 md:font-normal"
+                              >
+                                {item.title}
+                              </button>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 md:mt-0 md:shrink-0">
+                                {area && (
+                                  <span className="rounded-md bg-[#EAF1ED] px-2 py-0.5 text-[11px] font-medium text-[#1F4D45] md:py-1">
+                                    {area.name}
+                                  </span>
+                                )}
+                                <span className="inline-flex items-center gap-1 text-[11px] text-[#64716D] md:rounded-md md:bg-[#F2F1ED] md:px-2 md:py-1">
+                                  🕒 {est >= 60 ? `${est / 60}h` : `${est}m`}
+                                </span>
+                                {item.repeat !== "never" && (
+                                  <span className="rounded-md bg-[#EAF1ED] px-2 py-0.5 text-[11px] text-[#1F4D45] md:py-1">
+                                    ↻ {item.repeat}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
               </div>
             );
           })}
@@ -437,10 +509,14 @@ export default function TodayPage() {
       </section>
 
       {/* Right Pane: Exact-Scale Sticky Scrollable 1/3/5-Day Calendar */}
-      <section className="flex h-[78dvh] min-h-0 flex-col overflow-hidden bg-white lg:h-full">
-        <header className="flex min-h-[72px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#E4E7E5] px-5 py-3">
-          <div className="flex items-center gap-2">
-            <h2 className="text-[20px] font-semibold text-[#0B2436]">{fmtMonthYear(days[0])}</h2>
+      <section
+        className={`${
+          mobileTab === "calendar" ? "flex" : "hidden"
+        } h-[calc(100dvh-215px)] min-h-[460px] flex-col overflow-hidden bg-white lg:flex lg:h-full lg:min-h-0`}
+      >
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#E4E7E5] px-4 py-3 md:min-h-[72px] md:px-5">
+          <div className="flex items-center gap-1.5 md:gap-2">
+            <h2 className="text-[18px] font-semibold text-[#0B2436] md:text-[20px]">{fmtMonthYear(days[0])}</h2>
             <span className="rounded-md bg-[#F3F6F5] px-2 py-0.5 text-[11px] font-semibold text-[#64716D]">
               W{isoWeek(days[0])}
             </span>
@@ -448,13 +524,13 @@ export default function TodayPage() {
               onClick={() => setStartDate(addDays(startDate, -1))}
               aria-label="Previous day"
               title="Slide back 1 day"
-              className="rounded-md px-1.5 py-0.5 text-lg text-[#0B2436] hover:bg-[#F3F6F5]"
+              className="grid size-9 place-items-center rounded-md text-lg text-[#0B2436] hover:bg-[#F3F6F5] md:size-auto md:px-1.5 md:py-0.5"
             >
               ‹
             </button>
             <button
               onClick={() => setStartDate(t)}
-              className="rounded-md bg-[#F2F1ED] px-2 py-1 text-[11px] font-medium text-[#64716D] hover:text-[#0B2436]"
+              className="min-h-[34px] rounded-md bg-[#F2F1ED] px-2.5 py-1 text-[11px] font-medium text-[#64716D] hover:text-[#0B2436] md:min-h-0"
             >
               Today
             </button>
@@ -462,19 +538,20 @@ export default function TodayPage() {
               onClick={() => setStartDate(addDays(startDate, 1))}
               aria-label="Next day"
               title="Slide forward 1 day"
-              className="rounded-md px-1.5 py-0.5 text-lg text-[#0B2436] hover:bg-[#F3F6F5]"
+              className="grid size-9 place-items-center rounded-md text-lg text-[#0B2436] hover:bg-[#F3F6F5] md:size-auto md:px-1.5 md:py-0.5"
             >
               ›
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
+            {/* 1/3/5 Day Switcher (Desktop/Tablet; mobile defaults cleanly to 1 Day) */}
+            <div className="hidden rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5 md:inline-flex">
               {([1, 3, 5] as const).map((n) => (
                 <button
                   key={n}
                   onClick={() => setDaySpan(n)}
-                  className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                  className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition ${
                     daySpan === n ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
                   }`}
                 >
@@ -486,7 +563,7 @@ export default function TodayPage() {
             <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5">
               <button
                 onClick={() => setCalMode("24h")}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition md:px-3 ${
                   calMode === "24h" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
                 }`}
               >
@@ -494,18 +571,19 @@ export default function TodayPage() {
               </button>
               <button
                 onClick={() => setCalMode("slots")}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition md:px-3 ${
                   calMode === "slots" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
                 }`}
               >
-                Morning / Midday / Evening
+                <span className="md:hidden">Slots</span>
+                <span className="hidden md:inline">Morning / Midday / Evening</span>
               </button>
             </div>
 
             <button
               type="button"
               onClick={() => openSlotPopover(days[0], 9 * 60)}
-              className="rounded-full border border-[#1F4D45] bg-[#EAF1EF] px-3 py-1 text-xs font-semibold text-[#1F4D45] hover:bg-[#1F4D45] hover:text-white"
+              className="whitespace-nowrap rounded-full border border-[#1F4D45] bg-[#EAF1EF] px-3 py-1 text-xs font-semibold text-[#1F4D45] hover:bg-[#1F4D45] hover:text-white"
             >
               + New Slot
             </button>

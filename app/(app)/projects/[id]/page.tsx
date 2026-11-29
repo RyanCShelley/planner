@@ -304,11 +304,11 @@ export default function ProjectPage() {
         <div className="grid grid-cols-3 border-b border-[#E4E7E5] bg-[#FAFAF8] p-2">
           {(
             [
-              [1, "Brain Dump"],
-              [2, "Chunk Actions"],
-              [3, "Review & Schedule"],
+              [1, "Brain Dump", "Dump"],
+              [2, "Chunk Actions", "Chunk"],
+              [3, "Review & Schedule", "Schedule"],
             ] as const
-          ).map(([n, label]) => {
+          ).map(([n, label, short]) => {
             const active = step === n;
             const completed = step > n;
             return (
@@ -316,18 +316,19 @@ export default function ProjectPage() {
                 key={n}
                 type="button"
                 onClick={() => setStep(n)}
-                className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-semibold transition ${
+                className={`flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-1 py-2 text-xs font-semibold transition sm:gap-2 ${
                   active ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D] hover:text-[#0B2436]"
                 }`}
               >
                 <span
-                  className={`grid size-5 place-items-center rounded-full text-[11px] text-white ${
+                  className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] text-white ${
                     active ? "bg-[#1F4D45]" : completed ? "bg-[#B69B6C]" : "bg-[#DCD5C3] text-[#0B2436]"
                   }`}
                 >
                   {n}
                 </span>
-                <span>{label}</span>
+                <span className="sm:hidden">{short}</span>
+                <span className="hidden sm:inline">{label}</span>
               </button>
             );
           })}
