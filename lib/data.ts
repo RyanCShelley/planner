@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "./supabase/client";
-import type { Area, AreaFocus, AreaRole, Block, Capture, FocusNote, Goal, Item, Project, ScheduleRule } from "./types";
+import type { Area, AreaFocus, AreaRole, Block, Capture, FocusNote, Goal, Item, LifePlanDoc, Note, Project, ScheduleRule } from "./types";
 
 export const db = () => createClient();
 
@@ -171,3 +171,27 @@ export function useDoneSince(from: string) {
   );
   return { done: rows ?? [] };
 }
+
+export function useNotes() {
+  const { rows, reload } = useTable<Note>(
+    "notes",
+    () => db().from("notes").select("*").order("updated_at", { ascending: false }),
+  );
+  return { notes: rows ?? [], loading: rows === null, reload };
+}
+
+export function useLifePlanDocs() {
+  const { rows, reload } = useTable<LifePlanDoc>(
+    "life_plan_docs",
+    () => db().from("life_plan_docs").select("*").order("updated_at", { ascending: false }),
+  );
+  return { docs: rows ?? [], loading: rows === null, reload };
+}
+
+export const OPEN_CAPTURE = "helm:open-capture";
+export const openCapture = (mode?: "text" | "voice" | "photo") =>
+  window.dispatchEvent(new CustomEvent(OPEN_CAPTURE, { detail: mode ?? "text" }));
+
+export const OPEN_ASK_HELM = "helm:open-ask";
+export const openAskHelm = (prompt?: string) =>
+  window.dispatchEvent(new CustomEvent(OPEN_ASK_HELM, { detail: prompt ?? "" }));

@@ -1,106 +1,367 @@
 "use client";
 
-import { useState } from "react";
-import { QuickAdd } from "@/components/quick-add";
-import { ItemList } from "@/components/item-row";
-import { ItemSheet } from "@/components/item-sheet";
-import { db, mutate, showError, useAreas, useGoals, useItems } from "@/lib/data";
-import { addDays, today } from "@/lib/dates";
-import type { Item } from "@/lib/types";
-import { btn, small } from "@/components/plan-ui";
+import { useEffect, useState } from "react";
+import { RichText } from "@/components/rich-text";
+import { db, mutate, openCapture, useAreas, useItems, useProjects } from "@/lib/data";
+import { today } from "@/lib/dates";
+import { suggestTriage } from "@/lib/integrations";
+import type { Item, Repeat } from "@/lib/types";
+
+type TriageType = "task" | "note" | "project";
+
+type Suggestion = { type: TriageType; area: string; project: string | null; reason: string };
 
 export default function InboxPage() {
   const { areas } = useAreas();
-  const { goals } = useGoals();
+  const { projects } = useProjects();
   const { items, loading } = useItems({ inbox: true });
-  const [open, setOpen] = useState<Item | null>(null);
-  const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [to, setTo] = useState("new");
-  const [name, setName] = useState("");
-  const [area, setArea] = useState("");
 
-  const toggle = (id: string) => {
-    const s = new Set(selected);
-    if (s.has(id)) s.delete(id);
-    else s.add(id);
-    setSelected(s);
-  };
-  const stop = () => {
-    setSelecting(false);
-    setSelected(new Set());
-    setName("");
-    setTo("new");
-  };
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [notesHtml, setNotesHtml] = useState("");
+  const [triageType, setTriageType] = useState<TriageType>("task");
+  const [areaId, setAreaId] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [schedulePreset, setSchedulePreset] = useState<"morning" | "afternoon" | "pick" | "none">("none");
+  const [dueDate, setDueDate] = useState("");
+  const [cadence, setCadence] = useState<"once" | "repeating" | "ongoing">("once");
+  const [saving, setSaving] = useState(false);
+  const [suggestions, setSuggestions] = useState<Record<string, Suggestion>>({});
+  const [loadingSuggest, setLoadingSuggest] = useState(false);
 
-  // Chunk: related Inbox items become the action plan of one goal, and leave the Inbox for its area.
-  async function chunk() {
-    let goal = goals.find((g) => g.id === to);
-    if (to === "new") {
-      const area_id = area || areas[0]?.id;
-      const { data, error } = await db()
-        .from("goals")
-        .insert({ area_id, goal: name.trim() || "New goal", target_date: addDays(today(), 90) })
-        .select("*")
-        .single();
-      if (error) return showError(error.message);
-      goal = data;
+  const selected: Item | null = items.find((i) => i.id === selectedId) ?? items[0] ?? null;
+
+  useEffect(() => {
+    if (!selected) return;
+    setSelectedId(selected.id);
+    setTitle(selected.title);
+    setNotesHtml(selected.notes ?? "");
+    setTriageType("task");
+    setAreaId(areas[0]?.id ?? "");
+    setProjectId("");
+    setSchedulePreset("none");
+    setDueDate(selected.due_date ?? "");
+    setCadence(selected.repeat !== "never" ? "repeating" : "once");
+  }, [selected?.id, areas.length]);
+
+  async function requestSuggestion(item: Item) {
+    if (suggestions[item.id] || loadingSuggest) return;
+    setLoadingSuggest(true);
+    try {
+      const res = await suggestTriage(item.title);
+      setSuggestions((prev) => ({ ...prev, [item.id]: res }));
+      if (res.type) setTriageType(res.type);
+      const matchedArea = areas.find((a) => a.name.toLowerCase() === res.area?.toLowerCase());
+      if (matchedArea) setAreaId(matchedArea.id);
+      if (res.project) {
+        const matchedProj = projects.find((p) => p.title.toLowerCase() === res.project?.toLowerCase());
+        if (matchedProj) setProjectId(matchedProj.id);
+      }
+    } catch {
+      // AI key optional
+    } finally {
+      setLoadingSuggest(false);
     }
-    if (!goal) return;
-    const ok = await mutate(
-      db().from("items").update({ goal_id: goal.id, area_id: goal.area_id, project_id: goal.project_id }).in("id", [...selected]),
-    );
-    if (ok) stop();
   }
 
-  const active = goals.filter((g) => g.status === "active");
+  async function fileAndNext() {
+    if (!selected || saving) return;
+    setSaving(true);
+    try {
+      const targetArea = areaId || areas[0]?.id || null;
+      if (triageType === "note") {
+        await mutate(
+          db()
+            .from("notes")
+            .insert({
+              title: title.trim() || "Untitled note",
+              body: notesHtml,
+              kind: "note",
+              area_id: targetArea,
+            }),
+        );
+        await mutate(db().from("items").delete().eq("id", selected.id));
+      } else {
+        const resolvedDate =
+          schedulePreset === "morning" || schedulePreset === "afternoon"
+            ? today()
+            : schedulePreset === "pick" && dueDate
+              ? dueDate
+              : null;
+        const repeat: Repeat = cadence === "repeating" ? "weekly" : "never";
+        await mutate(
+          db()
+            .from("items")
+            .update({
+              title: title.trim() || "Untitled",
+              notes: notesHtml || null,
+              area_id: targetArea,
+              project_id: triageType === "project" && projectId ? projectId : null,
+              due_date: resolvedDate,
+              repeat,
+            })
+            .eq("id", selected.id),
+        );
+      }
+      const next = items.find((i) => i.id !== selected.id);
+      setSelectedId(next?.id ?? null);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function discard() {
+    if (!selected || saving) return;
+    setSaving(true);
+    try {
+      await mutate(db().from("items").delete().eq("id", selected.id));
+      const next = items.find((i) => i.id !== selected.id);
+      setSelectedId(next?.id ?? null);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const activeProjects = projects.filter((p) => p.status !== "done");
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <div className="flex items-center">
-        <h1 className="text-xl font-semibold tracking-tight">Inbox</h1>
-        {items.length > 1 && (
-          <button onClick={() => (selecting ? stop() : setSelecting(true))} className="ml-auto text-sm text-muted/60 hover:text-text">
-            {selecting ? "Done" : "Chunk…"}
-          </button>
-        )}
-      </div>
-      {!selecting && <QuickAdd />}
-      {selecting && (
-        <div role="group" aria-label="Chunk selected" className="space-y-2 rounded-xl border border-accent/50 bg-accent/10 p-3 text-sm">
-          <p className="text-xs text-muted/70">Pick the items that belong to one goal, then chunk them into it.</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <b>{selected.size} selected</b>
-            <select value={to} onChange={(e) => setTo(e.target.value)} aria-label="Chunk into" className={small}>
-              <option value="new">A new goal…</option>
-              {active.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.goal}
-                </option>
-              ))}
-            </select>
-            {to === "new" && (
-              <>
-                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name the goal" aria-label="New goal name" className={small} />
-                <select value={area || areas[0]?.id || ""} onChange={(e) => setArea(e.target.value)} aria-label="Area for new goal" className={small}>
-                  {areas.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </>
-            )}
-            <button onClick={chunk} disabled={!selected.size} className={btn + " py-1.5"}>
-              Chunk
-            </button>
+    <div className="-m-5 grid min-h-[calc(100dvh-56px)] grid-cols-1 bg-white md:-m-8 lg:grid-cols-[minmax(320px,1fr)_420px]">
+      {/* Left Pane: Capture Queue */}
+      <section className="flex flex-col border-b border-[#E4E7E5] lg:border-b-0 lg:border-r">
+        <header className="flex min-h-[72px] items-center justify-between border-b border-[#E4E7E5] px-6 py-4">
+          <div className="flex items-center gap-3">
+            <h1 className="text-[26px] font-semibold tracking-[-0.8px] text-[#0B2436]">Inbox</h1>
+            <span className="rounded-full bg-[#F3F6F5] px-2.5 py-0.5 text-xs font-semibold text-[#0B2436]">
+              {items.length}
+            </span>
           </div>
+          <button
+            onClick={() => openCapture("text")}
+            className="rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5]"
+          >
+            + Quick Capture
+          </button>
+        </header>
+
+        <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
+          {!loading && items.length === 0 ? (
+            <div className="grid place-items-center rounded-2xl border border-[#E4E7E5] bg-[#FAFAF8] px-6 py-16 text-center">
+              <p className="font-serif text-lg font-medium text-[#0B2436]">Inbox zero.</p>
+              <p className="mt-1 text-sm text-[#64716D]">Everything has a place.</p>
+            </div>
+          ) : (
+            items.map((item) => {
+              const active = selected?.id === item.id;
+              const sug = suggestions[item.id];
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setSelectedId(item.id)}
+                  className={`w-full rounded-xl border p-4 text-left transition ${
+                    active
+                      ? "border-[#1F4D45] bg-[#F3F6F5] shadow-xs"
+                      : "border-[#E4E7E5] bg-white hover:border-[#DCD5C3] hover:bg-[#FAFAF8]"
+                  }`}
+                >
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#64716D]">
+                    <span>Capture</span>
+                    <span>{new Date(item.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                  </div>
+                  <div className="text-sm font-medium text-[#0B2436]">{item.title}</div>
+                  {sug && (
+                    <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#F8F5EF] px-2.5 py-0.5 text-[11px] font-medium text-[#0B2436]">
+                      <span className="text-[#B69B6C]">✦</span>
+                      Suggested: {sug.type} · {sug.area}
+                      {sug.project ? ` → ${sug.project}` : ""}
+                    </div>
+                  )}
+                </button>
+              );
+            })
+          )}
         </div>
-      )}
-      {!loading && (
-        <ItemList items={items} areas={areas} onOpen={setOpen} empty="Inbox is clear." select={selecting ? { selected, toggle } : undefined} />
-      )}
-      <ItemSheet item={open} areas={areas} onClose={() => setOpen(null)} />
+      </section>
+
+      {/* Right Pane: Triage Inspector */}
+      <aside className="flex flex-col bg-[#FAFAF8]">
+        {selected ? (
+          <>
+            <header className="flex min-h-[72px] items-center justify-between border-b border-[#E4E7E5] bg-white px-5 py-4">
+              <span className="text-sm font-semibold text-[#0B2436]">Triage Inspector</span>
+              <button
+                type="button"
+                onClick={() => requestSuggestion(selected)}
+                disabled={loadingSuggest}
+                className="rounded-full border border-[#B69B6C]/60 bg-[#F8F5EF] px-3 py-1 text-xs font-medium text-[#0B2436] hover:bg-[#F2ECE0] disabled:opacity-50"
+              >
+                {loadingSuggest ? "Thinking…" : "✦ Suggest with Helm"}
+              </button>
+            </header>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+              <div>
+                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">Title</label>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full rounded-xl border border-[#E4E7E5] bg-white px-3.5 py-2.5 text-sm font-medium text-[#0B2436] outline-none focus:border-[#1F4D45]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">
+                  Description &amp; Context
+                </label>
+                <div className="rounded-xl border border-[#E4E7E5] bg-white p-3">
+                  <RichText
+                    key={selected.id}
+                    value={notesHtml}
+                    onChange={setNotesHtml}
+                    label="Description"
+                    placeholder="Add context, links, or dictate notes…"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">Type</label>
+                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#E4E7E5] bg-white p-1">
+                  {(
+                    [
+                      ["task", "Task"],
+                      ["note", "Note"],
+                      ["project", "Add to Project"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setTriageType(val)}
+                      className={`rounded-lg py-2 text-xs font-medium transition ${
+                        triageType === val ? "bg-[#0B2436] text-white" : "text-[#64716D] hover:bg-[#F3F6F5]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">Area</label>
+                  <select
+                    value={areaId}
+                    onChange={(e) => setAreaId(e.target.value)}
+                    className="w-full rounded-xl border border-[#E4E7E5] bg-white px-3 py-2 text-sm text-[#0B2436] outline-none focus:border-[#1F4D45]"
+                  >
+                    {areas.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {triageType === "project" && (
+                  <div>
+                    <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">
+                      Project
+                    </label>
+                    <select
+                      value={projectId}
+                      onChange={(e) => setProjectId(e.target.value)}
+                      className="w-full rounded-xl border border-[#E4E7E5] bg-white px-3 py-2 text-sm text-[#0B2436] outline-none focus:border-[#1F4D45]"
+                    >
+                      <option value="">Choose project…</option>
+                      {activeProjects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {triageType !== "note" && (
+                <div className="space-y-3 rounded-xl border border-[#E4E7E5] bg-white p-3.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">
+                    Schedule &amp; Cadence
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ["morning", "Today · Morning"],
+                        ["afternoon", "Today · Afternoon"],
+                        ["pick", "Pick a day…"],
+                      ] as const
+                    ).map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setSchedulePreset(schedulePreset === k ? "none" : k)}
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                          schedulePreset === k
+                            ? "border-[#1F4D45] bg-[#EAF1EF] text-[#1F4D45]"
+                            : "border-[#E4E7E5] bg-[#FAFAF8] text-[#64716D] hover:text-[#0B2436]"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  {schedulePreset === "pick" && (
+                    <input
+                      type="date"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      className="w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-1.5 text-sm outline-none focus:border-[#1F4D45]"
+                    />
+                  )}
+                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#F3F6F5] p-1">
+                    {(["once", "repeating", "ongoing"] as const).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setCadence(c)}
+                        className={`rounded-md py-1.5 text-xs font-medium capitalize transition ${
+                          cadence === c ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <footer className="flex items-center justify-between border-t border-[#E4E7E5] bg-white px-5 py-3.5">
+              <button
+                type="button"
+                onClick={discard}
+                disabled={saving}
+                className="rounded-lg px-3 py-2 text-xs font-medium text-[#B4422D] hover:bg-[#FCF2EF]"
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                onClick={fileAndNext}
+                disabled={saving}
+                className="rounded-lg bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white hover:bg-[#286459] disabled:opacity-40"
+              >
+                {saving ? "Filing…" : "File & Next ↵"}
+              </button>
+            </footer>
+          </>
+        ) : (
+          <div className="grid flex-1 place-items-center p-8 text-center text-sm text-[#64716D]">
+            Select an item to triage.
+          </div>
+        )}
+      </aside>
     </div>
   );
 }

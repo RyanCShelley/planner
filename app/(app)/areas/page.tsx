@@ -1,66 +1,238 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { RichText } from "@/components/rich-text";
+import { db, mutate, useAreaRoles, useAreas, useLifePlanDocs } from "@/lib/data";
 import { AreaIcon } from "@/lib/icons";
-import { db, mutate, useAreas } from "@/lib/data";
-import type { Area } from "@/lib/types";
 
-// Add, reorder and remove areas. Rename, icon and color live on each area's page.
-export default function AreasPage() {
-  const { areas, reload } = useAreas();
-  const [name, setName] = useState("");
+type Tab = "resolutions" | "think_and_grow_rich" | "areas";
 
-  async function add() {
-    if (!name.trim()) return;
-    const sort = Math.max(0, ...areas.map((a) => a.sort)) + 1;
-    await mutate(db().from("areas").insert({ name: name.trim(), sort }));
-    setName("");
-    reload();
+export default function LifePlanPage() {
+  const { areas, reload: reloadAreas } = useAreas();
+  const { roles } = useAreaRoles();
+  const { docs } = useLifePlanDocs();
+
+  const [tab, setTab] = useState<Tab>("resolutions");
+  const [resBody, setResBody] = useState("");
+  const [tgrBody, setTgrBody] = useState("");
+  const [newAreaName, setNewAreaName] = useState("");
+  const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
+  const [savedToast, setSavedToast] = useState<string | null>(null);
+
+  const resDoc = docs.find((d) => d.slug === "resolutions");
+  const tgrDoc = docs.find((d) => d.slug === "think_and_grow_rich");
+
+  useEffect(() => {
+    if (resDoc && !resBody) setResBody(resDoc.body);
+  }, [resDoc?.id]);
+
+  useEffect(() => {
+    if (tgrDoc && !tgrBody) setTgrBody(tgrDoc.body);
+  }, [tgrDoc?.id]);
+
+  function flash(msg: string) {
+    setSavedToast(msg);
+    setTimeout(() => setSavedToast((c) => (c === msg ? null : c)), 2000);
   }
 
-  async function move(a: Area, dir: -1 | 1) {
-    const i = areas.findIndex((x) => x.id === a.id);
-    const b = areas[i + dir];
-    if (!b) return;
-    await Promise.all([
-      mutate(db().from("areas").update({ sort: b.sort }).eq("id", a.id)),
-      mutate(db().from("areas").update({ sort: a.sort }).eq("id", b.id)),
-    ]);
-    reload();
+  async function saveDoc(slug: "resolutions" | "think_and_grow_rich", title: string, body: string) {
+    await mutate(
+      db()
+        .from("life_plan_docs")
+        .upsert({ slug, title, body }, { onConflict: "user_id,slug" }),
+    );
+    flash("Saved");
+  }
+
+  async function addArea(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newAreaName.trim()) return;
+    const sort = Math.max(0, ...areas.map((a) => a.sort)) + 1;
+    await mutate(db().from("areas").insert({ name: newAreaName.trim(), sort }));
+    setNewAreaName("");
+    reloadAreas();
+  }
+
+  async function addRole(e: React.FormEvent, areaId: string) {
+    e.preventDefault();
+    const name = (roleDrafts[areaId] ?? "").trim();
+    if (!name) return;
+    setRoleDrafts((prev) => ({ ...prev, [areaId]: "" }));
+    await mutate(db().from("area_roles").insert({ area_id: areaId, name }));
+  }
+
+  async function removeRole(roleId: string) {
+    await mutate(db().from("area_roles").delete().eq("id", roleId));
   }
 
   return (
-    <div className="max-w-md space-y-6">
-      <h1 className="text-xl font-semibold tracking-tight">Areas</h1>
-      <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-        {areas.map((a, i) => (
-          <li key={a.id} className="flex items-center gap-3 px-4 py-3 text-sm">
-            <AreaIcon icon={a.icon} color={a.color} />
-            <Link href={`/areas/${a.id}`} className="flex-1 hover:text-accent">
-              {a.name}
-            </Link>
-            <button onClick={() => move(a, -1)} disabled={i === 0} aria-label="Move up" className="px-1 text-muted/50 hover:text-text disabled:opacity-20">
-              ↑
+    <div className="mx-auto max-w-[880px] space-y-6 pb-12">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E7E5] pb-4">
+        <h1 className="font-serif text-[28px] font-semibold tracking-tight text-[#0B2436]">Life Plan</h1>
+        <div className="flex items-center gap-2">
+          {savedToast && <span className="text-xs font-medium text-[#1F4D45]">✓ {savedToast}</span>}
+          {tab === "resolutions" && (
+            <button
+              onClick={() => saveDoc("resolutions", "Mission & Resolutions", resBody)}
+              className="rounded-full bg-[#1F4D45] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#286459]"
+            >
+              Save Changes
             </button>
-            <button onClick={() => move(a, 1)} disabled={i === areas.length - 1} aria-label="Move down" className="px-1 text-muted/50 hover:text-text disabled:opacity-20">
-              ↓
+          )}
+          {tab === "think_and_grow_rich" && (
+            <button
+              onClick={() => saveDoc("think_and_grow_rich", "Think & Grow Rich — Financial Focus", tgrBody)}
+              className="rounded-full bg-[#1F4D45] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#286459]"
+            >
+              Save Changes
             </button>
-          </li>
+          )}
+        </div>
+      </header>
+
+      {/* 3 Editorial Sub-Tabs with Gold Underline */}
+      <div className="flex gap-6 border-b border-[#E4E7E5]">
+        {(
+          [
+            ["resolutions", "Mission & Resolutions"],
+            ["think_and_grow_rich", "Financial Focus (Think & Grow Rich)"],
+            ["areas", "Focus Areas & Roles"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => setTab(id)}
+            className={`border-b-2 pb-3 text-sm font-medium transition ${
+              tab === id
+                ? "border-[#B69B6C] font-semibold text-[#0B2436]"
+                : "border-transparent text-[#64716D] hover:text-[#0B2436]"
+            }`}
+          >
+            {label}
+          </button>
         ))}
-      </ul>
-      <div className="flex gap-2">
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && add()}
-          placeholder="New area"
-          className="flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-        />
-        <button onClick={add} className="rounded-lg bg-button px-4 py-2 text-sm font-medium text-white">
-          Add
-        </button>
       </div>
+
+      {/* Tab 1: Mission & Resolutions (Chief Aim) */}
+      {tab === "resolutions" && (
+        <section className="overflow-hidden rounded-2xl border border-[#E4E7E5] bg-white">
+          <div className="flex items-center justify-between border-b border-[#E4E7E5] bg-[#FAFAF8] px-6 py-3.5">
+            <span className="font-serif text-base font-semibold text-[#0B2436]">Mission &amp; Resolutions (Chief Aim)</span>
+            <span className="text-xs text-[#64716D]">Personal Document</span>
+          </div>
+          <div className="p-6">
+            <RichText
+              key={`res-${resDoc?.id ?? "new"}`}
+              value={resBody}
+              onChange={setResBody}
+              label="Mission and Resolutions"
+              placeholder="Write or paste your Life Mission, Chief Aim, and Resolutions…"
+            />
+          </div>
+        </section>
+      )}
+
+      {/* Tab 2: Financial Focus (Think & Grow Rich) */}
+      {tab === "think_and_grow_rich" && (
+        <section className="overflow-hidden rounded-2xl border border-[#E4E7E5] border-l-4 border-l-[#1F4D45] bg-white">
+          <div className="flex items-center justify-between border-b border-[#E4E7E5] bg-[#F3F6F5]/60 px-6 py-3.5">
+            <span className="font-serif text-base font-semibold text-[#0B2436]">
+              Think &amp; Grow Rich — Financial Focus &amp; Vision
+            </span>
+          </div>
+          <div className="p-6">
+            <RichText
+              key={`tgr-${tgrDoc?.id ?? "new"}`}
+              value={tgrBody}
+              onChange={setTgrBody}
+              label="Financial Focus"
+              placeholder="Define your definite financial target, date, and plan of service…"
+            />
+          </div>
+        </section>
+      )}
+
+      {/* Tab 3: Focus Areas & Specific Roles (2x2 Grid) */}
+      {tab === "areas" && (
+        <section className="space-y-6">
+          <div className="grid gap-4 md:grid-cols-2">
+            {areas.map((a) => {
+              const areaRoles = roles.filter((r) => r.area_id === a.id);
+              return (
+                <div key={a.id} className="flex flex-col justify-between rounded-2xl border border-[#E4E7E5] bg-white p-5">
+                  <div>
+                    <div className="mb-3 flex items-center justify-between">
+                      <Link href={`/areas/${a.id}`} className="flex items-center gap-2 font-serif text-lg font-semibold text-[#0B2436] hover:text-[#1F4D45]">
+                        <AreaIcon icon={a.icon} color={a.color} className="size-4" />
+                        <span>{a.name}</span>
+                      </Link>
+                      <Link href={`/areas/${a.id}`} className="text-xs font-medium text-[#64716D] hover:text-[#0B2436]">
+                        Open →
+                      </Link>
+                    </div>
+
+                    <div className="mb-4 flex flex-wrap gap-1.5">
+                      {areaRoles.length === 0 ? (
+                        <span className="text-xs text-[#64716D]">No roles added yet.</span>
+                      ) : (
+                        areaRoles.map((r) => (
+                          <span
+                            key={r.id}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#E4E7E5] bg-[#FAFAF8] px-2.5 py-1 text-xs font-medium text-[#0B2436]"
+                          >
+                            {r.name}
+                            <button
+                              type="button"
+                              onClick={() => removeRole(r.id)}
+                              className="text-[#64716D] hover:text-[#B4422D]"
+                              aria-label={`Remove ${r.name}`}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  <form onSubmit={(e) => addRole(e, a.id)} className="flex gap-2">
+                    <input
+                      value={roleDrafts[a.id] ?? ""}
+                      onChange={(e) => setRoleDrafts((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                      placeholder={`Add role under ${a.name}…`}
+                      className="flex-1 rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-1.5 text-xs text-[#252825] outline-none focus:border-[#1F4D45] focus:bg-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!(roleDrafts[a.id] ?? "").trim()}
+                      className="rounded-lg bg-[#1F4D45] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+                    >
+                      + Role
+                    </button>
+                  </form>
+                </div>
+              );
+            })}
+          </div>
+
+          <form onSubmit={addArea} className="flex max-w-md gap-2">
+            <input
+              value={newAreaName}
+              onChange={(e) => setNewAreaName(e.target.value)}
+              placeholder="Add new Focus Area…"
+              className="flex-1 rounded-xl border border-[#E4E7E5] bg-white px-3.5 py-2 text-sm text-[#252825] outline-none focus:border-[#1F4D45]"
+            />
+            <button
+              type="submit"
+              disabled={!newAreaName.trim()}
+              className="rounded-xl bg-[#0B2436] px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
+            >
+              + Add Area
+            </button>
+          </form>
+        </section>
+      )}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo, useState } from "react";
-import { db, mutate, useAreaRoles, useAreas, useItems } from "@/lib/data";
+import { db, mutate, openCapture, useAreaRoles, useAreas, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { AreaIcon } from "@/lib/icons";
 import { HelmMark, SidebarWaves, WaveDivider } from "./helm-mark";
@@ -147,13 +147,14 @@ export function TabBar() {
         </button>
       </nav>
 
-      <Link
-        href="/inbox"
+      <button
+        type="button"
+        onClick={() => openCapture("text")}
         aria-label="Quick Capture"
         className="grid size-[54px] shrink-0 place-items-center rounded-full bg-[#0B2436] text-2xl font-normal text-white shadow-lg"
       >
         +
-      </Link>
+      </button>
     </div>
   );
 }

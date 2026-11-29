@@ -1,342 +1,511 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
-import { db, fillScheduleBlocks, mutate, showError, useAreas, useBlocks, useCaptures, useGoals, useItems, useProjects, useRules } from "@/lib/data";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { RichText } from "@/components/rich-text";
+import { completeItem, db, mutate, useAreas, useItems, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
-import { LENGTHS, PARTS, fmtLen, fmtTime, partFor, toHours } from "@/lib/blocks";
-import { WD } from "@/lib/repeat";
-import type { Capture, Part, Project, ScheduleRule } from "@/lib/types";
-import { EditText, GoalCard, Section, btn, daysLeft, field, ghost, small } from "@/components/plan-ui";
+import { chunkProject, transcribeAudio } from "@/lib/integrations";
+import type { Project } from "@/lib/types";
+
+type ChunkGroup = { title: string; items: string[] };
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
-  const isNew = useSearchParams().get("new") === "1";
   const router = useRouter();
   const { areas } = useAreas();
   const { projects, loading } = useProjects();
-  const { goals } = useGoals();
-  const { items } = useItems({ open: false });
-  const { blocks } = useBlocks(today(), addDays(today(), 6));
-  const p = projects.find((x) => x.id === id);
+  const { items: allItems } = useItems({ open: false });
+
+  const project = projects.find((x) => x.id === id);
+
+  const [title, setTitle] = useState("");
+  const [purpose, setPurpose] = useState("");
+  const [goal, setGoal] = useState("");
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [dumpText, setDumpText] = useState("");
+  const [chunks, setChunks] = useState<ChunkGroup[]>([]);
+  const [chunking, setChunking] = useState(false);
+  const [dates, setDates] = useState<Record<string, string>>({});
+  const [scheduling, setScheduling] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
-  if (!p) return loading ? null : <p className="text-sm text-muted/60">That project is gone. <Link href="/projects" className="underline">All projects</Link></p>;
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
 
-  const update = (patch: Partial<Project>) => mutate(db().from("projects").update(patch).eq("id", id));
-  const gs = goals.filter((g) => g.project_id === id);
-  const acts = items.filter((i) => gs.some((g) => g.id === i.goal_id));
-  const mins = blocks.filter((b) => b.project_id === id).reduce((s, b) => s + b.length_min, 0);
-  const left = daysLeft(p.finish_date);
+  useEffect(() => {
+    if (!project) return;
+    setTitle(project.title);
+    setPurpose(project.purpose ?? "");
+    setGoal(project.goal ?? "");
+  }, [project?.id]);
 
-  async function addGoal() {
-    const { data, error } = await db()
-      .from("goals")
-      .insert({ area_id: p!.area_id, project_id: id, goal: "New goal", target_date: p!.finish_date })
-      .select("id")
-      .single();
-    if (error) return showError(error.message);
-    router.push(`/goals/${data.id}?new=1`);
+  const projectItems = useMemo(() => allItems.filter((i) => i.project_id === id), [allItems, id]);
+  const doneCount = projectItems.filter((i) => i.done_at).length;
+  const totalCount = projectItems.length;
+  const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
+
+  const loadByDate = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of allItems) {
+      if (!item.done_at && item.due_date) {
+        map[item.due_date] = (map[item.due_date] ?? 0) + 1;
+      }
+    }
+    return map;
+  }, [allItems]);
+
+  if (!project) {
+    return loading ? null : (
+      <p className="text-sm text-[#64716D]">
+        Project not found.{" "}
+        <Link href="/projects" className="underline">
+          All projects
+        </Link>
+      </p>
+    );
   }
+
+  async function update(patch: Partial<Project>) {
+    await mutate(db().from("projects").update(patch).eq("id", id));
+    setSavedMsg("Saved");
+    setTimeout(() => setSavedMsg(null), 1600);
+  }
+
+  async function toggleSpeakDump() {
+    if (recording) {
+      recorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      mr.ondataavailable = (ev) => ev.data.size > 0 && audioChunksRef.current.push(ev.data);
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        if (!blob.size) return;
+        const text = await transcribeAudio(blob).catch(() => "");
+        if (text.trim()) {
+          setDumpText((prev) => (prev ? `${prev}\n${text.trim()}` : text.trim()));
+        }
+      };
+      recorderRef.current = mr;
+      mr.start();
+      setRecording(true);
+    } catch {
+      setRecording(false);
+    }
+  }
+
+  async function runChunking() {
+    const lines = dumpText
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (!lines.length) return;
+    setChunking(true);
+    try {
+      const res = await chunkProject(project!.title, lines);
+      const resultChunks =
+        res.chunks?.length > 0
+          ? res.chunks
+          : [{ title: "Phase 1 · Core Actions", items: lines }];
+      setChunks(resultChunks);
+      const t = today();
+      const nextDates: Record<string, string> = {};
+      let idx = 0;
+      for (const c of resultChunks) {
+        for (const item of c.items) {
+          nextDates[item] = addDays(t, Math.floor(idx / 2));
+          idx++;
+        }
+      }
+      setDates(nextDates);
+      setStep(2);
+    } catch {
+      const half = Math.ceil(lines.length / 2);
+      const fallback: ChunkGroup[] =
+        lines.length > 2
+          ? [
+              { title: "Chunk 1 · Foundations", items: lines.slice(0, half) },
+              { title: "Chunk 2 · Execution", items: lines.slice(half) },
+            ]
+          : [{ title: "Chunk 1 · Actions", items: lines }];
+      setChunks(fallback);
+      const t = today();
+      const nextDates: Record<string, string> = {};
+      lines.forEach((l, i) => {
+        nextDates[l] = addDays(t, Math.floor(i / 2));
+      });
+      setDates(nextDates);
+      setStep(2);
+    } finally {
+      setChunking(false);
+    }
+  }
+
+  async function scheduleAll() {
+    if (scheduling) return;
+    const flat = chunks.flatMap((c) => c.items);
+    if (!flat.length) return;
+    setScheduling(true);
+    try {
+      await mutate(
+        db()
+          .from("items")
+          .insert(
+            flat.map((itemTitle) => ({
+              title: itemTitle,
+              area_id: project!.area_id,
+              project_id: project!.id,
+              due_date: dates[itemTitle] || today(),
+            })),
+          ),
+      );
+      setDumpText("");
+      setChunks([]);
+      setStep(1);
+      setSavedMsg("Scheduled to Today");
+      setTimeout(() => setSavedMsg(null), 2000);
+    } finally {
+      setScheduling(false);
+    }
+  }
+
   async function remove() {
     if (await mutate(db().from("projects").delete().eq("id", id))) router.push("/projects");
   }
 
-  return (
-    <div className="max-w-3xl space-y-8">
-      <Link href="/projects" className="text-sm text-muted/60 hover:text-text">
-        ← All projects
-      </Link>
+  const flatScheduled = chunks.flatMap((c) => c.items);
 
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2 text-sm text-muted/70">
-          <select value={p.area_id} onChange={(e) => update({ area_id: e.target.value })} aria-label="Area" className={small}>
+  return (
+    <div className="mx-auto max-w-[880px] space-y-6 pb-10">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/projects" className="text-xs font-medium text-[#64716D] hover:text-[#0B2436]">
+          ← All Projects
+        </Link>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {savedMsg && <span className="font-medium text-[#1F4D45]">✓ {savedMsg}</span>}
+          <select
+            value={project.area_id}
+            onChange={(e) => update({ area_id: e.target.value })}
+            className="rounded-lg border border-[#E4E7E5] bg-white px-2.5 py-1.5 text-[#0B2436] outline-none"
+          >
             {areas.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
             ))}
           </select>
-          <label className="flex items-center gap-1">
-            Start
-            <input type="date" value={p.start_date ?? ""} onChange={(e) => update({ start_date: e.target.value || null })} className={small} />
-          </label>
-          <label className="flex items-center gap-1">
-            Finish
-            <input type="date" value={p.finish_date ?? ""} onChange={(e) => update({ finish_date: e.target.value || null })} className={small} />
-          </label>
-          {left != null && <span>{left >= 0 ? `${left} days left` : `${-left} days past`}</span>}
-          <select value={p.status} onChange={(e) => update({ status: e.target.value as Project["status"] })} aria-label="Status" className={small}>
+          <input
+            type="date"
+            value={project.start_date ?? ""}
+            onChange={(e) => update({ start_date: e.target.value || null })}
+            className="rounded-lg border border-[#E4E7E5] bg-white px-2.5 py-1.5 text-[#0B2436] outline-none"
+          />
+          <span className="text-[#64716D]">→</span>
+          <input
+            type="date"
+            value={project.finish_date ?? ""}
+            onChange={(e) => update({ finish_date: e.target.value || null })}
+            className="rounded-lg border border-[#E4E7E5] bg-white px-2.5 py-1.5 text-[#0B2436] outline-none"
+          />
+          <select
+            value={project.status}
+            onChange={(e) => update({ status: e.target.value as Project["status"] })}
+            className="rounded-lg border border-[#E4E7E5] bg-white px-2.5 py-1.5 capitalize text-[#0B2436] outline-none"
+          >
             <option value="active">Active</option>
             <option value="paused">Paused</option>
             <option value="done">Done</option>
           </select>
         </div>
-        <EditText
-          value={p.title}
-          onSave={(v) => update({ title: v.trim() || "Untitled project" })}
-          label="Project title"
-          wrap
-          autoSelect={isNew}
-          className="w-full bg-transparent text-xl font-semibold leading-snug tracking-tight outline-none sm:text-2xl"
-        />
-        <label className="block">
-          <span className="mb-1 block text-xs text-muted/60">Purpose: why this project matters</span>
-          <EditText value={p.purpose ?? ""} onSave={(v) => update({ purpose: v || null })} label="Purpose" multiline className={field} />
-        </label>
-        <div className="grid grid-cols-3 gap-3 text-center">
-          <Stat n={gs.length} label="goals" />
-          <Stat n={`${acts.filter((i) => i.done_at).length} / ${acts.length}`} label="actions done" />
-          <Stat n={fmtLen(mins || 0)} label="blocked, next 7 days" />
+      </div>
+
+      {/* Project Title */}
+      <input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onBlur={() => title.trim() && title !== project.title && update({ title: title.trim() })}
+        className="w-full bg-transparent font-serif text-[28px] font-semibold tracking-tight text-[#0B2436] outline-none"
+      />
+
+      {/* 2-Column Multimodal Purpose & Goal Cards */}
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="rounded-xl border border-[#E4E7E5] bg-white p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">Purpose</span>
+            <button
+              type="button"
+              onClick={() => update({ purpose })}
+              className="text-[11px] font-medium text-[#1F4D45] hover:underline"
+            >
+              Save
+            </button>
+          </div>
+          <RichText
+            key={`${project.id}-purpose`}
+            value={purpose}
+            onChange={setPurpose}
+            label="Purpose"
+            placeholder="Why does this project matter?"
+          />
+        </div>
+
+        <div className="rounded-xl border border-[#E4E7E5] bg-white p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">Goal</span>
+            <button
+              type="button"
+              onClick={() => update({ goal })}
+              className="text-[11px] font-medium text-[#1F4D45] hover:underline"
+            >
+              Save
+            </button>
+          </div>
+          <RichText
+            key={`${project.id}-goal`}
+            value={goal}
+            onChange={setGoal}
+            label="Goal"
+            placeholder="What is the finite outcome?"
+          />
         </div>
       </div>
 
-      <Captures projectId={id} project={p} goals={gs} />
-
-      <Section n={2} title="Goals" hint="Each goal has a purpose and a flexible action plan.">
-        <div className="grid gap-3 sm:grid-cols-2">
-          {gs.map((g) => (
-            <GoalCard key={g.id} goal={g} area={areas.find((a) => a.id === g.area_id)} items={items} />
-          ))}
-          <button onClick={addGoal} className="flex min-h-28 items-center justify-center rounded-xl border border-dashed border-line text-sm text-muted/60 hover:border-accent hover:text-text">
-            + Add goal
-          </button>
+      {/* Single Brand-Gradient Goal Progress Card */}
+      <div className="rounded-xl border border-[#E4E7E5] bg-white p-5">
+        <div className="mb-2.5 flex items-center justify-between text-sm">
+          <span className="font-semibold text-[#0B2436]">Goal Progress</span>
+          <span className="font-semibold text-[#1F4D45]">
+            {doneCount} of {totalCount} actions done ({pct}%)
+          </span>
         </div>
-      </Section>
+        <div className="h-3 w-full overflow-hidden rounded-full bg-[#F3F6F5]">
+          <div
+            className="h-full rounded-full transition-all duration-300"
+            style={{
+              width: `${pct}%`,
+              background: "linear-gradient(90deg, #DCD5C3 0%, #B69B6C 50%, #1F4D45 100%)",
+            }}
+          />
+        </div>
+      </div>
 
-      <Schedule project={p} />
+      {/* Deliberate 3-Step Planning Stepper */}
+      <div className="overflow-hidden rounded-2xl border border-[#E4E7E5] bg-white">
+        <div className="grid grid-cols-3 border-b border-[#E4E7E5] bg-[#FAFAF8] p-2">
+          {(
+            [
+              [1, "Brain Dump"],
+              [2, "Chunk Actions"],
+              [3, "Review & Schedule"],
+            ] as const
+          ).map(([n, label]) => {
+            const active = step === n;
+            const completed = step > n;
+            return (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setStep(n)}
+                className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-semibold transition ${
+                  active ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D] hover:text-[#0B2436]"
+                }`}
+              >
+                <span
+                  className={`grid size-5 place-items-center rounded-full text-[11px] text-white ${
+                    active ? "bg-[#1F4D45]" : completed ? "bg-[#B69B6C]" : "bg-[#DCD5C3] text-[#0B2436]"
+                  }`}
+                >
+                  {n}
+                </span>
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
 
-      <div className="border-t border-line pt-6 text-sm">
+        <div className="p-5">
+          {step === 1 && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#0B2436]">1. Brain Dump</h2>
+                <button
+                  type="button"
+                  onClick={toggleSpeakDump}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                    recording
+                      ? "border-[#B4422D] bg-[#FCF2EF] text-[#B4422D]"
+                      : "border-[#E4E7E5] bg-[#FAFAF8] text-[#0B2436] hover:bg-[#F3F6F5]"
+                  }`}
+                >
+                  {recording ? "● Stop Speaking" : "🎤 Speak Actions"}
+                </button>
+              </div>
+              <textarea
+                value={dumpText}
+                onChange={(e) => setDumpText(e.target.value)}
+                rows={5}
+                placeholder="One action or thought per line. Type or speak them in."
+                className="w-full resize-none rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-3.5 text-sm leading-relaxed text-[#252825] outline-none focus:border-[#1F4D45] focus:bg-white"
+              />
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-[#64716D]">Nothing is scheduled yet.</span>
+                <button
+                  type="button"
+                  onClick={runChunking}
+                  disabled={chunking || !dumpText.trim()}
+                  className="rounded-lg bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white hover:bg-[#286459] disabled:opacity-40"
+                >
+                  {chunking ? "Chunking…" : "Next: Chunk with Helm →"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-4">
+              <h2 className="text-sm font-semibold text-[#0B2436]">2. Chunk Related Actions</h2>
+              {chunks.length === 0 ? (
+                <p className="text-xs text-[#64716D]">Add items in Step 1 first.</p>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {chunks.map((c, idx) => (
+                    <div key={idx} className="rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-4">
+                      <div className="mb-2 text-xs font-semibold text-[#0B2436]">{c.title}</div>
+                      <ul className="space-y-1.5">
+                        {c.items.map((item, j) => (
+                          <li key={j} className="rounded-lg bg-white px-3 py-2 text-sm text-[#252825]">
+                            {item}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="rounded-lg border border-[#E4E7E5] px-3.5 py-2 text-xs font-medium text-[#252825]"
+                >
+                  ← Back to Dump
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStep(3)}
+                  disabled={chunks.length === 0}
+                  className="rounded-lg bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
+                >
+                  Next: Review &amp; Schedule →
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-4">
+              <h2 className="text-sm font-semibold text-[#0B2436]">3. Review &amp; Schedule</h2>
+              <div className="divide-y divide-[#E4E7E5] rounded-xl border border-[#E4E7E5]">
+                {flatScheduled.map((item, idx) => {
+                  const chosenDate = dates[item] || today();
+                  const existing = loadByDate[chosenDate] ?? 0;
+                  const heavy = existing >= 4;
+                  return (
+                    <div key={idx} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                      <span className="text-sm font-medium text-[#0B2436]">{item}</span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                            heavy ? "bg-[#FCF2EF] text-[#B4422D]" : "bg-[#EAF1EF] text-[#1F4D45]"
+                          }`}
+                        >
+                          {existing} items{heavy ? " (heavy)" : ""}
+                        </span>
+                        <input
+                          type="date"
+                          value={chosenDate}
+                          onChange={(e) => setDates((prev) => ({ ...prev, [item]: e.target.value }))}
+                          className="rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-2.5 py-1 text-xs text-[#0B2436] outline-none"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="rounded-lg border border-[#E4E7E5] px-3.5 py-2 text-xs font-medium text-[#252825]"
+                >
+                  ← Back to Chunks
+                </button>
+                <button
+                  type="button"
+                  onClick={scheduleAll}
+                  disabled={scheduling || flatScheduled.length === 0}
+                  className="rounded-lg bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white hover:bg-[#286459] disabled:opacity-40"
+                >
+                  {scheduling ? "Scheduling…" : "Schedule to Today"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Active & Completed Project Actions */}
+      <section className="rounded-2xl border border-[#E4E7E5] bg-white p-5">
+        <h2 className="mb-3 text-sm font-semibold text-[#0B2436]">Project Actions ({totalCount})</h2>
+        {projectItems.length === 0 ? (
+          <p className="text-xs text-[#64716D]">No actions yet. Use the Brain Dump above to add and schedule actions.</p>
+        ) : (
+          <div className="divide-y divide-[#EEF0F1]">
+            {projectItems.map((item) => (
+              <div key={item.id} className="flex items-center gap-3 py-2.5">
+                <input
+                  type="checkbox"
+                  checked={!!item.done_at}
+                  onChange={() => !item.done_at && completeItem(item.id)}
+                  className="size-4 cursor-pointer accent-[#1F4D45]"
+                />
+                <span className={`flex-1 text-sm ${item.done_at ? "text-[#64716D] line-through" : "text-[#252825]"}`}>
+                  {item.title}
+                </span>
+                {item.due_date && (
+                  <span className="rounded-md bg-[#F3F6F5] px-2 py-0.5 text-[11px] text-[#64716D]">{item.due_date}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className="border-t border-[#E4E7E5] pt-4 text-xs">
         {!deleting ? (
-          <button onClick={() => setDeleting(true)} className="text-muted/50 hover:text-area-coral">
+          <button onClick={() => setDeleting(true)} className="text-[#64716D] hover:text-[#B4422D]">
             Delete project…
           </button>
         ) : (
-          <div className="space-y-3">
-            <p>Its schedule and its blocks go. Its goals and actions stay, without a project.</p>
-            <div className="flex gap-2">
-              <button onClick={remove} className="rounded-lg bg-area-coral px-4 py-2 font-medium text-white">
-                Delete project
-              </button>
-              <button onClick={() => setDeleting(false)} className={ghost}>
-                Cancel
-              </button>
-            </div>
+          <div className="flex items-center gap-2">
+            <button onClick={remove} className="rounded-lg bg-[#B4422D] px-3 py-1.5 font-medium text-white">
+              Confirm Delete
+            </button>
+            <button onClick={() => setDeleting(false)} className="rounded-lg border border-[#E4E7E5] px-3 py-1.5">
+              Cancel
+            </button>
           </div>
         )}
       </div>
     </div>
-  );
-}
-
-function Stat({ n, label }: { n: number | string; label: string }) {
-  return (
-    <div className="rounded-xl border border-line bg-surface px-2 py-3">
-      <b className="block text-lg font-semibold">{n}</b>
-      <span className="text-xs text-muted/60">{label}</span>
-    </div>
-  );
-}
-
-/** 1. Capture & chunk: empty your head, then group related captures into a goal. */
-function Captures({ projectId, project, goals }: { projectId: string; project: Project; goals: { id: string; goal: string }[] }) {
-  const { captures } = useCaptures(projectId);
-  const [text, setText] = useState("");
-  const [kind, setKind] = useState<Capture["kind"]>("idea");
-  const [sel, setSel] = useState<Set<string>>(new Set());
-  const [to, setTo] = useState("new");
-  const [name, setName] = useState("");
-
-  async function capture(e: React.FormEvent) {
-    e.preventDefault();
-    if (!text.trim()) return;
-    if (await mutate(db().from("captures").insert({ project_id: projectId, kind, text: text.trim() }))) setText("");
-  }
-  const toggle = (cid: string) => {
-    const s = new Set(sel);
-    if (s.has(cid)) s.delete(cid);
-    else s.add(cid);
-    setSel(s);
-  };
-  const chosen = captures.filter((c) => sel.has(c.id));
-
-  // Selected captures become actions: under a goal (chunk) or loose in the area (to-dos).
-  async function convert(goal_id: string | null) {
-    const rows = chosen.map((c) => ({ title: c.text, area_id: project.area_id, project_id: projectId, goal_id }));
-    if (!(await mutate(db().from("items").insert(rows)))) return;
-    await mutate(db().from("captures").delete().in("id", chosen.map((c) => c.id)));
-    setSel(new Set());
-    setName("");
-    setTo("new");
-  }
-  async function chunk() {
-    let gid = to;
-    if (to === "new") {
-      const { data, error } = await db()
-        .from("goals")
-        .insert({ area_id: project.area_id, project_id: projectId, goal: name.trim() || "New goal", target_date: project.finish_date })
-        .select("id")
-        .single();
-      if (error) return showError(error.message);
-      gid = data.id;
-    }
-    await convert(gid);
-  }
-
-  return (
-    <Section n={1} title="Capture & chunk" hint="Empty your head. Then pick the ones that belong to one goal and chunk them together.">
-      <form onSubmit={capture} className="flex flex-wrap gap-2">
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Idea, want, need, or someone to contact…" aria-label="Capture" className={field + " min-w-0 flex-1"} />
-        <select value={kind} onChange={(e) => setKind(e.target.value as Capture["kind"])} aria-label="Kind" className={small}>
-          <option value="idea">Idea / want / need</option>
-          <option value="communication">Communication</option>
-        </select>
-        <button className={ghost}>Capture</button>
-      </form>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {(
-          [
-            ["idea", "Ideas, wants, needs"],
-            ["communication", "Communications"],
-          ] as const
-        ).map(([k, l]) => {
-          const list = captures.filter((c) => c.kind === k);
-          return (
-            <div key={k} className="rounded-xl border border-line bg-surface p-3">
-              <span className="text-xs text-muted/60">{l}</span>
-              <ul className="mt-2 space-y-1">
-                {list.map((c) => (
-                  <li key={c.id}>
-                    <label className="flex items-start gap-2 text-sm">
-                      <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} className="mt-0.5 accent-[var(--accent)]" />
-                      <span>{c.text}</span>
-                    </label>
-                  </li>
-                ))}
-                {!list.length && <li className="text-xs text-muted/40">Nothing captured.</li>}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
-      {sel.size > 0 && (
-        <div role="group" aria-label="Chunk selected" className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/50 bg-accent/10 p-3 text-sm">
-          <b>{sel.size} selected</b>
-          <span>Chunk into</span>
-          <select value={to} onChange={(e) => setTo(e.target.value)} aria-label="Chunk into" className={small}>
-            <option value="new">A new goal…</option>
-            {goals.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.goal}
-              </option>
-            ))}
-          </select>
-          {to === "new" && <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name the goal" aria-label="New goal name" className={small} />}
-          <button onClick={chunk} className={btn + " py-1.5"}>
-            Chunk
-          </button>
-          <button onClick={() => convert(null)} className={ghost + " py-1.5"}>
-            Make them to-dos
-          </button>
-          <button onClick={() => setSel(new Set())} className="text-muted/60 hover:text-text">
-            Clear
-          </button>
-        </div>
-      )}
-    </Section>
-  );
-}
-
-// Times offered when pinning, 6am–9:30pm in half hours.
-const TIMES = Array.from({ length: 32 }, (_, i) => 6 + i / 2);
-const toTime = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${h % 1 ? "30" : "00"}:00`;
-
-function ruleText(r: ScheduleRule) {
-  const days = WD.filter((_, k) => r.days.includes(k)).join(", ");
-  if (r.pinned_time) {
-    const s = toHours(r.pinned_time);
-    return `${days} · ${fmtTime(s)}–${fmtTime(s + r.length_min / 60)}`;
-  }
-  return `${days} · ${PARTS.find((x) => x.id === r.part_of_day)?.label} · ~${fmtLen(r.length_min)} · flexible`;
-}
-
-/** 3. Recurring time for this project; each rule puts blocks on the Actions board. */
-function Schedule({ project }: { project: Project }) {
-  const { rules } = useRules(project.id);
-  const [days, setDays] = useState<number[]>([]);
-  const [part, setPart] = useState<Part>("morning");
-  const [len, setLen] = useState(60);
-  const [pin, setPin] = useState("");
-
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    if (!days.length) return showError("Pick at least one day.");
-    const pinned_time = pin ? toTime(Number(pin)) : null;
-    const ok = await mutate(
-      db()
-        .from("schedule_rules")
-        .insert({ project_id: project.id, name: project.title, days, part_of_day: pin ? partFor(Number(pin)) : part, length_min: len, pinned_time }),
-    );
-    if (!ok) return;
-    setDays([]);
-    setPin("");
-    await fillScheduleBlocks(today());
-  }
-
-  return (
-    <Section n={3} title="Schedule" hint="Recurring time for this project. Each one puts blocks on your Actions board for the next two weeks. Removing it removes its blocks.">
-      <ul className="space-y-2">
-        {rules.map((r) => (
-          <li key={r.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm">
-            <span className="flex-1">↻ {ruleText(r)}</span>
-            <button onClick={() => mutate(db().from("schedule_rules").delete().eq("id", r.id))} className="text-xs text-muted/50 hover:text-area-coral">
-              Remove
-            </button>
-          </li>
-        ))}
-        {!rules.length && <li className="text-sm text-muted/50">No schedule yet. Add one so this project gets time every week.</li>}
-      </ul>
-      <form onSubmit={add} className="space-y-3 rounded-xl border border-line p-3">
-        <div role="group" aria-label="Days" className="flex flex-wrap gap-1">
-          {WD.map((w, k) => (
-            <label key={w} className={`cursor-pointer rounded-full border px-3 py-1 text-xs ${days.includes(k) ? "border-accent text-text" : "border-line text-muted/60"}`}>
-              <input
-                type="checkbox"
-                className="sr-only"
-                checked={days.includes(k)}
-                onChange={() => setDays(days.includes(k) ? days.filter((d) => d !== k) : [...days, k].sort())}
-              />
-              {w}
-            </label>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <select value={part} onChange={(e) => setPart(e.target.value as Part)} disabled={!!pin} aria-label="Part of day" className={small + " disabled:opacity-40"}>
-            {PARTS.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.label}
-              </option>
-            ))}
-          </select>
-          <select value={len} onChange={(e) => setLen(Number(e.target.value))} aria-label="Length" className={small}>
-            {LENGTHS.map((m) => (
-              <option key={m} value={m}>
-                {fmtLen(m)}
-              </option>
-            ))}
-          </select>
-          <select value={pin} onChange={(e) => setPin(e.target.value)} aria-label="Timing" className={small}>
-            <option value="">Flexible</option>
-            {TIMES.map((t) => (
-              <option key={t} value={t}>
-                Pin at {fmtTime(t)}
-              </option>
-            ))}
-          </select>
-          <button className={btn + " py-1.5"}>Add to schedule</button>
-        </div>
-      </form>
-    </Section>
   );
 }

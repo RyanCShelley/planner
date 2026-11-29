@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BlockSheet } from "@/components/block-sheet";
 import { ItemSheet } from "@/components/item-sheet";
-import { completeItem, db, mutate, useAreas, useBlocks, useItems } from "@/lib/data";
+import { completeItem, db, mutate, openAskHelm, useAreas, useBlocks, useItems } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import type { Block, Item, Part } from "@/lib/types";
@@ -36,6 +36,38 @@ function fmtFullDate(iso: string) {
   return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
+function isoWeek(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + 4 - (dt.getUTCDay() || 7));
+  const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
+  return Math.ceil(((dt.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+}
+
+function daysAgoLabel(due: string, ref: string) {
+  const diff = Math.round((new Date(ref).getTime() - new Date(due).getTime()) / 86400000);
+  if (diff <= 0) return due;
+  return `${diff}d ago`;
+}
+
+function fmtTotalMin(items: Item[]) {
+  const mins = items.reduce((sum, i) => sum + (i.est_min ?? 30), 0);
+  if (mins === 0) return "";
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h && m) return `${h}h ${m}m`;
+  if (h) return `${h}h`;
+  return `${m}m`;
+}
+
+function eventPart(ev: CalendarEvent): Part {
+  if (ev.all_day || !ev.start) return "morning";
+  const h = new Date(ev.start).getHours();
+  if (h < 12) return "morning";
+  if (h < 17) return "afternoon";
+  return "evening";
+}
+
 export default function TodayPage() {
   const t = today();
   const [startDate, setStartDate] = useState(t);
@@ -44,6 +76,10 @@ export default function TodayPage() {
   const [openItem, setOpenItem] = useState<Item | null>(null);
   const [openBlock, setOpenBlock] = useState<Block | null>(null);
   const [gcalEvents, setGcalEvents] = useState<CalendarEvent[]>([]);
+  const [slotDraft, setSlotDraft] = useState<{ date: string; hour: number; part: Part } | null>(null);
+  const [slotTitle, setSlotTitle] = useState("Focus Batch");
+  const [slotLen, setSlotLen] = useState(60);
+  const [slotTaskIds, setSlotTaskIds] = useState<Set<string>>(new Set());
   const calScrollRef = useRef<HTMLDivElement>(null);
 
   const days = useMemo(() => [startDate, addDays(startDate, 1), addDays(startDate, 2)], [startDate]);
@@ -94,22 +130,39 @@ export default function TodayPage() {
     await mutate(db().from("items").insert({ title, due_date: t }));
   }
 
-  async function addTimeSlot(date: string, hour: number, part: Part) {
-    const hh = String(hour).padStart(2, "0");
-    await mutate(
-      db().from("blocks").insert({
-        date,
-        name: "Focus Block",
-        part_of_day: part,
-        length_min: 60,
+  function openSlotPopover(date: string, hour: number, part: Part) {
+    setSlotDraft({ date, hour, part });
+    setSlotTitle("Focus Batch");
+    setSlotLen(60);
+    setSlotTaskIds(new Set());
+  }
+
+  async function saveSlot(e: React.FormEvent) {
+    e.preventDefault();
+    if (!slotDraft) return;
+    const hh = String(slotDraft.hour).padStart(2, "0");
+    const { data } = await db()
+      .from("blocks")
+      .insert({
+        date: slotDraft.date,
+        name: slotTitle.trim() || "Focus Batch",
+        part_of_day: slotDraft.part,
+        length_min: slotLen,
         start_time: `${hh}:00:00`,
-      }),
-    );
+      })
+      .select("id")
+      .single();
+    if (data && slotTaskIds.size > 0) {
+      await mutate(db().from("items").update({ block_id: data.id, due_date: slotDraft.date }).in("id", [...slotTaskIds]));
+    } else {
+      await mutate(Promise.resolve({ error: null }));
+    }
+    setSlotDraft(null);
   }
 
   return (
     <div className="-m-5 grid min-h-[calc(100dvh-56px)] grid-cols-1 bg-white md:-m-8 lg:grid-cols-[minmax(360px,1fr)_minmax(480px,1.3fr)]">
-      {/* Left Pane: Today Action List (preview.html) */}
+      {/* Left Pane: Today Action List */}
       <section className="flex flex-col border-b border-[#E4E7E5] lg:border-b-0 lg:border-r">
         <header className="flex min-h-[72px] items-center justify-between border-b border-[#E4E7E5] px-6 py-4">
           <h1 className="text-[26px] font-semibold tracking-[-0.8px] text-[#0B2436]">Today</h1>
@@ -134,6 +187,7 @@ export default function TodayPage() {
             <div className="mb-6">
               <div className="mb-2 flex items-center justify-between rounded-lg bg-[#FCF2EF] px-3 py-2.5 text-sm font-semibold text-[#B4422D]">
                 <span>Overdue · {overdue.length}</span>
+                <span className="text-xs font-medium">{fmtTotalMin(overdue)}</span>
               </div>
               {overdue.map((item) => {
                 const area = item.area_id ? areaById.get(item.area_id) : null;
@@ -159,7 +213,7 @@ export default function TodayPage() {
                       </span>
                     )}
                     <span className="rounded-md bg-[#FCEEEA] px-2 py-1 text-[11px] font-medium text-[#B4422D]">
-                      {item.due_date}
+                      {item.due_date ? daysAgoLabel(item.due_date, t) : ""}
                     </span>
                   </div>
                 );
@@ -175,6 +229,7 @@ export default function TodayPage() {
                   <span>
                     {p.label} · {list.length}
                   </span>
+                  {list.length > 0 && <span className="text-xs font-medium text-[#64716D]">{fmtTotalMin(list)}</span>}
                 </div>
                 {list.length === 0 ? (
                   <p className="px-2 py-1 text-xs text-[#64716D]">Open</p>
@@ -197,8 +252,13 @@ export default function TodayPage() {
                         >
                           {item.title}
                         </button>
-                        {item.repeat !== "never" && (
+                        {item.est_min && (
                           <span className="rounded-md bg-[#F2F1ED] px-2 py-1 text-[11px] text-[#64716D]">
+                            {item.est_min}m
+                          </span>
+                        )}
+                        {item.repeat !== "never" && (
+                          <span className="rounded-md bg-[#EAF1ED] px-2 py-1 text-[11px] text-[#1F4D45]">
                             ↻ {item.repeat}
                           </span>
                         )}
@@ -217,11 +277,14 @@ export default function TodayPage() {
         </div>
       </section>
 
-      {/* Right Pane: 3-Day Calendar (24-Hour OR Morning/Midday/Evening Toggle) */}
+      {/* Right Pane: 3-Day Calendar */}
       <section className="flex flex-col overflow-hidden bg-white">
         <header className="flex min-h-[72px] flex-wrap items-center justify-between gap-3 border-b border-[#E4E7E5] px-5 py-4">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <h2 className="text-[20px] font-semibold text-[#0B2436]">{fmtMonthYear(days[0])}</h2>
+            <span className="rounded-md bg-[#F3F6F5] px-2 py-0.5 text-[11px] font-semibold text-[#64716D]">
+              W{isoWeek(days[0])}
+            </span>
             <button
               onClick={() => setStartDate(addDays(startDate, -3))}
               aria-label="Previous 3 days"
@@ -244,25 +307,23 @@ export default function TodayPage() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5">
-              <button
-                onClick={() => setCalMode("24h")}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                  calMode === "24h" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
-                }`}
-              >
-                24 Hour
-              </button>
-              <button
-                onClick={() => setCalMode("slots")}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                  calMode === "slots" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
-                }`}
-              >
-                Morning / Midday / Evening
-              </button>
-            </div>
+          <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5">
+            <button
+              onClick={() => setCalMode("24h")}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                calMode === "24h" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+              }`}
+            >
+              24 Hour
+            </button>
+            <button
+              onClick={() => setCalMode("slots")}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                calMode === "slots" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+              }`}
+            >
+              Morning / Midday / Evening
+            </button>
           </div>
         </header>
 
@@ -308,7 +369,7 @@ export default function TodayPage() {
                     <div
                       key={d}
                       onClick={() => {
-                        if (hourBlocks.length === 0 && hourEvents.length === 0) addTimeSlot(d, h, part);
+                        if (hourBlocks.length === 0 && hourEvents.length === 0) openSlotPopover(d, h, part);
                       }}
                       className="cursor-pointer space-y-1 border-l border-[#EEF0F1] p-1 hover:bg-[#FAFAF8]"
                     >
@@ -340,7 +401,7 @@ export default function TodayPage() {
             ))}
           </div>
         ) : (
-          /* Morning / Midday / Evening Slots Grid */
+          /* Morning / Midday / Evening Slots Grid (with BOTH Helm blocks & Google Calendar events) */
           <div className="flex-1 overflow-y-auto px-2.5">
             {PARTS.map((p) => (
               <div
@@ -352,12 +413,30 @@ export default function TodayPage() {
                 </div>
                 {days.map((d) => {
                   const slotBlocks = blocks.filter((b) => b.date === d && b.part_of_day === p.id);
+                  const slotEvents = gcalEvents.filter((e) => e.start?.startsWith(d) && eventPart(e) === p.id);
+                  const defaultHr = p.id === "morning" ? 9 : p.id === "afternoon" ? 13 : 18;
                   return (
-                    <div key={d} className="space-y-2 border-l border-[#EEF0F1] p-2">
+                    <div
+                      key={d}
+                      onClick={() => openSlotPopover(d, defaultHr, p.id)}
+                      className="cursor-pointer space-y-2 border-l border-[#EEF0F1] p-2 hover:bg-[#FAFAF8]"
+                    >
+                      {slotEvents.map((e) => (
+                        <div
+                          key={e.id}
+                          onClick={(ev) => ev.stopPropagation()}
+                          className="rounded-lg border-l-4 border-[#B69B6C] bg-[#F8F5EF] px-2.5 py-2 text-[#0B2436]"
+                        >
+                          <div className="truncate text-[13px] font-semibold">{e.title}</div>
+                        </div>
+                      ))}
                       {slotBlocks.map((b) => (
                         <button
                           key={b.id}
-                          onClick={() => setOpenBlock(b)}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            setOpenBlock(b);
+                          }}
                           className="w-full rounded-lg border-l-4 border-[#1F4D45] bg-[#EFF4F2] px-2.5 py-2 text-left text-[#0B2436]"
                         >
                           <div className="truncate text-[13px] font-semibold">{b.name}</div>
@@ -372,6 +451,97 @@ export default function TodayPage() {
           </div>
         )}
       </section>
+
+      {/* Click-to-Create Slot Popover */}
+      {slotDraft && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-[#0B2436]/35 p-4"
+          onClick={() => setSlotDraft(null)}
+        >
+          <form
+            onSubmit={saveSlot}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#E4E7E5] bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#E4E7E5] bg-[#F8F8F6] px-4 py-3">
+              <span className="text-xs font-semibold text-[#0B2436]">
+                {fmtFullDate(slotDraft.date)} · {fmtHour(slotDraft.hour)}
+              </span>
+              <button type="button" onClick={() => setSlotDraft(null)} className="text-xs text-[#64716D]">
+                ✕
+              </button>
+            </div>
+            <div className="space-y-3 p-4">
+              <input
+                value={slotTitle}
+                onChange={(e) => setSlotTitle(e.target.value)}
+                autoFocus
+                placeholder="Slot name…"
+                className="w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-2 text-sm font-medium text-[#0B2436] outline-none focus:border-[#1F4D45] focus:bg-white"
+              />
+              <div className="flex gap-1.5">
+                {[30, 60, 90, 120].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setSlotLen(m)}
+                    className={`flex-1 rounded-lg border py-1 text-xs font-medium ${
+                      slotLen === m
+                        ? "border-[#1F4D45] bg-[#EAF1EF] text-[#1F4D45]"
+                        : "border-[#E4E7E5] text-[#64716D]"
+                    }`}
+                  >
+                    {m}m
+                  </button>
+                ))}
+              </div>
+              {todayItems.length > 0 && (
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] p-2">
+                  <div className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[#64716D]">
+                    Batch Tasks Into Slot
+                  </div>
+                  {todayItems.slice(0, 6).map((item) => (
+                    <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-white">
+                      <input
+                        type="checkbox"
+                        checked={slotTaskIds.has(item.id)}
+                        onChange={() => {
+                          const next = new Set(slotTaskIds);
+                          if (next.has(item.id)) next.delete(item.id);
+                          else next.add(item.id);
+                          setSlotTaskIds(next);
+                        }}
+                        className="accent-[#1F4D45]"
+                      />
+                      <span className="truncate text-[#252825]">{item.title}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-between border-t border-[#E4E7E5] bg-[#F8F8F6] px-4 py-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const chosen = todayItems.filter((i) => slotTaskIds.has(i.id)).map((i) => i.title);
+                  openAskHelm(
+                    `Do these tasks fit realistically in a ${slotLen}-minute "${slotTitle}" block? ${chosen.join(", ") || "No tasks selected yet."}`,
+                  );
+                }}
+                className="rounded-full border border-[#B69B6C]/60 bg-[#F8F5EF] px-3 py-1 text-xs font-medium text-[#0B2436]"
+              >
+                ✦ Ask Helm
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-[#1F4D45] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#286459]"
+              >
+                Save Slot
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
       {openBlock && <BlockSheet block={openBlock} areas={areas} onClose={() => setOpenBlock(null)} />}
