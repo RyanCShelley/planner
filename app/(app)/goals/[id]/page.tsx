@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { completeItem, db, mutate, useAreas, useBlocks, useGoals, useItems, useProjects } from "@/lib/data";
+import { completeItem, db, mutate, useAreas, useBlocks, useGoals, useItems, useProjects, undoItemCompletion } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
 import { PARTS } from "@/lib/blocks";
 import { REPEATS } from "@/lib/repeat";
@@ -176,7 +176,7 @@ function ActionRow({ item: i, blocks, onSchedule }: { item: Item; blocks: Block[
       className={`grid grid-cols-[1.25rem_1fr_auto] items-center gap-2 rounded-xl border border-line bg-surface p-3 md:grid-cols-[1.25rem_1fr_10rem_9rem_4rem_2.5rem_10rem] ${done ? "opacity-50" : ""}`}
     >
       <button
-        onClick={() => (done ? save({ done_at: null }) : completeItem(i.id).catch(() => {}))}
+        onClick={() => (done ? undoItemCompletion(i.id) : completeItem(i.id).catch(() => {}))}
         aria-label={done ? `Reopen ${i.title}` : `Mark ${i.title} complete`}
         className={`grid size-5 place-items-center rounded-full border text-[10px] ${done ? "border-accent text-accent" : "border-line hover:border-accent"}`}
       >

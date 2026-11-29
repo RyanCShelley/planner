@@ -41,6 +41,70 @@ begin
   insert into public.areas (name) values ('Side project');
 end $$;
 
+reset role;
+create function pg_temp.reject_test_successor() returns trigger language plpgsql as $$
+begin
+  if new.previous_occurrence_id is not null and new.due_date = 'infinity' then
+    raise exception 'test successor failure';
+  end if;
+  return new;
+end $$;
+create trigger reject_test_successor before insert on public.items
+for each row execute function pg_temp.reject_test_successor();
+set local role authenticated;
+-- Time, recurrence, Undo and conversion preserve data together.
+do $$
+declare
+  task_id uuid;
+  task_version timestamptz;
+begin
+  insert into public.items (title, due_date, due_time, repeat, est_min)
+    values ('Timed repeat', '2026-11-29', '14:15', 'daily', 45)
+    returning id, updated_at into task_id, task_version;
+
+  begin
+    perform public.finish_item(task_id, task_version, 'infinity');
+    raise exception 'Expected successor insert to fail';
+  exception when raise_exception then
+    if sqlerrm <> 'test successor failure' then
+      raise;
+    end if;
+  end;
+
+  if not public.finish_item(task_id, task_version, '2026-11-30') then
+    raise exception 'Completion did not succeed';
+  end if;
+  if (select count(*) from public.items where previous_occurrence_id = task_id and due_time = '14:15' and est_min = 45) <> 1 then
+    raise exception 'Successor lost scheduling data';
+  end if;
+  if public.finish_item(task_id, task_version, '2026-11-30') then
+    raise exception 'Completion succeeded twice';
+  end if;
+  if not public.undo_item_completion(task_id) then
+    raise exception 'Undo could not reopen the task';
+  end if;
+  if exists (select 1 from public.items where previous_occurrence_id = task_id)
+     or exists (select 1 from public.items where id = task_id and done_at is not null) then
+    raise exception 'Undo did not restore the original task';
+  end if;
+
+  begin
+    perform public.convert_item_to_note(task_id, null, 'Body', null);
+    raise exception 'Expected note insert to fail';
+  exception when not_null_violation then null;
+  end;
+  if not exists (select 1 from public.items where id = task_id) then
+    raise exception 'A failed note conversion deleted the task';
+  end if;
+  if not public.convert_item_to_note(task_id, 'Converted note', 'Body', null) then
+    raise exception 'Task conversion failed';
+  end if;
+  if exists (select 1 from public.items where id = task_id)
+     or not exists (select 1 from public.notes where title = 'Converted note' and body = 'Body') then
+    raise exception 'A successful conversion did not replace the task';
+  end if;
+end $$;
+
 -- 2b. A project schedule puts blocks on the board once per day, and only once.
 do $$
 declare n int; fld uuid; pid uuid; rid uuid; gid uuid;
@@ -143,6 +207,33 @@ begin
   exception when insufficient_privilege then null;
   end;
 end $$;
+
+-- Dispatch is service-only, scoped to each user's open tasks and leased per device.
+reset role;
+insert into public.items (user_id, title, due_date, due_time) values
+  ('00000000-0000-0000-0000-0000000000a0', 'Due now', '2026-11-29', '14:15'),
+  ('00000000-0000-0000-0000-0000000000a0', 'Due later', '2026-11-29', '14:30'),
+  ('00000000-0000-0000-0000-0000000000b0', 'No device', '2026-11-29', '14:15');
+insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+  values ('00000000-0000-0000-0000-0000000000a0', 'https://fcm.googleapis.com/sample', 'key', 'auth');
+set local role authenticated;
+do $$
+begin
+  perform public.claim_task_reminders('2026-11-29 14:16');
+  raise exception 'Authenticated users could claim scheduled reminders';
+exception when insufficient_privilege then null;
+end $$;
+set local role service_role;
+do $$
+begin
+  if (select count(*) from public.claim_task_reminders('2026-11-29 14:16') where title = 'Due now') <> 1 then
+    raise exception 'Expected a due task with a registered device';
+  end if;
+  if exists (select 1 from public.claim_task_reminders('2026-11-29 14:16')) then
+    raise exception 'Scheduler claimed the same notification twice';
+  end if;
+end $$;
+reset role;
 
 rollback;
 \echo 'db checks: all passed'

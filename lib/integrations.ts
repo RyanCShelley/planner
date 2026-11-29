@@ -130,7 +130,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 }
 
 export async function enablePushNotifications(): Promise<boolean> {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
     showError("Push notifications are not supported in this browser. On iPhone, add Helm to your Home Screen first.");
     return false;
   }
@@ -146,10 +146,10 @@ export async function enablePushNotifications(): Promise<boolean> {
   }
   const reg = await navigator.serviceWorker.register("/sw.js");
   await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.subscribe({
+  const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(vapidKey) as BufferSource,
-  });
+  }));
   const json = sub.toJSON();
   const res = await fetch("/api/push/subscribe", {
     method: "POST",

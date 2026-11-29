@@ -86,17 +86,35 @@ export function useItems(f: ItemFilter = {}) {
 }
 
 // Completing goes through the Python API so repeating items get their next instance.
+export const ITEM_COMPLETED = "planner:item-completed";
+
+export async function undoItemCompletion(id: string) {
+  const { data, error } = await db().rpc("undo_item_completion", { item_id: id });
+  return mutate(Promise.resolve({ error: error ?? (data ? null : { message: "Task is already open or was deleted." }) }));
+}
+
+export async function convertItemToNote(id: string, title: string, body: string | null, areaId: string | null) {
+  const { data, error } = await db().rpc("convert_item_to_note", {
+    item_id: id, note_title: title, note_body: body, note_area: areaId,
+  });
+  return mutate(Promise.resolve({ error: error ?? (data ? null : { message: "Task is already complete or was deleted." }) }));
+}
+
 export async function completeItem(id: string) {
   const { data } = await db().auth.getSession();
   const res = await fetch(`/api/items/${id}/complete`, {
     method: "POST",
     headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+  }).catch((error) => {
+    showError("Couldn't reach Helm. Try again.");
+    throw error;
   });
   changed();
   if (!res.ok) {
     showError(`Couldn't mark it done (${res.status}).`);
     throw new Error(await res.text());
   }
+  window.dispatchEvent(new CustomEvent(ITEM_COMPLETED, { detail: id }));
   return (await res.json()) as { next_due: string | null };
 }
 
