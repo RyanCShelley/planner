@@ -13,6 +13,8 @@ export type CalendarEvent = {
   start: string;
   end: string;
   all_day: boolean;
+  calendar_name?: string;
+  color?: string | null;
 };
 
 export async function connectGoogleCalendar() {

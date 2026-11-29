@@ -305,34 +305,68 @@ def calendar_events(
         if exp and datetime.fromisoformat(exp.replace("Z", "+00:00")) <= datetime.now(timezone.utc) + timedelta(minutes=2):
             access_token = _refresh_google_token(c, integ)
 
-    time_min = f"{start}T00:00:00Z"
-    time_max = f"{end}T23:59:59Z"
-    cal_id = integ.get("calendar_id") or "primary"
-    gr = httpx.get(
-        f"https://www.googleapis.com/calendar/v3/calendars/{cal_id}/events",
-        headers={"Authorization": f"Bearer {access_token}"},
-        params={
-            "timeMin": time_min,
-            "timeMax": time_max,
-            "singleEvents": "true",
-            "orderBy": "startTime",
-        },
-        timeout=12,
-    )
-    if gr.status_code == 401:
-        raise HTTPException(401, "Google Calendar authorization expired; reconnect in Helm.")
-    gr.raise_for_status()
-    items = gr.json().get("items", [])
-    events = [
-        {
-            "id": e.get("id"),
-            "title": e.get("summary") or "(No title)",
-            "start": e.get("start", {}).get("dateTime") or e.get("start", {}).get("date"),
-            "end": e.get("end", {}).get("dateTime") or e.get("end", {}).get("date"),
-            "all_day": "date" in e.get("start", {}),
-        }
-        for e in items
-    ]
+    start_dt = date.fromisoformat(start) - timedelta(days=1)
+    end_dt = date.fromisoformat(end) + timedelta(days=1)
+    time_min = f"{start_dt.isoformat()}T00:00:00Z"
+    time_max = f"{end_dt.isoformat()}T23:59:59Z"
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    with httpx.Client(timeout=15) as gc:
+        list_res = gc.get(
+            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+            headers=headers,
+            params={"minAccessRole": "reader"},
+        )
+        if list_res.status_code == 401:
+            raise HTTPException(401, "Google Calendar authorization expired; reconnect in Helm.")
+        if list_res.is_success:
+            all_cals = [c for c in list_res.json().get("items", []) if not c.get("deleted") and not c.get("hidden")]
+            selected_cals = [c for c in all_cals if c.get("selected")] or all_cals
+        else:
+            selected_cals = [{"id": integ.get("calendar_id") or "primary", "summary": "Primary"}]
+
+        from urllib.parse import quote
+
+        events: list[dict] = []
+        seen: set[str] = set()
+        for cal in selected_cals:
+            cid = cal.get("id")
+            if not cid:
+                continue
+            gr = gc.get(
+                f"https://www.googleapis.com/calendar/v3/calendars/{quote(cid, safe='')}/events",
+                headers=headers,
+                params={
+                    "timeMin": time_min,
+                    "timeMax": time_max,
+                    "singleEvents": "true",
+                    "orderBy": "startTime",
+                },
+            )
+            if not gr.is_success:
+                continue
+            cal_name = cal.get("summaryOverride") or cal.get("summary") or "Calendar"
+            cal_color = cal.get("backgroundColor")
+            for e in gr.json().get("items", []):
+                if e.get("status") == "cancelled":
+                    continue
+                eid = f"{cid}:{e.get('id')}"
+                if eid in seen:
+                    continue
+                seen.add(eid)
+                events.append(
+                    {
+                        "id": eid,
+                        "title": e.get("summary") or "(No title)",
+                        "start": e.get("start", {}).get("dateTime") or e.get("start", {}).get("date"),
+                        "end": e.get("end", {}).get("dateTime") or e.get("end", {}).get("date"),
+                        "all_day": "date" in e.get("start", {}),
+                        "calendar_name": cal_name,
+                        "color": cal_color,
+                    }
+                )
+
+    events.sort(key=lambda e: e.get("start") or "")
     return {"connected": True, "events": events}
 
 

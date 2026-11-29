@@ -642,8 +642,9 @@ export default function TodayPage() {
                               height: `${heightPx}px`,
                               left: `calc(${leftPct}% + 2px)`,
                               width: `calc(${widthPct}% - 4px)`,
+                              borderLeftColor: item.event.color || "#B69B6C",
                             }}
-                            className="absolute z-10 overflow-hidden rounded-lg border border-[#E6D9C0] border-l-4 border-l-[#B69B6C] bg-[#F8F5EF]/95 px-2 py-1 text-left text-[#0B2436] shadow-2xs transition hover:z-30 hover:bg-[#F3ECE0]"
+                            className="absolute z-10 overflow-hidden rounded-lg border border-[#E6D9C0] border-l-4 bg-[#F8F5EF]/95 px-2 py-1 text-left text-[#0B2436] shadow-2xs transition hover:z-30 hover:bg-[#F3ECE0]"
                           >
                             {compact ? (
                               <div className="truncate text-[11px] font-semibold leading-tight">
@@ -775,7 +776,9 @@ export default function TodayPage() {
             className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#E4E7E5] bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[#E4E7E5] bg-[#F8F5EF] px-4 py-3">
-              <span className="text-xs font-semibold text-[#0B2436]">Google Calendar</span>
+              <span className="text-xs font-semibold text-[#0B2436]">
+                {openGcal.event.calendar_name || "Google Calendar"}
+              </span>
               <button type="button" onClick={() => setOpenGcal(null)} className="text-xs text-[#64716D]">
                 ✕
               </button>
