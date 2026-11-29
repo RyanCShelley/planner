@@ -37,11 +37,9 @@ export function AskHelmDrawer({
     try {
       const answer = await askHelm(q);
       setMessages((m) => [...m, { role: "assistant", text: answer }]);
-    } catch {
-      setMessages((m) => [
-        ...m,
-        { role: "assistant", text: "Unable to reach Helm AI right now. Check AI_GATEWAY_API_KEY or ANTHROPIC_API_KEY in Vercel." },
-      ]);
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? err.message : "Unable to reach Helm AI right now.";
+      setMessages((m) => [...m, { role: "assistant", text: detail }]);
     } finally {
       setLoading(false);
     }
