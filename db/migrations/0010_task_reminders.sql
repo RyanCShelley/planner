@@ -47,5 +47,5 @@ as $$
   join public.push_subscriptions p on p.id = c.subscription_id;
 $$;
 
-revoke execute on function public.claim_task_reminders(timestamp) from public;
+revoke execute on function public.claim_task_reminders(timestamp) from public, anon, authenticated;
 grant execute on function public.claim_task_reminders(timestamp) to service_role;

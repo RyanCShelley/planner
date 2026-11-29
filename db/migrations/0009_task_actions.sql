@@ -63,6 +63,6 @@ end;
 $$;
 
 revoke execute on function public.finish_item(uuid, timestamptz, date),
-  public.undo_item_completion(uuid), public.convert_item_to_note(uuid, text, text, uuid) from public;
+  public.undo_item_completion(uuid), public.convert_item_to_note(uuid, text, text, uuid) from public, anon;
 grant execute on function public.finish_item(uuid, timestamptz, date),
   public.undo_item_completion(uuid), public.convert_item_to_note(uuid, text, text, uuid) to authenticated;
