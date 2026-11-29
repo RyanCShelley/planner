@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { RichText } from "@/components/rich-text";
 import { db, mutate, openCapture, useAreas, useItems, useProjects } from "@/lib/data";
 import { addDays, firstOfNextMonth, nextMonday, today } from "@/lib/dates";
-import { suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
+import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import type { Item, Repeat } from "@/lib/types";
 
 type TriageType = "task" | "note" | "project";
@@ -19,6 +19,7 @@ export default function InboxPage() {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState("");
   const [bulkSaving, setBulkSaving] = useState(false);
+  const [extractingPhoto, setExtractingPhoto] = useState(false);
   const [organizingAll, setOrganizingAll] = useState(false);
   const [applyingAll, setApplyingAll] = useState(false);
 
@@ -267,13 +268,40 @@ export default function InboxPage() {
               onChange={(e) => setBulkText(e.target.value)}
               rows={5}
               autoFocus
-              placeholder="Dump everything on your mind — one task or thought per line."
+              placeholder="Dump everything on your mind — one task or thought per line, or snap a photo of a paper list below."
               className="w-full resize-none rounded-xl border border-[#E4E7E5] bg-white p-3.5 text-sm leading-relaxed text-[#252825] outline-none focus:border-[#1F4D45]"
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-[#64716D]">
-                {bulkText.split("\n").filter((l) => l.trim()).length} lines ready
-              </span>
+              <div className="flex items-center gap-2.5">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E7E5] bg-white px-3 py-1.5 text-xs font-medium text-[#0B2436] transition hover:border-[#1F4D45]">
+                  <span>📷</span>
+                  <span>{extractingPhoto ? "Reading photo…" : "Photo List"}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    disabled={extractingPhoto}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setExtractingPhoto(true);
+                      try {
+                        const lines = await extractImageList(file);
+                        if (lines.length) {
+                          setBulkText((prev) => (prev ? `${prev}\n${lines.join("\n")}` : lines.join("\n")));
+                        }
+                      } finally {
+                        setExtractingPhoto(false);
+                        e.target.value = "";
+                      }
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                <span className="text-xs text-[#64716D]">
+                  {bulkText.split("\n").filter((l) => l.trim()).length} lines ready
+                </span>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -285,14 +313,14 @@ export default function InboxPage() {
                 <button
                   type="button"
                   onClick={() => saveBulkDump(undefined, true)}
-                  disabled={bulkSaving || organizingAll || (!bulkText.trim() && items.length === 0)}
+                  disabled={bulkSaving || organizingAll || extractingPhoto || (!bulkText.trim() && items.length === 0)}
                   className="rounded-lg border border-[#B69B6C]/70 bg-[#F8F5EF] px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F2ECE0] disabled:opacity-40"
                 >
                   {organizingAll ? "Organizing…" : "✦ Organize All"}
                 </button>
                 <button
                   type="submit"
-                  disabled={bulkSaving || !bulkText.trim()}
+                  disabled={bulkSaving || extractingPhoto || !bulkText.trim()}
                   className="rounded-lg bg-[#1F4D45] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
                 >
                   {bulkSaving ? "Adding…" : "Add to Inbox"}
