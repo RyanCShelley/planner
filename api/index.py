@@ -574,6 +574,13 @@ def push_endpoint_allowed(endpoint: str) -> bool:
         return False
 
 
+def reminder_body(delivery: dict) -> str:
+    """The task title, plus the goal it serves when it is linked to one."""
+    title = delivery["title"]
+    goal = delivery.get("goal_title")
+    return (f"{title} · toward {goal}" if goal else title)[:200]
+
+
 def deliver_push(subscription: dict, title: str, body: str, url: str, private_key: str) -> str:
     from pywebpush import WebPushException, webpush
     from requests import Session
@@ -676,7 +683,7 @@ def push_reminders(request: Request) -> dict:
         failed = 0
         with ThreadPoolExecutor(max_workers=8) as pool:
             futures = [
-                pool.submit(deliver_push, d, "Helm reminder", d["title"][:200], "/actions", private_key)
+                pool.submit(deliver_push, d, "Helm reminder", reminder_body(d), "/actions", private_key)
                 for d in deliveries
             ]
             for delivery, future in zip(deliveries, futures):

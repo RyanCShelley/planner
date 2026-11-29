@@ -27,6 +27,11 @@ export function nextMonday(from = today()) {
   return toISO(new Date(y, m - 1, d + daysUntilNextMon));
 }
 
+/** This week's Monday (weeks start on Monday). */
+export function weekStart(from = today()) {
+  return addDays(nextMonday(from), -7);
+}
+
 export function firstOfNextMonth(from = today()) {
   const [y, m] = from.split("-").map(Number);
   return toISO(new Date(y, m, 1));

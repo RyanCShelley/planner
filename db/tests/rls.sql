@@ -214,6 +214,13 @@ insert into public.items (user_id, title, due_date, due_time) values
   ('00000000-0000-0000-0000-0000000000a0', 'Due now', '2026-11-29', '14:15'),
   ('00000000-0000-0000-0000-0000000000a0', 'Due later', '2026-11-29', '14:30'),
   ('00000000-0000-0000-0000-0000000000b0', 'No device', '2026-11-29', '14:15');
+with g as (
+  insert into public.goals (user_id, area_id, goal)
+  select user_id, id, 'Run a 10K' from public.areas where user_id = '00000000-0000-0000-0000-0000000000a0' limit 1
+  returning id, user_id
+)
+insert into public.items (user_id, title, due_date, due_time, goal_id)
+select user_id, 'Toward goal', '2026-11-29', '14:10', id from g;
 insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
   values ('00000000-0000-0000-0000-0000000000a0', 'https://fcm.googleapis.com/sample', 'key', 'auth');
 set local role authenticated;
@@ -226,8 +233,12 @@ end $$;
 set local role service_role;
 do $$
 begin
-  if (select count(*) from public.claim_task_reminders('2026-11-29 14:16') where title = 'Due now') <> 1 then
+  create temp table claimed on commit drop as select * from public.claim_task_reminders('2026-11-29 14:16');
+  if (select count(*) from claimed where title = 'Due now' and goal_title is null) <> 1 then
     raise exception 'Expected a due task with a registered device';
+  end if;
+  if (select count(*) from claimed where title = 'Toward goal' and goal_title = 'Run a 10K') <> 1 then
+    raise exception 'Expected the reminder to carry the goal title';
   end if;
   if exists (select 1 from public.claim_task_reminders('2026-11-29 14:16')) then
     raise exception 'Scheduler claimed the same notification twice';

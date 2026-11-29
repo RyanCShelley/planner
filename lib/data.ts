@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "./supabase/client";
+import { addDays, weekStart } from "./dates";
 import type { Area, AreaFocus, AreaRole, Block, Capture, FocusNote, Goal, Item, LifePlanDoc, Note, Project, ScheduleRule } from "./types";
 
 export const db = () => createClient();
@@ -131,6 +132,30 @@ export async function completeItem(id: string) {
   }
   window.dispatchEvent(new CustomEvent(ITEM_COMPLETED, { detail: id }));
   return (await res.json()) as { next_due: string | null };
+}
+
+export type GoalProgress = { goal: string; done: number; total: number };
+
+/**
+ * After a completion: how this week is going for the goal the task serves (null when it has none).
+ * The week runs Monday to Sunday. Done counts the goal's tasks finished this week; the total adds the
+ * ones still open and due this week, so finishing a task never shrinks it.
+ */
+export async function goalWeekProgress(itemId: string): Promise<GoalProgress | null> {
+  const { data: item } = await db().from("items").select("goal_id").eq("id", itemId).maybeSingle();
+  if (!item?.goal_id) return null;
+  const monday = weekStart();
+  const [y, m, d] = monday.split("-").map(Number);
+  const since = new Date(y, m - 1, d).toISOString();
+  const [goal, done, open] = await Promise.all([
+    db().from("goals").select("goal").eq("id", item.goal_id).maybeSingle(),
+    db().from("items").select("id", { count: "exact", head: true }).eq("goal_id", item.goal_id).gte("done_at", since),
+    db().from("items").select("id", { count: "exact", head: true }).eq("goal_id", item.goal_id).is("done_at", null)
+      .gte("due_date", monday).lte("due_date", addDays(monday, 6)),
+  ]);
+  if (!goal.data || done.error || open.error) return null;
+  const finished = done.count ?? 0;
+  return { goal: goal.data.goal, done: finished, total: finished + (open.count ?? 0) };
 }
 
 export function useProjects() {
