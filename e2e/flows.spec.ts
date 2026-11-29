@@ -20,7 +20,7 @@ test("quick capture adds an item and Inbox triage files it to an Area", async ({
 test("Notes workspace creates, edits, and turns a note into a task", async ({ page }) => {
   const title = uid("Leadership reflection");
   await page.goto("/bench");
-  await page.getByRole("button", { name: "+ New Note" }).click();
+  await page.getByRole("button", { name: "+ New Note" }).first().click();
   const titleInput = page.getByPlaceholder("Note title…");
   await expect(titleInput).toBeVisible();
   await titleInput.fill(title);
@@ -44,11 +44,11 @@ test("Life Plan tabs and Focus Areas & Roles management work", async ({ page }) 
   await page.getByRole("button", { name: "Focus Areas & Roles" }).click();
   await page.getByPlaceholder("Add new Focus Area…").fill(areaName);
   await page.getByRole("button", { name: "+ Add Area" }).click();
-  await expect(page.getByRole("link", { name: areaName })).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: areaName })).toBeVisible();
 
   await page.getByPlaceholder(`Add role under ${areaName}…`).fill(roleName);
   await page.getByRole("button", { name: "+ Role" }).last().click();
-  await expect(page.getByText(roleName)).toBeVisible();
+  await expect(page.locator("main").getByText(roleName)).toBeVisible();
   await noErrors(page);
 });
 

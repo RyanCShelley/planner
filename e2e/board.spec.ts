@@ -25,7 +25,7 @@ test("Calendar toggles between 24 Hour and Morning / Midday / Evening views", as
   await expect(page.getByText("11 PM")).toBeVisible();
 
   await page.getByRole("button", { name: "Morning / Midday / Evening" }).click();
-  await expect(page.getByText("Midday")).toBeVisible();
+  await expect(page.getByText("Midday", { exact: true })).toBeVisible();
   await page.screenshot({ path: `test-results/screens/${info.project.name}-today-slots.png`, fullPage: true });
 
   await page.getByRole("button", { name: "24 Hour" }).click();

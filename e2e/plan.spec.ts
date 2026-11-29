@@ -15,7 +15,7 @@ test("a project can be created, given a title, and run through the 3-step Brain 
   await page.getByRole("button", { name: "+ Project" }).first().click();
   await page.waitForURL("**/projects/*");
 
-  const titleInput = page.locator("input").first();
+  const titleInput = page.getByLabel("Project title");
   await titleInput.fill(title);
   await titleInput.blur();
   await expect(page.getByText("Goal Progress")).toBeVisible();
