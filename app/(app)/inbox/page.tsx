@@ -65,35 +65,48 @@ export default function InboxPage() {
     setCadence(selected.repeat !== "never" ? "repeating" : "once");
   }, [selected?.id, areas.length, suggestions]);
 
-  async function saveBulkDump(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveBulkDump(e?: React.FormEvent, organizeAfter = false) {
+    e?.preventDefault();
     const lines = bulkText
       .split("\n")
       .map((l) => l.replace(/^[-•*\d.)\s]+/, "").trim())
       .filter(Boolean);
-    if (!lines.length || bulkSaving) return;
+    if (!lines.length && !organizeAfter) return;
+    if (bulkSaving || organizingAll) return;
+
     setBulkSaving(true);
     try {
-      await mutate(db().from("items").insert(lines.map((t) => ({ title: t }))));
-      setBulkText("");
+      let inserted: { id: string; title: string }[] = [];
+      if (lines.length) {
+        const { data } = await db()
+          .from("items")
+          .insert(lines.map((t) => ({ title: t })))
+          .select("id,title");
+        inserted = (data ?? []) as { id: string; title: string }[];
+        await mutate(Promise.resolve({ error: null }));
+        setBulkText("");
+      }
       setBulkOpen(false);
+      if (organizeAfter) {
+        const targets = inserted.length
+          ? [...inserted, ...items.map((i) => ({ id: i.id, title: i.title }))]
+          : items.map((i) => ({ id: i.id, title: i.title }));
+        if (targets.length) {
+          setOrganizingAll(true);
+          try {
+            const list = await triageBatch(targets);
+            const next: Record<string, TriageSuggestion> = { ...suggestions };
+            for (const s of list) {
+              if (s.id) next[s.id] = s;
+            }
+            setSuggestions(next);
+          } finally {
+            setOrganizingAll(false);
+          }
+        }
+      }
     } finally {
       setBulkSaving(false);
-    }
-  }
-
-  async function organizeAllWithHelm() {
-    if (!items.length || organizingAll) return;
-    setOrganizingAll(true);
-    try {
-      const list = await triageBatch(items.map((i) => ({ id: i.id, title: i.title })));
-      const next: Record<string, TriageSuggestion> = { ...suggestions };
-      for (const s of list) {
-        if (s.id) next[s.id] = s;
-      }
-      setSuggestions(next);
-    } finally {
-      setOrganizingAll(false);
     }
   }
 
@@ -211,7 +224,7 @@ export default function InboxPage() {
 
   return (
     <div className="-mx-4 -mt-4 flex flex-col bg-white md:-m-8 lg:grid lg:min-h-[calc(100dvh-56px)] lg:grid-cols-[minmax(320px,1fr)_420px]">
-      {/* Left Pane: Capture Queue + Bulk Dump + AI Organize All */}
+      {/* Left Pane: Capture Queue + Bulk Capture */}
       <section
         className={`${
           mobileDetailOpen ? "hidden" : "flex"
@@ -234,44 +247,34 @@ export default function InboxPage() {
                   : "border-[#E4E7E5] bg-[#F8F8F6] text-[#0B2436] hover:bg-[#F3F6F5]"
               }`}
             >
-              + Bulk Dump
+              + Bulk Capture
             </button>
-            {items.length > 0 && (
-              <button
-                type="button"
-                onClick={organizeAllWithHelm}
-                disabled={organizingAll}
-                className="min-h-[38px] whitespace-nowrap rounded-full border border-[#B69B6C]/70 bg-[#F8F5EF] px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F2ECE0] disabled:opacity-50 md:min-h-0"
-              >
-                {organizingAll ? "Organizing…" : "✦ Organize All"}
-              </button>
-            )}
             <button
               type="button"
               onClick={() => openCapture("text")}
-              className="hidden min-h-[38px] whitespace-nowrap rounded-full border border-[#E4E7E5] bg-white px-3 py-1.5 text-xs font-medium text-[#64716D] hover:text-[#0B2436] sm:inline-flex md:min-h-0"
+              className="min-h-[38px] whitespace-nowrap rounded-full border border-[#E4E7E5] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5] md:min-h-0"
             >
               + Quick Capture
             </button>
           </div>
         </header>
 
-        {/* Inline Bulk Dump Drawer */}
+        {/* Inline Bulk Capture Drawer */}
         {bulkOpen && (
-          <form onSubmit={saveBulkDump} className="space-y-3 border-b border-[#E4E7E5] bg-[#FAFAF8] p-4 md:px-6">
+          <form onSubmit={(e) => saveBulkDump(e, false)} className="space-y-3 border-b border-[#E4E7E5] bg-[#FAFAF8] p-4 md:px-6">
             <textarea
               value={bulkText}
               onChange={(e) => setBulkText(e.target.value)}
               rows={5}
               autoFocus
-              placeholder="Dump everything on your mind — one task or thought per line. Then click ✦ Organize All to sort with Helm AI."
+              placeholder="Dump everything on your mind — one task or thought per line."
               className="w-full resize-none rounded-xl border border-[#E4E7E5] bg-white p-3.5 text-sm leading-relaxed text-[#252825] outline-none focus:border-[#1F4D45]"
             />
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-[#64716D]">
                 {bulkText.split("\n").filter((l) => l.trim()).length} lines ready
               </span>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setBulkOpen(false)}
@@ -280,11 +283,19 @@ export default function InboxPage() {
                   Cancel
                 </button>
                 <button
+                  type="button"
+                  onClick={() => saveBulkDump(undefined, true)}
+                  disabled={bulkSaving || organizingAll || (!bulkText.trim() && items.length === 0)}
+                  className="rounded-lg border border-[#B69B6C]/70 bg-[#F8F5EF] px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F2ECE0] disabled:opacity-40"
+                >
+                  {organizingAll ? "Organizing…" : "✦ Organize All"}
+                </button>
+                <button
                   type="submit"
                   disabled={bulkSaving || !bulkText.trim()}
                   className="rounded-lg bg-[#1F4D45] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
                 >
-                  {bulkSaving ? "Adding…" : "Add All to Inbox"}
+                  {bulkSaving ? "Adding…" : "Add to Inbox"}
                 </button>
               </div>
             </div>
