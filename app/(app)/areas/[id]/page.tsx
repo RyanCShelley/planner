@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AreaIcon, ICON_CHOICES } from "@/lib/icons";
 import { db, mutate, useAreaRoles, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
 import { GoalCard, ProjectCard } from "@/components/plan-ui";
+import { RoleChip } from "@/components/role-ui";
 import { AREA_COLORS, type Area, type Item } from "@/lib/types";
 import { QuickAdd } from "@/components/quick-add";
 import { ItemList } from "@/components/item-row";
@@ -79,28 +80,14 @@ export default function AreaPage() {
         </div>
         {areaRoles.length === 0 && <p className="text-xs text-muted">The hats you wear in {area.name}.</p>}
         <div className="flex flex-wrap gap-2">
-          {areaRoles.map((r) => (
-            <span
-              key={r.id}
-              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-sm font-medium text-navy"
-            >
-              {r.name}
-              <button
-                type="button"
-                onClick={() => removeRole(r.id)}
-                aria-label={`Remove ${r.name}`}
-                className="text-xs text-muted hover:text-danger"
-              >
-                ×
-              </button>
-            </span>
-          ))}
+          {areaRoles.map((r) => <RoleChip key={r.id} role={r} area={area} onRemove={() => void removeRole(r.id)} />)}
         </div>
         <form onSubmit={addRole} className="flex gap-2 pt-1">
           <input
             value={newRole}
             onChange={(e) => setNewRole(e.target.value)}
             placeholder="Add a role…"
+            aria-label="New role"
             className="min-w-0 flex-1 rounded-[var(--radius-control)] border border-line bg-white px-3 py-1.5 text-sm text-text outline-none focus:border-primary"
           />
           <button

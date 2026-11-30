@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
-import { completeItem, convertItemToNote, db, goalHref, mutate, undoItemCompletion, useBlocks, useGoals, useProjects } from "@/lib/data";
+import { completeItem, convertItemToNote, db, goalHref, mutate, undoItemCompletion, useAreaRoles, useBlocks, useGoals, useProjects } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
 import { fmtLen, fmtTime, PARTS, toHours } from "@/lib/blocks";
 import { TaskWhen } from "./task-when";
 import { RichText } from "./rich-text";
 import { useMobileDialog } from "./use-mobile-dialog";
 import { AreaIcon } from "@/lib/icons";
-import { CalendarDays, Ellipsis, Flag, FolderKanban, NotebookPen, Repeat as RepeatIcon, Shapes, Sparkles, Target, Timer, Trash2, X } from "lucide-react";
+import { CalendarDays, Ellipsis, Flag, FolderKanban, NotebookPen, Repeat as RepeatIcon, Shapes, Sparkles, Target, Timer, Trash2, UserRound, X } from "lucide-react";
 
 const field = "min-h-10 min-w-0 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 py-1.5 text-sm outline-none focus:border-primary";
 const label = "mb-1 block text-xs font-medium text-muted";
@@ -25,7 +25,7 @@ export function ItemSheet({ item, areas, onClose, onSuggest }: {
   return item ? <TaskEditor key={item.id} item={item} areas={areas} onClose={onClose} onSuggest={onSuggest} /> : null;
 }
 
-type Panel = "plan" | "duration" | "repeat" | "area" | "project" | "slot" | "more" | null;
+type Panel = "plan" | "duration" | "repeat" | "area" | "role" | "project" | "slot" | "more" | null;
 
 const chip = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-xs font-medium transition-colors";
 const chipOff = "border-line bg-white text-muted hover:text-navy hover:border-line-strong";
@@ -56,17 +56,29 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
   const headingId = useId();
   const { projects } = useProjects();
   const { goals } = useGoals();
+  const { roles } = useAreaRoles();
+
+  // A role belongs to the task's area; linking a goal brings the goal's role when none is set.
+  function fitRole(next: Item, prev: Item): Item {
+    let role_id = next.role_id;
+    if (!role_id && next.goal_id && next.goal_id !== prev.goal_id) role_id = goals.find((g) => g.id === next.goal_id)?.role_id ?? null;
+    if (role_id && roles.find((r) => r.id === role_id)?.area_id !== next.area_id) role_id = null;
+    return { ...next, role_id };
+  }
+  const change = (patch: Partial<Item>) => setD((draft) => fitRole({ ...draft, ...patch }, draft));
 
   const set = <K extends keyof Item>(key: K, value: Item[K]) => setD((draft) => ({ ...draft, [key]: value }));
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
   const title = d.title.trim() || "Untitled";
   const area = areas.find((candidate) => candidate.id === d.area_id);
   const project = projects.find((candidate) => candidate.id === d.project_id);
+  const areaRoles = roles.filter((r) => r.area_id === d.area_id);
+  const role = roles.find((r) => r.id === d.role_id);
 
   async function persist() {
-    const { notes, area_id, goal_id, project_id, due_date, due_time, repeat, repeat_days, must, block_id, est_min } = d;
+    const { notes, area_id, goal_id, project_id, role_id, due_date, due_time, repeat, repeat_days, must, block_id, est_min } = d;
     return mutate(db().from("items").update({
-      title, notes, area_id, goal_id, project_id, due_date, due_time, repeat,
+      title, notes, area_id, goal_id, project_id, role_id, due_date, due_time, repeat,
       repeat_days: repeat === "days" ? repeat_days : null,
       must, block_id, est_min: est_min ?? null,
     }).eq("id", d.id));
@@ -177,7 +189,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
               className="min-w-0 flex-1 resize-none bg-transparent py-1 text-lg font-semibold leading-7 text-navy outline-none focus-visible:outline-none [field-sizing:content]" />
           </div>
           <div className="pl-10">
-            <GoalSection item={d} areas={areas} onChange={(goal_id, project_id, area_id) => setD((draft) => ({ ...draft, goal_id, project_id, area_id }))} />
+            <GoalSection item={d} areas={areas} onChange={(goal_id, project_id, area_id) => change({ goal_id, project_id, area_id })} />
           </div>
           <div className="pl-10">
             <RichText value={d.notes ?? ""} onChange={(notes) => set("notes", notes || null)} label="Task notes" placeholder="Description" minimal />
@@ -186,12 +198,23 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
           {panel === "area" && (
             <div role="group" aria-label="Area" className={panelBox + " flex flex-wrap gap-1.5"}>
               {areas.map((a) => (
-                <button key={a.id} type="button" aria-pressed={d.area_id === a.id} onClick={() => { set("area_id", a.id); setPanel(null); }}
+                <button key={a.id} type="button" aria-pressed={d.area_id === a.id} onClick={() => { change({ area_id: a.id }); setPanel(null); }}
                   className={`${chip} ${d.area_id === a.id ? chipOn : chipOff}`}>
                   <AreaIcon icon={a.icon} color={a.color} className="size-3.5" />{a.name}
                 </button>
               ))}
-              <button type="button" aria-pressed={!d.area_id} onClick={() => { set("area_id", null); setPanel(null); }} className={`${chip} ${!d.area_id ? chipOn : chipOff}`}>No area</button>
+              <button type="button" aria-pressed={!d.area_id} onClick={() => { change({ area_id: null }); setPanel(null); }} className={`${chip} ${!d.area_id ? chipOn : chipOff}`}>No area</button>
+            </div>
+          )}
+          {panel === "role" && (
+            <div role="group" aria-label="Role" className={panelBox + " flex flex-wrap gap-1.5"}>
+              {areaRoles.map((r) => (
+                <button key={r.id} type="button" aria-pressed={d.role_id === r.id} onClick={() => { set("role_id", r.id); setPanel(null); }}
+                  className={`${chip} ${d.role_id === r.id ? chipOn : chipOff}`}>
+                  <AreaIcon icon={r.icon} color={area?.color} className="size-3.5" />{r.name}
+                </button>
+              ))}
+              <button type="button" aria-pressed={!d.role_id} onClick={() => { set("role_id", null); setPanel(null); }} className={`${chip} ${!d.role_id ? chipOn : chipOff}`}>No role</button>
             </div>
           )}
           {panel === "project" && (
@@ -200,7 +223,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
                 <span className={label}>Project</span>
                 <select value={d.project_id ?? ""} onChange={(e) => {
                   const next = projects.find((candidate) => candidate.id === e.target.value);
-                  setD((draft) => ({ ...draft, project_id: next?.id ?? null, goal_id: next ? goals.find((g) => g.project_id === next.id)?.id ?? null : null, area_id: next?.area_id ?? draft.area_id }));
+                  setD((draft) => fitRole({ ...draft, project_id: next?.id ?? null, goal_id: next ? goals.find((g) => g.project_id === next.id)?.id ?? null : null, area_id: next?.area_id ?? draft.area_id }, draft));
                   setPanel(null);
                 }} className={field}>
                   <option value="">No project</option>
@@ -249,6 +272,12 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
                 {area ? <AreaIcon icon={area.icon} color={area.color} className="size-3.5" /> : <Shapes className="size-3.5" aria-hidden="true" />}
                 <span className="max-w-28 truncate">{area ? area.name : "Area"}</span>
               </ChipButton>
+              {areaRoles.length > 0 && (
+                <ChipButton on={!!role} active={panel === "role"} onClick={() => toggle("role")} label={role ? `Role: ${role.name}` : "Role"}>
+                  {role ? <AreaIcon icon={role.icon} color={area?.color} className="size-3.5" /> : <UserRound className="size-3.5" aria-hidden="true" />}
+                  <span className="max-w-24 truncate">{role ? role.name : "Role"}</span>
+                </ChipButton>
+              )}
               <ChipButton on={!!project} active={panel === "project"} onClick={() => toggle("project")} label={project ? `Project: ${project.title}` : "Project"}>
                 <FolderKanban className="size-3.5" aria-hidden="true" />
                 {project && <span className="max-w-28 truncate">{project.title}</span>}

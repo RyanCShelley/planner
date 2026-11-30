@@ -267,6 +267,46 @@ begin
   if n <> 2 then raise exception 'deleting a project removed its tasks'; end if;
 end $$;
 
+-- 2g. Roles: tasks and goals name a role within their area; tasks under a goal start with its role.
+do $$
+declare fam uuid; faith uuid; dad uuid; elder uuid; g uuid; task public.items; c public.item_completions;
+begin
+  select id into fam from public.areas where name = 'Family';
+  select id into faith from public.areas where name = 'Faith';
+  insert into public.area_roles (area_id, name) values (fam, 'Dad') returning id into dad;
+  insert into public.area_roles (area_id, name, icon) values (faith, 'Elder', 'shield') returning id into elder;
+  if (select icon from public.area_roles where id = dad) <> 'people' then raise exception 'a role has no default icon'; end if;
+
+  insert into public.goals (area_id, goal, role_id) values (fam, 'Teach the kids to fish', dad) returning id into g;
+  insert into public.items (title, area_id, goal_id) values ('Buy rods', fam, g) returning * into task;
+  if task.role_id is distinct from dad then raise exception 'a task under a goal did not take its role'; end if;
+  insert into public.items (title, area_id, goal_id, role_id) values ('Pray for the kids', fam, g, null) returning * into task;
+  update public.items set role_id = null where id = task.id returning * into task;
+  if task.role_id is not null then raise exception 'clearing a role was undone'; end if;
+
+  -- A role from another area never sticks.
+  insert into public.items (title, area_id, role_id) values ('Shepherd visit', fam, elder) returning * into task;
+  if task.role_id is not null then raise exception 'a task took a role from another area'; end if;
+  insert into public.items (title, area_id, role_id) values ('Fix the swing', fam, dad) returning * into task;
+  update public.items set area_id = faith where id = task.id returning * into task;
+  if task.role_id is not null then raise exception 'moving a task to another area kept its old role'; end if;
+  update public.goals set role_id = elder where id = g;
+  if (select role_id from public.goals where id = g) is not null then raise exception 'a goal took a role from another area'; end if;
+
+  -- Completing records the role, and the next occurrence keeps it.
+  insert into public.items (title, area_id, role_id, due_date, repeat) values ('Bedtime story', fam, dad, '2026-11-23', 'daily') returning * into task;
+  perform public.finish_item(task.id, task.updated_at, '2026-11-24');
+  select * into c from public.item_completions where item_id = task.id;
+  if c.role_id is distinct from dad then raise exception 'a completion did not record the role'; end if;
+  if (select role_id from public.items where previous_occurrence_id = task.id) is distinct from dad then
+    raise exception 'the next occurrence lost its role';
+  end if;
+
+  -- Removing a role leaves the tasks, without a role.
+  delete from public.area_roles where id = dad;
+  if exists (select 1 from public.items where role_id = dad) then raise exception 'a removed role stayed on tasks'; end if;
+end $$;
+
 -- 3. Another user sees none of it and cannot write into it.
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
 do $$

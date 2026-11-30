@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Area, Item } from "@/lib/types";
+import type { Area, AreaRole, Item } from "@/lib/types";
 import { AreaIcon } from "@/lib/icons";
 import { Segmented } from "./ui/segmented";
 
@@ -16,13 +16,16 @@ export function AreaBadge({ area, size = "sm" }: { area: Area; size?: "sm" | "md
   );
 }
 
-/** Compact area tag for task rows: a soft pill tinted with the area's color. */
-export function AreaPill({ area, id }: { area: Area; id?: string }) {
+/** Compact area tag for task rows: a soft pill tinted with the area's color, with the role when there is one
+ *  ("Family · Dad"). Under an area heading the area is left out and only the role shows. */
+export function AreaPill({ area, role, roleOnly, id }: { area: Area; role?: AreaRole; roleOnly?: boolean; id?: string }) {
+  const text = roleOnly ? role?.name ?? "" : role ? `${area.name} · ${role.name}` : area.name;
   return (
-    <span id={id} title={area.name}
-      className="inline-block max-w-[9rem] shrink-0 truncate rounded-md px-2 py-0.5 text-xs font-medium leading-5 text-navy"
+    <span id={id} title={text}
+      className="inline-flex max-w-[12rem] shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium leading-5 text-navy"
       style={{ backgroundColor: `color-mix(in srgb, var(--area-${area.color}) 16%, white)` }}>
-      {area.name}
+      {role && <AreaIcon icon={role.icon} className="size-3 shrink-0" />}
+      <span className="truncate">{text}</span>
     </span>
   );
 }
