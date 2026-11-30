@@ -338,6 +338,21 @@ begin
   delete from public.items where id in (a, b, c, x);
 end $$;
 
+-- 2i. Idle goals: when each goal last had a completed action, and Keep restarts the clock.
+do $$
+declare fam uuid; g uuid; t public.items; last timestamptz;
+begin
+  select id into fam from public.areas limit 1;
+  insert into public.goals (area_id, goal) values (fam, 'Idle check') returning id into g;
+  if exists (select 1 from public.goal_last_activity where goal_id = g) then raise exception 'a new goal had activity'; end if;
+  insert into public.items (title, area_id, goal_id) values ('Idle task', fam, g) returning * into t;
+  perform public.finish_item(t.id, t.updated_at, null);
+  select last_done_at into last from public.goal_last_activity where goal_id = g;
+  if last is null then raise exception 'a completion did not show as goal activity'; end if;
+  update public.goals set idle_kept_at = now() where id = g;
+  if (select idle_kept_at from public.goals where id = g) is null then raise exception 'Keep was not saved'; end if;
+end $$;
+
 -- 3. Another user sees none of it and cannot write into it.
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
 do $$
@@ -357,6 +372,8 @@ begin
   if n <> 0 then raise exception 'user B can see user A''s focus notes'; end if;
   select count(*) into n from public.item_completions;
   if n <> 0 then raise exception 'user B can see user A''s completions'; end if;
+  select count(*) into n from public.goal_last_activity;
+  if n <> 0 then raise exception 'user B can see user A''s goal activity'; end if;
   select count(*) into n from public.milestones;
   if n <> 0 then raise exception 'user B can see user A''s milestones'; end if;
   select count(*) into n from public.week_freezes;

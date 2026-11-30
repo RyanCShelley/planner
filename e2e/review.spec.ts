@@ -3,12 +3,14 @@ import { expect, test, type Page } from "@playwright/test";
 const uid = (p: string) => `${p} ${Date.now().toString(36)}`;
 const noErrors = async (page: Page) => expect(page.getByText("Something went wrong")).toHaveCount(0);
 
-test("9-step Monday-start Weekly Review navigates cleanly and gathers loose ends", async ({ page }, info) => {
+test("10-step Monday-start Weekly Review navigates cleanly and gathers loose ends", async ({ page }, info) => {
   const loose = uid("Return library books");
 
   await page.goto("/review");
   await expect(page.getByRole("heading", { name: "Weekly Review" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /1\. Life Plan/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /1\. Last week/ })).toBeVisible();
+  await page.getByRole("button", { name: /Life Plan/ }).click();
+  await expect(page.getByRole("heading", { name: /2\. Life Plan/ })).toBeVisible();
 
   await page.getByRole("button", { name: /Gather Loose Ends/ }).click();
   await page.getByPlaceholder(/Add loose paper/).fill(loose);
@@ -16,7 +18,7 @@ test("9-step Monday-start Weekly Review navigates cleanly and gathers loose ends
   await expect(page.getByText(loose)).toBeVisible();
 
   await page.getByRole("button", { name: "Pause & Save" }).click();
-  await expect(page.getByText(/Saved at Step 2/)).toBeVisible();
+  await expect(page.getByText(/Saved at Step 3/)).toBeVisible();
 
   await page.getByRole("button", { name: /Chunk & Calendar/ }).click();
   await expect(page.getByText(/Mon /)).toBeVisible();
