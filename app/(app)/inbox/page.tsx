@@ -2,7 +2,8 @@
 
 import { SlidersHorizontal } from "lucide-react";
 import { buttonClass } from "@/components/ui/button";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ORGANIZE_EVENT } from "@/components/capture-panel";
 import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
@@ -66,13 +67,33 @@ export default function InboxPage() {
     }
   }
 
-  async function organize(item?: Item) {
+  // Quick Capture's "Organize" saves the tasks, then opens the Inbox with their ids to organize just those.
+  const [organizeRequest, setOrganizeRequest] = useState<string[] | null>(null);
+  useEffect(() => {
+    const ids = new URLSearchParams(window.location.search).get("organize");
+    if (ids) {
+      setOrganizeRequest(ids.split(",").filter(Boolean));
+      window.history.replaceState(null, "", "/inbox");
+    }
+    const onOrganize = (event: Event) => setOrganizeRequest((event as CustomEvent<string[]>).detail);
+    window.addEventListener(ORGANIZE_EVENT, onOrganize);
+    return () => window.removeEventListener(ORGANIZE_EVENT, onOrganize);
+  }, []);
+  useEffect(() => {
+    if (!organizeRequest || organizing) return;
+    const targets = inbox.filter((item) => organizeRequest.includes(item.id));
+    if (!targets.length) return;
+    setOrganizeRequest(null);
+    void organize(undefined, targets);
+  }, [inbox, organizeRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function organize(item?: Item, only?: Item[]) {
     if (organizing || applying) return;
     setMenuOpen(false);
     setOrganizing(true);
     try {
       const results = item ? [{ ...await suggestTriage(item.title), id: item.id }]
-        : await triageBatch(inbox.map(({ id, title }) => ({ id, title })));
+        : await triageBatch((only ?? inbox).map(({ id, title }) => ({ id, title })));
       if (!results.length) showError("Helm did not return any suggestions.");
       setSuggestions((existing) => ({ ...existing, ...Object.fromEntries(results.filter((result) => result.id).map((result) => [result.id, result])) }));
     } catch {

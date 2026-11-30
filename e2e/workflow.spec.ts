@@ -165,6 +165,8 @@ test("voice adds an editable transcript to the draft, and a denied microphone ke
   });
   const first = uid("Text before voice");
   await page.route("**/api/ai/transcribe", (route) => route.fulfill({ json: { text: "Call Sam about Friday. Order printer ink." } }));
+  // No cleanup available: the raw sentences are used as they are.
+  await page.route("**/api/ai/clean-dictation", (route) => route.fulfill({ json: { lines: [] } }));
   await page.goto("/inbox");
   await openCapture(page);
   const draft = capture(page).getByRole("textbox", { name: "Task text" });
@@ -277,5 +279,52 @@ test("on a Mac, Inbox sits beside the calendar, details pop up as a card, and th
   await expect(taskPanel(page).getByRole("textbox", { name: "Title" })).toHaveValue(first);
   await taskPanel(page).getByRole("button", { name: "Close task" }).click();
   await expect(firstButton).toBeFocused();
+  await noErrors(page);
+});
+
+test("dictation is cleaned up, the original is one tap away, and Organize sorts just the new tasks", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    class FakeRecorder {
+      state = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; this.ondataavailable?.({ data: new Blob(["x"], { type: "audio/webm" }) }); this.onstop?.(); }
+    }
+    w.MediaRecorder = FakeRecorder;
+    Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: async () => ({ getTracks: () => [] }) } });
+  });
+  const call = uid("Call Sam about Friday");
+  const ink = uid("Order printer ink");
+  const raw = `Um so I gotta like call Sam about Friday. And uh order printer ink.`;
+  await page.route("**/api/ai/transcribe", (route) => route.fulfill({ json: { text: raw } }));
+  await page.route("**/api/ai/clean-dictation", (route) => route.fulfill({ json: { lines: [call, ink] } }));
+  let organized: string[] = [];
+  await page.route("**/api/ai/triage-batch", async (route) => {
+    const body = route.request().postDataJSON() as { items: { id: string; title: string }[] };
+    organized = body.items.map((item) => item.title);
+    await route.fulfill({ json: { suggestions: body.items.map((item) => ({ id: item.id, type: "task", area: "Faith", project: null, reason: "test" })) } });
+  });
+
+  await page.goto("/inbox");
+  await openCapture(page);
+  const draft = capture(page).getByRole("textbox", { name: "Task text" });
+  await capture(page).getByRole("button", { name: "Start voice recording" }).click();
+  await capture(page).getByRole("button", { name: "Stop recording" }).click();
+  await expect(draft).toHaveValue(`${call}\n${ink}`);
+  await expect(capture(page).getByText("Helm cleaned up your dictation.")).toBeVisible();
+
+  // Back to exactly what was said, then to the cleaned version again.
+  await capture(page).getByRole("button", { name: "Show original" }).click();
+  await expect(draft).toHaveValue("Um so I gotta like call Sam about Friday\nAnd uh order printer ink");
+  await capture(page).getByRole("button", { name: "Show cleaned up" }).click();
+  await expect(draft).toHaveValue(`${call}\n${ink}`);
+
+  // Organize saves both, then asks Helm about only those two.
+  await capture(page).getByRole("button", { name: "Organize" }).click();
+  await expect(page.getByRole("button", { name: call, exact: true })).toBeVisible();
+  await expect.poll(() => organized.sort()).toEqual([call, ink].sort());
   await noErrors(page);
 });

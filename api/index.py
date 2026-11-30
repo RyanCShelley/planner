@@ -8,6 +8,7 @@ import base64
 import calendar
 import hmac
 import json
+import re
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -145,6 +146,7 @@ TASK_MODELS = {
     "triage": ("HELM_MODEL_TRIAGE", "openai/gpt-4o-mini"),
     "chunk": ("HELM_MODEL_CHUNK", "anthropic/claude-sonnet-4.5"),
     "vision": ("HELM_MODEL_VISION", "anthropic/claude-sonnet-4.5"),
+    "cleanup": ("HELM_MODEL_CLEANUP", "anthropic/claude-haiku-4.5"),
 }
 
 
@@ -528,6 +530,42 @@ async def ai_transcribe(file: UploadFile = File(...), token: str = Depends(curre
     if r.status_code >= 400:
         raise HTTPException(502, f"OpenAI Whisper error: {r.text}")
     return {"text": r.json().get("text", "").strip()}
+
+
+class DictationPayload(BaseModel):
+    text: str
+
+
+CLEANUP_SYSTEM = (
+    "You tidy up a voice dictation into a capture list for a personal planner. "
+    "Remove filler words, false starts and repetition; fix grammar and punctuation; keep the speaker's meaning, "
+    "names, numbers and wording as close as possible. Never add tasks, details, dates or advice that were not said. "
+    "Split it into separate items: one line per distinct task or idea, each a short, clear phrase that starts with a verb when it is an action. "
+    "If the dictation is one idea, return one line. "
+    'Return ONLY valid JSON (no markdown): {"lines": [string]}.'
+)
+
+
+def clean_lines(raw: str, transcript: str) -> list[str]:
+    """Parse the model's JSON; fall back to the transcript's sentences so nothing said is lost."""
+    try:
+        data = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```"))
+        lines = [str(line).strip() for line in data.get("lines", []) if str(line).strip()]
+        if lines:
+            return lines[:30]
+    except (json.JSONDecodeError, AttributeError):
+        pass
+    return [part.strip() for part in re.split(r"(?<=[.!?])\s+", transcript.strip()) if part.strip()]
+
+
+@app.post("/api/ai/clean-dictation")
+def ai_clean_dictation(payload: DictationPayload, token: str = Depends(current_token)) -> dict:
+    """One bounded call: turn a raw Whisper transcript into clean, separate capture lines (advisory; user edits before saving)."""
+    transcript = payload.text.strip()[:4000]
+    if not transcript:
+        return {"lines": []}
+    raw = _call_llm("cleanup", system=CLEANUP_SYSTEM, user_content=transcript, max_tokens=600)
+    return {"lines": clean_lines(raw, transcript)}
 
 
 @app.post("/api/ai/extract-image")

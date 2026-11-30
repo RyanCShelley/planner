@@ -2,15 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import { db, mutate, useAreas } from "@/lib/data";
-import { extractImageList, transcribeAudio } from "@/lib/integrations";
+import { cleanDictation, extractImageList, transcribeAudio } from "@/lib/integrations";
+import { usePathname, useRouter } from "next/navigation";
 import { fmtTime, toHours } from "@/lib/blocks";
 import { dayLabel } from "@/lib/dates";
-import { Calendar, Camera, Mic, Square, Star, X } from "lucide-react";
+import { Calendar, Camera, Mic, Sparkles, Square, Star, X } from "lucide-react";
 import { AreaBadge } from "./area-badge";
 import { buttonClass } from "./ui/button";
 import { RichText } from "./rich-text";
 import { TaskWhen } from "./task-when";
 import { useMobileDialog } from "./use-mobile-dialog";
+
+export const ORGANIZE_EVENT = "helm:organize";
 
 export type CaptureMode = "text" | "voice" | "photo";
 type SaveAs = "task" | "note" | "idea" | "quote";
@@ -44,7 +47,11 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   onSaved: (message: string) => void;
 }) {
   const { areas } = useAreas();
+  const router = useRouter();
+  const pathname = usePathname();
   const [text, setText] = useState("");
+  // The last dictation, cleaned and raw, so the person can switch back to exactly what they said.
+  const [dictation, setDictation] = useState<{ clean: string; raw: string; showing: "clean" | "raw" } | null>(null);
   const [notes, setNotes] = useState("");
   const [notesKey, setNotesKey] = useState(0);
   const [date, setDate] = useState<string | null>(null);
@@ -54,7 +61,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   const [saveAs, setSaveAs] = useState<SaveAs>("task");
   const [control, setControl] = useState<Control>(null);
   const [saving, setSaving] = useState(false);
-  const [voice, setVoice] = useState<"idle" | "recording" | "transcribing">("idle");
+  const [voice, setVoice] = useState<"idle" | "recording" | "transcribing" | "cleaning">("idle");
   const [recordSecs, setRecordSecs] = useState(0);
   const [reading, setReading] = useState(false);
   const [toolError, setToolError] = useState<{ tool: "voice" | "photo"; message: string } | null>(null);
@@ -115,9 +122,17 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
         if (!blob.size) return setVoice("idle");
         setVoice("transcribing");
         try {
-          const heard = transcriptLines(await transcribeAudio(blob));
-          if (heard.length) append(heard);
-          else setToolError({ tool: "voice", message: "Nothing was heard. Try again." });
+          const transcript = await transcribeAudio(blob);
+          const heard = transcriptLines(transcript);
+          if (!heard.length) {
+            setToolError({ tool: "voice", message: "Nothing was heard. Try again." });
+            return;
+          }
+          setVoice("cleaning");
+          const cleaned = await cleanDictation(transcript);
+          const lines = cleaned ?? heard;
+          append(lines);
+          setDictation(cleaned ? { clean: cleaned.join("\n"), raw: heard.join("\n"), showing: "clean" } : null);
         } catch {
           setToolError({ tool: "voice", message: "Couldn't transcribe. Your draft is unchanged; try again." });
         } finally {
@@ -131,6 +146,15 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
       setVoice("idle");
       setToolError({ tool: "voice", message: "Microphone unavailable. Allow microphone access for Helm, or type instead." });
     }
+  }
+
+  // Swap the dictated block between the cleaned and the raw version, as long as it is still in the draft unchanged.
+  const dictationShown = dictation && text.includes(dictation[dictation.showing]);
+  function switchDictation() {
+    if (!dictation || !dictationShown) return;
+    const next = dictation.showing === "clean" ? "raw" : "clean";
+    setText((prev) => prev.replace(dictation[dictation.showing], dictation[next]));
+    setDictation({ ...dictation, showing: next });
   }
 
   async function readPhoto(event: React.ChangeEvent<HTMLInputElement>) {
@@ -151,7 +175,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
     }
   }
 
-  async function save(event?: React.FormEvent) {
+  async function save(event?: React.FormEvent, organize = false) {
     event?.preventDefault();
     if (!lines.length || busy) return;
     setSaving(true);
@@ -175,7 +199,9 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
         message = date ? `${count} scheduled for ${dayLabel(date)}` : `${count === "Task" ? "Saved" : `Saved ${count}`} to Inbox`;
       }
       if (!ok) return; // The draft stays as it was; the error shows in the panel.
+      const savedIds = pending.current?.ids ?? [];
       pending.current = null;
+      setDictation(null);
       setText("");
       setNotes("");
       setNotesKey((k) => k + 1);
@@ -185,8 +211,13 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
       setMust(false);
       setSaveAs("task");
       setControl(null);
-      onSaved(message);
+      onSaved(organize ? `${message}. Helm is organizing…` : message);
       onClose();
+      if (organize && savedIds.length) {
+        // Already on the Inbox: tell it directly. Anywhere else: open it with the ids to organize.
+        if (pathname === "/inbox") window.dispatchEvent(new CustomEvent(ORGANIZE_EVENT, { detail: savedIds }));
+        else router.push(`/inbox?organize=${savedIds.join(",")}`);
+      }
     } finally {
       setSaving(false);
     }
@@ -234,6 +265,15 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
               className="w-full resize-y rounded-[var(--radius-card)] border border-line bg-white p-3 text-base leading-relaxed text-navy outline-none placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
             <p id="capture-hint" className="px-1 pt-1 text-xs text-muted">One task per line. Saved to your Inbox unless you schedule it.</p>
+            {dictationShown && (
+              <p className="flex items-center gap-1.5 px-1 text-xs text-muted">
+                <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+                {dictation!.showing === "clean" ? "Helm cleaned up your dictation." : "Showing exactly what you said."}
+                <button type="button" onClick={switchDictation} className="font-medium text-primary hover:underline">
+                  {dictation!.showing === "clean" ? "Show original" : "Show cleaned up"}
+                </button>
+              </p>
+            )}
           </div>
 
           {lines.length > 1 && (
@@ -249,11 +289,11 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
 
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <button ref={voiceRef} type="button" onClick={() => void toggleVoice()} disabled={saving || reading || voice === "transcribing"}
+              <button ref={voiceRef} type="button" onClick={() => void toggleVoice()} disabled={saving || reading || voice === "transcribing" || voice === "cleaning"}
                 aria-label={voice === "recording" ? "Stop recording" : "Start voice recording"}
                 className={`${tool} ${voice === "recording" ? "border-danger bg-danger-bg text-danger" : ""}`}>
                 {voice === "recording" ? <Square className="size-4 fill-current" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}
-                {voice === "recording" ? `Stop · 0:${String(recordSecs).padStart(2, "0")}` : voice === "transcribing" ? "Transcribing…" : "Voice"}
+                {voice === "recording" ? `Stop · 0:${String(recordSecs).padStart(2, "0")}` : voice === "transcribing" ? "Transcribing…" : voice === "cleaning" ? "Cleaning up…" : "Voice"}
               </button>
               <label className={`${tool} cursor-pointer focus-within:outline ${saving || voice !== "idle" ? "pointer-events-none opacity-50" : ""}`}>
                 <Camera className="size-4" aria-hidden="true" />
@@ -316,7 +356,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
           {error && <p role="alert" className="text-sm text-danger">{error} Your draft is still here; try again.</p>}
           <div className="flex items-center gap-2">
             <label className="flex min-h-11 shrink-0 items-center gap-1.5 text-sm text-muted">
-              Save as
+              <span className="sr-only">Save as</span>
               <select value={saveAs} onChange={(event) => setSaveAs(event.target.value as SaveAs)}
                 className="min-h-11 rounded-[var(--radius-control)] border border-line bg-white px-2 text-base text-navy md:min-h-10 md:text-sm">
                 <option value="task">Task</option>
@@ -325,9 +365,17 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
                 <option value="quote">Quote</option>
               </select>
             </label>
+            {!toNotes && !date && (
+              <button type="button" disabled={busy || !lines.length} onClick={() => void save(undefined, true)}
+                title="Save to Inbox, then let Helm suggest an area and project for each task"
+                className={buttonClass("secondary", "lg", "shrink-0 px-3")}>
+                <Sparkles className="size-4 text-primary" aria-hidden="true" />Organize
+              </button>
+            )}
             <button type="submit" disabled={busy || !lines.length}
-              className={buttonClass("primary", "lg", "flex-1")}>
-              {saveLabel}
+              aria-label={saveLabel} className={buttonClass("primary", "lg", "min-w-0 flex-1 px-3")}>
+              <span className="truncate md:hidden">{!saving && !toNotes && lines.length > 1 ? `Save ${lines.length}` : saveLabel}</span>
+              <span className="hidden truncate md:inline">{saveLabel}</span>
             </button>
           </div>
         </footer>
