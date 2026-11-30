@@ -5,7 +5,8 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RichText } from "@/components/rich-text";
 import { completeItem, db, mutate, useAreas, useItems, useProjects } from "@/lib/data";
-import { addDays, today } from "@/lib/dates";
+import { addDays, toISO, today } from "@/lib/dates";
+import { Milestones, WeeklyRhythm } from "@/components/goal-progress";
 import { chunkProject, transcribeAudio } from "@/lib/integrations";
 import type { Project } from "@/lib/types";
 
@@ -42,6 +43,15 @@ export default function ProjectPage() {
     setPurpose(project.purpose ?? "");
     setGoal(project.goal ?? "");
   }, [project?.id]);
+
+  const paceOwner = {
+    kind: "project" as const,
+    id,
+    // A project without a start date is paced from the day it was created.
+    start: project?.start_date ?? (project ? toISO(new Date(project.created_at)) : today()),
+    target: project?.finish_date ?? null,
+    weeklyTarget: project?.weekly_target ?? null,
+  };
 
   const projectItems = useMemo(() => allItems.filter((i) => i.project_id === id), [allItems, id]);
   const doneCount = projectItems.filter((i) => i.done_at).length;
@@ -280,7 +290,7 @@ export default function ProjectPage() {
         </div>
       </div>
 
-      {/* Single Brand-Gradient Goal Progress Card */}
+      {/* Goal Progress card */}
       <div className="rounded-xl border border-[var(--line)] bg-white p-5">
         <div className="mb-2.5 flex items-center justify-between text-sm">
           <span className="font-semibold text-[var(--navy)]">Goal Progress</span>
@@ -293,10 +303,15 @@ export default function ProjectPage() {
             className="h-full rounded-full transition-all duration-300"
             style={{
               width: `${pct}%`,
-              background: "linear-gradient(90deg, var(--line-strong) 0%, var(--sun-strong) 50%, var(--primary) 100%)",
+              background: "var(--primary)",
             }}
           />
         </div>
+      </div>
+
+      <div className="space-y-6 rounded-xl border border-[var(--line)] bg-white p-5">
+        <Milestones owner={paceOwner} />
+        <WeeklyRhythm owner={paceOwner} />
       </div>
 
       {/* Deliberate 3-Step Planning Stepper */}
