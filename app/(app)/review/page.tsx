@@ -1,5 +1,6 @@
 "use client";
 
+import { stripHtml } from "@/lib/text";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useGoals, useItems, useLifePlanDocs, useMilestones, useNotes, useProjects } from "@/lib/data";
@@ -29,9 +30,6 @@ function mondayOfWeek(iso: string): string {
   return dt.toISOString().slice(0, 10);
 }
 
-function stripHtml(html: string) {
-  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-}
 
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const HOURS = ["6 AM", "7 AM", "8 AM", "9 AM", "10 AM", "11 AM", "12 PM", "1 PM", "2 PM", "3 PM", "4 PM", "5 PM"];

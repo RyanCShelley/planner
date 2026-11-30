@@ -1,5 +1,6 @@
 "use client";
 
+import { stripHtml } from "@/lib/text";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
@@ -102,7 +103,7 @@ function ProjectCard({ project: p, area, items, goal }: { project: Project; area
             <AreaIcon icon={area.icon} color={area.color} className="size-3.5" />{area.name}
           </p>
           <h3 className="break-words text-[15px] font-semibold leading-6 text-navy">{p.title}</h3>
-          {p.purpose && <p className="line-clamp-2 text-[13px] leading-5 text-muted">{p.purpose}</p>}
+          {p.purpose && stripHtml(p.purpose) && <p className="line-clamp-2 text-[13px] leading-5 text-muted">{stripHtml(p.purpose)}</p>}
         </div>
         {p.status === "paused" && <Chip>Paused</Chip>}
       </div>

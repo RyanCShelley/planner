@@ -24,6 +24,13 @@ test("purpose saves as you type, with no Save button", async ({ page }, info) =>
   await page.goto("/projects");
   await page.goto(url);
   await expect(page.getByRole("textbox", { name: "Purpose" })).toContainText(why);
+
+  // The Projects card previews the purpose as plain text, never raw HTML.
+  await page.goto("/projects");
+  const card = page.getByText(why);
+  await expect(card).toBeVisible();
+  await expect(card).not.toContainText("<p>");
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-projects-purpose-preview.png` });
 });
 
 test("leaving the page right after typing keeps the purpose and title", async ({ page, context }) => {
