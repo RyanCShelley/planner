@@ -1,10 +1,10 @@
 "use client";
 
 import { useId, useState } from "react";
-import type { Area, Item } from "@/lib/types";
+import type { Area, Goal, Item } from "@/lib/types";
 import { fmtLen, fmtTime, toHours } from "@/lib/blocks";
 import { dayLabel, today, toISO } from "@/lib/dates";
-import { completeItem, undoItemCompletion, useCompletedItems } from "@/lib/data";
+import { completeItem, undoItemCompletion, useCompletedItems, useGoals } from "@/lib/data";
 import { AreaBadge, AreaPill, groupByArea } from "./area-badge";
 
 type Select = { selected: Set<string>; toggle: (id: string) => void };
@@ -20,13 +20,16 @@ type RowProps = {
   activeId?: string | null;
   /** A group heading already names the area, so the row leaves it out. */
   hideArea?: boolean;
+  /** The goal this task serves, shown on a second line. */
+  goal?: Goal;
 };
 
-export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", showDate = true, activeId, hideArea }: RowProps) {
+export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", showDate = true, activeId, hideArea, goal }: RowProps) {
   const [busy, setBusy] = useState<"complete" | "schedule" | null>(null);
   const metadataId = useId();
   const area = hideArea ? undefined : areas.find((candidate) => candidate.id === item.area_id);
   const active = activeId === item.id;
+  const goalArea = goal && areas.find((candidate) => candidate.id === goal.area_id);
   const overdue = !item.done_at && item.due_date && item.due_date < today();
   const hasMetadata = !!(item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must);
 
@@ -55,7 +58,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
           className="size-5 cursor-pointer accent-accent"
         />
       </label>
-      <button type="button" onClick={() => onOpen(item)} aria-label={item.title} aria-describedby={[area && `${metadataId}-area`, hasMetadata && metadataId].filter(Boolean).join(" ") || undefined}
+      <button type="button" onClick={() => onOpen(item)} aria-label={item.title} aria-describedby={[area && `${metadataId}-area`, goal && `${metadataId}-goal`, hasMetadata && metadataId].filter(Boolean).join(" ") || undefined}
         className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 py-1 text-left">
         <span className="flex items-start justify-between gap-2">
           <span className={`min-w-0 break-words text-sm font-medium ${item.done_at ? "text-muted line-through" : ""}`}>
@@ -63,6 +66,14 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
           </span>
           {area && <AreaPill area={area} id={`${metadataId}-area`} />}
         </span>
+        {goal && (
+          <span id={`${metadataId}-goal`} className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: goalArea ? `var(--area-${goalArea.color})` : "var(--muted)" }} />
+            <span className="sr-only">Toward goal:</span>
+            <span className="truncate">{goal.goal}</span>
+          </span>
+        )}
         {hasMetadata && (
           <span id={metadataId} className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
             {item.must && <span className="sr-only">Must do</span>}
@@ -90,7 +101,9 @@ export function ItemList({ items, empty, grouped, ...row }: {
   empty?: string;
   /** Show area headings (icon, color, name) with an Unassigned group last. */
   grouped?: boolean;
-} & Omit<RowProps, "item" | "hideArea">) {
+} & Omit<RowProps, "item" | "hideArea" | "goal">) {
+  const { goals } = useGoals();
+  const goalOf = (item: Item) => (item.goal_id ? goals.find((goal) => goal.id === item.goal_id) : undefined);
   if (!items.length) return <p className="px-1 py-6 text-sm text-muted">{empty ?? "Nothing here."}</p>;
   if (grouped) return (
     <div className="space-y-4">
@@ -101,7 +114,7 @@ export function ItemList({ items, empty, grouped, ...row }: {
             <span className="text-xs text-muted">{groupItems.length}</span>
           </h3>
           <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-            {groupItems.map((item) => <ItemRow key={item.id} item={item} {...row} hideArea />)}
+            {groupItems.map((item) => <ItemRow key={item.id} item={item} goal={goalOf(item)} {...row} hideArea />)}
           </ul>
         </section>
       ))}
@@ -109,7 +122,7 @@ export function ItemList({ items, empty, grouped, ...row }: {
   );
   return (
     <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-      {items.map((item) => <ItemRow key={item.id} item={item} {...row} />)}
+      {items.map((item) => <ItemRow key={item.id} item={item} goal={goalOf(item)} {...row} />)}
     </ul>
   );
 }

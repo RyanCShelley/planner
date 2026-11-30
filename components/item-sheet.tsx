@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
@@ -98,6 +99,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
           {areas.find((area) => area.id === d.area_id) && (
             <p className="-mt-1 pl-12"><AreaBadge area={areas.find((area) => area.id === d.area_id)!} /></p>
           )}
+          <GoalSection item={d} areas={areas} onChange={(goal_id, project_id, area_id) => setD((draft) => ({ ...draft, goal_id, project_id, area_id }))} />
           <details className="rounded-xl border border-line" open={!!item.notes || undefined}>
             <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">Notes</summary>
             <div className="border-t border-line p-3">
@@ -149,7 +151,6 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
                   {WD.map((day, index) => <Chip key={day} on={!!d.repeat_days?.includes(index)} onClick={() => toggleDay(index)}>{day}</Chip>)}
                 </div>
               )}
-              <GoalPicker item={d} onChange={(goal_id, project_id, area_id) => setD({ ...d, goal_id, project_id, area_id })} />
               <BlockPicker value={d.block_id} date={d.due_date} onChange={(block_id, date) => setD({ ...d, block_id, due_date: date ?? d.due_date })} />
               <label className="flex min-h-11 items-center gap-2 text-sm">
                 <input type="checkbox" checked={d.must} onChange={(e) => set("must", e.target.checked)} className="size-5 accent-accent" />
@@ -234,14 +235,49 @@ function BlockPicker({ value, date, onChange }: { value: string | null; date: st
   );
 }
 
+type GoalChange = (goal: string | null, project: string | null, area: string | null) => void;
+
+/** Why this task matters: the goal it serves and that goal's purpose, or a way to link one. */
+function GoalSection({ item, areas, onChange }: { item: Item; areas: Area[]; onChange: GoalChange }) {
+  const { goals } = useGoals();
+  const [picking, setPicking] = useState(false);
+  const goal = goals.find((candidate) => candidate.id === item.goal_id);
+  const goalArea = goal && areas.find((area) => area.id === goal.area_id);
+  return (
+    <section aria-label="Goal" className="rounded-xl border border-line px-3 py-2.5">
+      {goal ? (
+        <div className="flex items-start gap-2">
+          <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full"
+            style={{ backgroundColor: goalArea ? `var(--area-${goalArea.color})` : "var(--muted)" }} />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-muted">Toward goal</p>
+            <Link href={`/goals/${goal.id}`} className="break-words text-sm font-semibold hover:underline">{goal.goal}</Link>
+            {goal.purpose && <p className="mt-1 whitespace-pre-line break-words text-sm text-muted"><span className="sr-only">Purpose: </span>{goal.purpose}</p>}
+          </div>
+          {!picking && (
+            <button type="button" onClick={() => setPicking(true)} className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-semibold text-button hover:bg-bg">Change</button>
+          )}
+        </div>
+      ) : !picking && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm text-muted">No goal linked</p>
+          <button type="button" onClick={() => setPicking(true)} className="min-h-11 shrink-0 rounded-lg px-2 text-sm font-semibold text-button hover:bg-bg">Link goal</button>
+        </div>
+      )}
+      {picking && <div className={goal ? "mt-2" : ""}><GoalPicker item={item} onChange={onChange} /></div>}
+    </section>
+  );
+}
+
 // Which goal's action plan this belongs to. Picking one also sets its area and project.
-function GoalPicker({ item, onChange }: { item: Item; onChange: (goal: string | null, project: string | null, area: string | null) => void }) {
+function GoalPicker({ item, onChange }: { item: Item; onChange: GoalChange }) {
   const { goals } = useGoals();
   const list = goals.filter((g) => g.status === "active" || g.id === item.goal_id);
   return (
     <label className="block">
       <span className={label}>Goal</span>
       <select
+        autoFocus
         value={item.goal_id ?? ""}
         onChange={(e) => {
           const g = goals.find((x) => x.id === e.target.value);
