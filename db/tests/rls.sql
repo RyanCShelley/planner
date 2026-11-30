@@ -168,6 +168,32 @@ begin
   if n <> 2 then raise exception 'focus history has % entries, expected 2', n; end if;
 end $$;
 
+-- 2d. Completions log: completing records one row, Undo removes it, repeats keep their history.
+do $$
+declare n int; g uuid; task public.items; next_task public.items;
+begin
+  insert into public.goals (area_id, goal) select id, 'Pray daily' from public.areas where name = 'Faith' returning id into g;
+  insert into public.items (title, goal_id, due_date, repeat) values ('Morning prayer', g, '2026-11-23', 'daily') returning * into task;
+  if not public.finish_item(task.id, task.updated_at, '2026-11-24') then raise exception 'finish_item failed'; end if;
+  select count(*) into n from public.item_completions where goal_id = g;
+  if n <> 1 then raise exception 'completing logged % rows, expected 1', n; end if;
+
+  if not public.undo_item_completion(task.id) then raise exception 'undo failed'; end if;
+  select count(*) into n from public.item_completions where goal_id = g;
+  if n <> 0 then raise exception 'undo left % completions', n; end if;
+
+  select * into task from public.items where id = task.id;
+  perform public.finish_item(task.id, task.updated_at, '2026-11-24');
+  select * into next_task from public.items where previous_occurrence_id = task.id;
+  perform public.finish_item(next_task.id, next_task.updated_at, '2026-11-25');
+  select count(*) into n from public.item_completions where goal_id = g;
+  if n <> 2 then raise exception 'two completions of a series logged %', n; end if;
+
+  delete from public.items where id = next_task.id;
+  select count(*) into n from public.item_completions where goal_id = g;
+  if n <> 2 then raise exception 'deleting a task dropped its history (% left)', n; end if;
+end $$;
+
 -- 3. Another user sees none of it and cannot write into it.
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
 do $$
@@ -185,6 +211,8 @@ begin
   if n <> 0 then raise exception 'user B can see user A''s focus'; end if;
   select count(*) into n from public.focus_notes;
   if n <> 0 then raise exception 'user B can see user A''s focus notes'; end if;
+  select count(*) into n from public.item_completions;
+  if n <> 0 then raise exception 'user B can see user A''s completions'; end if;
   update public.areas set name = 'hacked' where user_id = '00000000-0000-0000-0000-0000000000a0';
   select count(*) into n from public.areas where name = 'hacked';
   if n <> 0 then raise exception 'user B changed user A''s area'; end if;

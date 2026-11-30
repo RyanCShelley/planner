@@ -138,8 +138,8 @@ export type GoalProgress = { goal: string; done: number; total: number };
 
 /**
  * After a completion: how this week is going for the goal the task serves (null when it has none).
- * The week runs Monday to Sunday. Done counts the goal's tasks finished this week; the total adds the
- * ones still open and due this week, so finishing a task never shrinks it.
+ * The week runs Monday to Sunday. Done counts the goal's completions this week from the completions log, so
+ * deleted tasks still count; the total adds the ones still open and due this week, so finishing never shrinks it.
  */
 export async function goalWeekProgress(itemId: string): Promise<GoalProgress | null> {
   const { data: item } = await db().from("items").select("goal_id").eq("id", itemId).maybeSingle();
@@ -149,7 +149,7 @@ export async function goalWeekProgress(itemId: string): Promise<GoalProgress | n
   const since = new Date(y, m - 1, d).toISOString();
   const [goal, done, open] = await Promise.all([
     db().from("goals").select("goal").eq("id", item.goal_id).maybeSingle(),
-    db().from("items").select("id", { count: "exact", head: true }).eq("goal_id", item.goal_id).gte("done_at", since),
+    db().from("item_completions").select("id", { count: "exact", head: true }).eq("goal_id", item.goal_id).gte("completed_at", since),
     db().from("items").select("id", { count: "exact", head: true }).eq("goal_id", item.goal_id).is("done_at", null)
       .gte("due_date", monday).lte("due_date", addDays(monday, 6)),
   ]);
