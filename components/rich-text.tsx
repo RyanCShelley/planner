@@ -35,8 +35,8 @@ export function RichText({
     immediatelyRender: false,
     editorProps: {
       attributes: editable
-        ? { class: "rich min-h-[5.5rem] text-sm leading-relaxed text-[#252825] outline-none", "aria-label": label, role: "textbox", "aria-multiline": "true" }
-        : { class: "rich text-sm leading-relaxed text-[#252825]", "aria-label": label, role: "article" },
+        ? { class: "rich min-h-[5.5rem] text-sm leading-relaxed text-[var(--text)] outline-none", "aria-label": label, role: "textbox", "aria-multiline": "true" }
+        : { class: "rich text-sm leading-relaxed text-[var(--text)]", "aria-label": label, role: "article" },
     },
     onUpdate: ({ editor }) => {
       const html = editor.getHTML();
@@ -91,7 +91,7 @@ function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
       onMouseDown={(e) => e.preventDefault()}
       onClick={run}
       className={`grid h-7 min-w-7 place-items-center rounded-md px-1.5 text-xs transition ${
-        on ? "bg-[#EAF1EF] font-semibold text-[#0B2436]" : "text-[#64716D] hover:bg-[#F3F6F5] hover:text-[#0B2436]"
+        on ? "bg-[var(--primary-soft)] font-semibold text-[var(--navy)]" : "text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--navy)]"
       }`}
     >
       {children}
@@ -171,7 +171,7 @@ function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
 
   return (
     <>
-    <div role="toolbar" aria-label="Format" className="flex flex-wrap items-center gap-0.5 border-b border-[#E4E7E5] pb-1.5">
+    <div role="toolbar" aria-label="Format" className="flex flex-wrap items-center gap-0.5 border-b border-[var(--line)] pb-1.5">
       {!minimal && <>
       <B on={s.bold} label="Bold" run={() => c().toggleBold().run()}>
         <b>B</b>
@@ -211,8 +211,8 @@ function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
         title={recording ? "Stop dictation" : "Voice dictation"}
         className={`ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition ${
           recording
-            ? "bg-[#FCF2EF] text-[#B4422D]"
-            : "text-[#64716D] hover:bg-[#F3F6F5] hover:text-[#0B2436]"
+            ? "bg-[var(--danger-bg)] text-[var(--danger)]"
+            : "text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--navy)]"
         }`}
       >
         <span>🎤</span>

@@ -5,7 +5,9 @@ import { db, mutate, useAreas } from "@/lib/data";
 import { extractImageList, transcribeAudio } from "@/lib/integrations";
 import { fmtTime, toHours } from "@/lib/blocks";
 import { dayLabel } from "@/lib/dates";
+import { Calendar, Camera, Mic, Square, Star, X } from "lucide-react";
 import { AreaBadge } from "./area-badge";
+import { buttonClass } from "./ui/button";
 import { RichText } from "./rich-text";
 import { TaskWhen } from "./task-when";
 import { useMobileDialog } from "./use-mobile-dialog";
@@ -28,8 +30,8 @@ export function transcriptLines(text: string) {
   return text.trim().split(/(?<=[.!?])\s+/).map((part) => part.replace(/[.]$/, "").trim()).filter(Boolean);
 }
 
-const chip = "inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line px-3 text-sm aria-expanded:border-accent";
-const tool = "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium disabled:opacity-50";
+const chip = "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium text-navy hover:bg-surface-muted aria-expanded:border-primary aria-expanded:bg-primary-soft md:min-h-10";
+const tool = "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium text-navy hover:bg-surface-muted disabled:opacity-50 md:min-h-10";
 
 /**
  * Quick Capture: one draft holding task lines, notes and links, filled by typing, voice or a photo of a list.
@@ -203,13 +205,13 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
       ref={ref}
       aria-labelledby="capture-title"
       onCancel={(event) => { event.preventDefault(); close(); }}
-      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:z-40 md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-none md:w-[25rem] md:rounded-none md:border-l md:border-line md:shadow-xl"
+      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-[var(--radius-panel)] bg-white p-0 text-navy shadow-2xl backdrop:bg-[#0B2436]/40 open:flex md:z-40 md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-none md:w-[25rem] md:rounded-none md:border-l md:border-line md:shadow-[-12px_0_32px_rgba(11,36,54,0.10)]"
     >
       <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center justify-between border-b border-line px-4 py-1.5">
-          <h2 id="capture-title" className="font-semibold">Quick Capture</h2>
+        <header className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2 md:h-16 md:px-5">
+          <h2 id="capture-title" className="text-lg font-semibold text-navy">Quick Capture</h2>
           <button type="button" aria-label="Close capture" disabled={saving} onClick={close}
-            className="min-h-11 min-w-11 rounded-lg text-xl hover:bg-bg">×</button>
+            className="grid size-11 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-surface-muted hover:text-navy"><X className="size-5" aria-hidden="true" /></button>
         </header>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4">
           <div>
@@ -228,14 +230,14 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
               rows={3}
               aria-label="Task text"
               aria-describedby="capture-hint"
-              placeholder="What's on your mind?"
-              className="w-full resize-y rounded-xl border border-line bg-bg p-3 text-base leading-relaxed outline-none focus:border-accent"
+              placeholder="Capture anything…"
+              className="w-full resize-y rounded-[var(--radius-card)] border border-line bg-white p-3 text-base leading-relaxed text-navy outline-none placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
-            <p id="capture-hint" className="px-1 text-xs text-muted">One task per line.</p>
+            <p id="capture-hint" className="px-1 pt-1 text-xs text-muted">One task per line. Saved to your Inbox unless you schedule it.</p>
           </div>
 
           {lines.length > 1 && (
-            <div aria-live="polite" className="rounded-xl border border-line bg-bg p-3">
+            <div aria-live="polite" className="rounded-[var(--radius-card)] border border-line bg-surface-muted p-3">
               <p className="text-sm font-semibold">{toNotes ? "Saves as one note" : `${lines.length} tasks will be saved`}</p>
               {!toNotes && (
                 <ol aria-label="Tasks to save" className="mt-1 list-decimal space-y-0.5 pl-5 text-sm">
@@ -249,21 +251,21 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
             <div className="flex flex-wrap items-center gap-2">
               <button ref={voiceRef} type="button" onClick={() => void toggleVoice()} disabled={saving || reading || voice === "transcribing"}
                 aria-label={voice === "recording" ? "Stop recording" : "Start voice recording"}
-                className={`${tool} ${voice === "recording" ? "border-area-coral text-area-coral" : ""}`}>
-                <span aria-hidden="true">🎤</span>
+                className={`${tool} ${voice === "recording" ? "border-danger bg-danger-bg text-danger" : ""}`}>
+                {voice === "recording" ? <Square className="size-4 fill-current" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}
                 {voice === "recording" ? `Stop · 0:${String(recordSecs).padStart(2, "0")}` : voice === "transcribing" ? "Transcribing…" : "Voice"}
               </button>
               <label className={`${tool} cursor-pointer focus-within:outline ${saving || voice !== "idle" ? "pointer-events-none opacity-50" : ""}`}>
-                <span aria-hidden="true">📷</span>
+                <Camera className="size-4" aria-hidden="true" />
                 {reading ? "Reading photo…" : "Photo"}
                 <input ref={photoRef} type="file" accept="image/*" capture="environment" onChange={readPhoto}
                   disabled={saving || reading || voice !== "idle"} aria-label="Upload photo list" className="sr-only" />
               </label>
             </div>
-            {toolError && <p role="alert" className="text-sm text-area-coral">{toolError.message}</p>}
+            {toolError && <p role="alert" className="text-sm text-danger">{toolError.message}</p>}
           </div>
 
-          <div className="rounded-xl border border-line bg-bg p-3">
+          <div className="rounded-[var(--radius-card)] border border-line bg-white p-3">
             <RichText key={notesKey} value={notes} onChange={setNotes} label="Notes and links" placeholder="Notes or links (optional)" minimal />
             {!toNotes && lines.length > 1 && notes && <p className="mt-1 text-xs text-muted">Notes are added to each task.</p>}
           </div>
@@ -272,7 +274,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
             {!toNotes && (
               <button type="button" className={chip} aria-expanded={control === "schedule"} aria-label={`Schedule: ${date ? scheduleLabel : "not scheduled"}`}
                 onClick={() => toggle("schedule")}>
-                <span aria-hidden="true">📅</span>{scheduleLabel}
+                <Calendar className="size-4 text-muted" aria-hidden="true" />{scheduleLabel}
               </button>
             )}
             <button type="button" className={chip} aria-expanded={control === "area"} aria-label={`Area: ${area?.name ?? "none"}`}
@@ -282,7 +284,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
             {!toNotes && (
               <button type="button" className={chip} aria-expanded={control === "priority"} aria-label={`Priority: ${must ? "Must do" : "normal"}`}
                 onClick={() => toggle("priority")}>
-                <span aria-hidden="true" className={must ? "text-area-amber" : "text-muted"}>★</span>{must ? "Must do" : "Priority"}
+                <Star className={`size-4 ${must ? "fill-[var(--brand-sunlight)] text-[var(--sun-strong)]" : "text-muted"}`} aria-hidden="true" />{must ? "Must do" : "Priority"}
               </button>
             )}
           </div>
@@ -293,11 +295,11 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
           {control === "area" && (
             <div role="group" aria-label="Choose area" className="flex flex-wrap gap-2">
               <button type="button" aria-pressed={!areaId} onClick={() => setAreaId(null)}
-                className="min-h-11 rounded-lg border border-line px-3 text-sm aria-pressed:border-accent">No area</button>
+                className="min-h-11 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium aria-pressed:border-primary aria-pressed:bg-primary-soft">No area</button>
               {[...areas].sort((a, b) => a.sort - b.sort).map((candidate) => (
                 <button key={candidate.id} type="button" aria-pressed={areaId === candidate.id} aria-label={candidate.name}
                   onClick={() => setAreaId(candidate.id)}
-                  className="min-h-11 rounded-lg border border-line px-3 aria-pressed:border-accent aria-pressed:bg-accent/10">
+                  className="min-h-11 rounded-[var(--radius-control)] border border-line bg-white px-3 aria-pressed:border-primary aria-pressed:bg-primary-soft">
                   <AreaBadge area={candidate} size="md" />
                 </button>
               ))}
@@ -310,13 +312,13 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
             </label>
           )}
         </div>
-        <footer className="shrink-0 space-y-2 border-t border-line bg-surface px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-          {error && <p role="alert" className="text-sm text-area-coral">{error} Your draft is still here; try again.</p>}
+        <footer className="shrink-0 space-y-2 border-t border-line bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-5">
+          {error && <p role="alert" className="text-sm text-danger">{error} Your draft is still here; try again.</p>}
           <div className="flex items-center gap-2">
             <label className="flex min-h-11 shrink-0 items-center gap-1.5 text-sm text-muted">
               Save as
               <select value={saveAs} onChange={(event) => setSaveAs(event.target.value as SaveAs)}
-                className="min-h-11 rounded-lg border border-line bg-bg px-2 text-base text-text">
+                className="min-h-11 rounded-[var(--radius-control)] border border-line bg-white px-2 text-base text-navy md:min-h-10 md:text-sm">
                 <option value="task">Task</option>
                 <option value="idea">Idea</option>
                 <option value="note">Note</option>
@@ -324,7 +326,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
               </select>
             </label>
             <button type="submit" disabled={busy || !lines.length}
-              className="min-h-11 flex-1 rounded-xl bg-button px-4 text-sm font-semibold text-white disabled:opacity-50">
+              className={buttonClass("primary", "lg", "flex-1")}>
               {saveLabel}
             </button>
           </div>

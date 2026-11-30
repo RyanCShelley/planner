@@ -7,7 +7,7 @@ test("quick capture adds an item and Inbox triage files it to an Area", async ({
   const title = uid("Call insurance agent");
   await page.goto("/inbox");
   await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
-  await page.getByPlaceholder(/What's on your mind/).fill(title);
+  await page.getByPlaceholder(/Capture anything/).fill(title);
   await page.getByRole("button", { name: /Save to Inbox/ }).click();
 
   await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
@@ -71,7 +71,7 @@ test("tap an Inbox task to edit, then check it off and find it in completed hist
   const title = uid("Finish from Inbox");
   await page.goto("/inbox");
   await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
-  await page.getByPlaceholder(/What's on your mind/).fill(title);
+  await page.getByPlaceholder(/Capture anything/).fill(title);
   await page.getByRole("button", { name: /Save to Inbox/ }).click();
 
   const task = page.getByRole("button", { name: title, exact: true });
@@ -104,7 +104,7 @@ test("capture a due time and edit it from Today", async ({ page }) => {
   const title = uid("Timed task");
   await page.goto("/inbox");
   await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
-  await page.getByPlaceholder(/What's on your mind/).fill(title);
+  await page.getByPlaceholder(/Capture anything/).fill(title);
   await page.getByRole("textbox", { name: "Notes and links" }).fill("Bring the notes");
   await page.getByRole("button", { name: /^Schedule:/ }).click();
   await page.getByLabel("Choose time", { exact: true }).click();

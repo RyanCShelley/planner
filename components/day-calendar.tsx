@@ -314,24 +314,24 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
           className
         } flex-col overflow-hidden bg-white`}
       >
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#E4E7E5] px-4 py-3 md:min-h-[72px] md:px-5">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-4 py-3 md:min-h-[72px] md:px-5">
           <div className="flex items-center gap-1.5 md:gap-2">
-            <h2 className="text-[18px] font-semibold text-[#0B2436] md:text-[20px]">{fmtMonthYear(days[0])}</h2>
-            <span className="rounded-md bg-[#F3F6F5] px-2 py-0.5 text-[11px] font-semibold text-[#64716D]">
+            <h2 className="text-[18px] font-semibold text-[var(--navy)] md:text-[20px]">{fmtMonthYear(days[0])}</h2>
+            <span className="rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)]">
               W{isoWeek(days[0])}
             </span>
             <button
               onClick={() => setStartDate(addDays(startDate, -1))}
               aria-label="Previous day"
               title="Slide back 1 day"
-              className="grid size-11 place-items-center rounded-md text-lg text-[#0B2436] hover:bg-[#F3F6F5] md:size-auto md:px-1.5 md:py-0.5"
+              className="grid size-11 place-items-center rounded-md text-lg text-[var(--navy)] hover:bg-[var(--primary-soft)] md:size-auto md:px-1.5 md:py-0.5"
             >
               ‹
             </button>
             <button
               onClick={() => setStartDate(t)}
               aria-label="Jump to today"
-              className="min-h-11 rounded-md bg-[#F2F1ED] px-2.5 py-1 text-[11px] font-medium text-[#64716D] hover:text-[#0B2436] md:min-h-0"
+              className="min-h-11 rounded-md bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--muted)] hover:text-[var(--navy)] md:min-h-0"
             >
               Today
             </button>
@@ -339,7 +339,7 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
               onClick={() => setStartDate(addDays(startDate, 1))}
               aria-label="Next day"
               title="Slide forward 1 day"
-              className="grid size-11 place-items-center rounded-md text-lg text-[#0B2436] hover:bg-[#F3F6F5] md:size-auto md:px-1.5 md:py-0.5"
+              className="grid size-11 place-items-center rounded-md text-lg text-[var(--navy)] hover:bg-[var(--primary-soft)] md:size-auto md:px-1.5 md:py-0.5"
             >
               ›
             </button>
@@ -347,13 +347,13 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
 
           <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
             {/* 1/3/5 Day Switcher (Desktop/Tablet; mobile defaults cleanly to 1 Day) */}
-            <div className="hidden rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5 md:inline-flex">
+            <div className="hidden rounded-[10px] bg-[var(--surface-muted)] p-1 md:inline-flex">
               {([1, 3, 5] as const).map((n) => (
                 <button
                   key={n}
                   onClick={() => setDaySpan(n)}
-                  className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition ${
-                    daySpan === n ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+                  className={`whitespace-nowrap rounded-[var(--radius-control)] px-2.5 py-1 text-xs font-medium transition ${
+                    daySpan === n ? "bg-white text-[var(--navy)] shadow-xs" : "text-[var(--muted)]"
                   }`}
                 >
                   {n} {n === 1 ? "Day" : "Days"}
@@ -361,16 +361,16 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
               ))}
             </div>
 
-            <div className="inline-flex rounded-full border border-[#E4E7E5] bg-[#F8F8F6] p-0.5">
+            <div className="inline-flex rounded-[10px] bg-[var(--surface-muted)] p-1">
               <button type="button" onClick={() => setCalMode("agenda")} aria-pressed={calMode === "agenda"}
-                className="min-h-11 rounded-full px-3 text-xs font-medium aria-pressed:bg-white aria-pressed:text-text md:min-h-8">
+                className="min-h-11 rounded-[var(--radius-control)] px-3 text-xs font-medium aria-pressed:bg-white aria-pressed:text-text md:min-h-8">
                 Agenda
               </button>
               <button
                 onClick={() => setCalMode("24h")}
                 aria-pressed={calMode === "24h"}
-                className={`min-h-11 md:min-h-8 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition md:px-3 ${
-                  calMode === "24h" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+                className={`min-h-11 md:min-h-8 whitespace-nowrap rounded-[var(--radius-control)] px-2.5 py-1 text-xs font-medium transition md:px-3 ${
+                  calMode === "24h" ? "bg-white text-[var(--navy)] shadow-xs" : "text-[var(--muted)]"
                 }`}
               >
                 24 Hour
@@ -378,8 +378,8 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
               <button
                 onClick={() => setCalMode("slots")}
                 aria-pressed={calMode === "slots"}
-                className={`min-h-11 md:min-h-8 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition md:px-3 ${
-                  calMode === "slots" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
+                className={`min-h-11 md:min-h-8 whitespace-nowrap rounded-[var(--radius-control)] px-2.5 py-1 text-xs font-medium transition md:px-3 ${
+                  calMode === "slots" ? "bg-white text-[var(--navy)] shadow-xs" : "text-[var(--muted)]"
                 }`}
               >
                 <span className="md:hidden">Slots</span>
@@ -390,7 +390,7 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
             <button
               type="button"
               onClick={() => openSlotPopover(days[0], 9 * 60)}
-              className="min-h-11 whitespace-nowrap rounded-full border border-[#1F4D45] bg-[#EAF1EF] px-3 py-1 text-xs font-semibold text-[#1F4D45] hover:bg-[#1F4D45] hover:text-white"
+              className="min-h-11 whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--line)] bg-white px-3 py-1 text-xs font-semibold text-[var(--navy)] hover:bg-[var(--surface-muted)] md:min-h-9"
             >
               + New Slot
             </button>
@@ -400,20 +400,20 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
         {/* Pinned Day Column Headers */}
         {calMode !== "agenda" && (
           <div
-            className="grid shrink-0 border-b border-[#E4E7E5] bg-white px-2.5 text-center text-[13px]"
+            className="grid shrink-0 border-b border-[var(--line)] bg-white px-2.5 text-center text-[13px]"
             style={{
               gridTemplateColumns: `${calMode === "24h" ? "58px" : "78px"} repeat(${daySpan}, minmax(0, 1fr))`,
             }}
           >
-            <div className="py-3 text-xs text-[#64716D]">EST</div>
+            <div className="py-3 text-xs text-[var(--muted)]">EST</div>
             {days.map((d) => {
               const isToday = d === t;
               return (
-                <div key={d} className={`py-3 ${isToday ? "font-semibold text-[#0B2436]" : "text-[#64716D]"}`}>
+                <div key={d} className={`py-3 ${isToday ? "font-semibold text-[var(--navy)]" : "text-[var(--muted)]"}`}>
                   {fmtShortDay(d)}
                   <span
                     className={`ml-1.5 inline-block rounded-lg px-2 py-0.5 text-xs ${
-                      isToday ? "bg-[#0B2436] text-white" : ""
+                      isToday ? "bg-[var(--navy)] text-white" : ""
                     }`}
                   >
                     {Number(d.slice(8))}
@@ -427,16 +427,16 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
         {/* All-Day Events Strip (when present) */}
         {calMode === "24h" && hasAnyAllDay && (
           <div
-            className="grid shrink-0 border-b border-[#E4E7E5] bg-[#FAFAF8] px-2.5 py-1.5 text-xs"
+            className="grid shrink-0 border-b border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs"
             style={{ gridTemplateColumns: `58px repeat(${daySpan}, minmax(0, 1fr))` }}
           >
-            <div className="pr-2 text-right text-[10px] font-medium text-[#64716D]">All day</div>
+            <div className="pr-2 text-right text-[10px] font-medium text-[var(--muted)]">All day</div>
             {days.map((d) => (
-              <div key={d} className="space-y-1 border-l border-[#EEF0F1] px-1">
+              <div key={d} className="space-y-1 border-l border-[var(--line)] px-1">
                 {(allDayByDay[d] ?? []).map((e) => (
                   <div
                     key={e.id}
-                    className="truncate rounded bg-[#F8F5EF] px-2 py-0.5 text-[11px] font-medium text-[#0B2436]"
+                    className="truncate rounded bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--navy)]"
                   >
                     {e.title}
                   </div>
@@ -501,7 +501,7 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                 {Array.from({ length: 24 }, (_, h) => (
                   <div
                     key={h}
-                    className="absolute right-2 text-right text-[11px] text-[#87939E]"
+                    className="absolute right-2 text-right text-[11px] text-[var(--muted)]"
                     style={{ top: `${h * HOUR_PX - 7}px` }}
                   >
                     {h === 0 ? "" : fmtHour(h)}
@@ -517,17 +517,17 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                   <div
                     key={d}
                     onClick={(e) => handleDayColumnClick(e, d)}
-                    className="relative cursor-pointer border-l border-[#EEF0F1]"
+                    className="relative cursor-pointer border-l border-[var(--line)]"
                     style={{ height: `${TOTAL_PX}px` }}
                   >
                     {/* Hourly + Half-hour Hairlines */}
                     {Array.from({ length: 24 }, (_, h) => (
                       <div
                         key={h}
-                        className="pointer-events-none absolute inset-x-0 border-t border-[#EEF0F1]"
+                        className="pointer-events-none absolute inset-x-0 border-t border-[var(--line)]"
                         style={{ top: `${h * HOUR_PX}px`, height: `${HOUR_PX}px` }}
                       >
-                        <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-[#F4F5F6]" />
+                        <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-[var(--surface-muted)]" />
                       </div>
                     ))}
 
@@ -537,8 +537,8 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                         className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
                         style={{ top: `${(nowMin / 60) * HOUR_PX}px` }}
                       >
-                        <span className="-ml-1 size-2 rounded-full bg-[#B4422D]" />
-                        <div className="h-[1.5px] flex-1 bg-[#B4422D]" />
+                        <span className="-ml-1 size-2 rounded-full bg-[var(--danger)]" />
+                        <div className="h-[1.5px] flex-1 bg-[var(--danger)]" />
                       </div>
                     )}
 
@@ -571,18 +571,18 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                               height: `${heightPx}px`,
                               left: `calc(${leftPct}% + 2px)`,
                               width: `calc(${widthPct}% - 4px)`,
-                              borderLeftColor: item.event.color || "#B69B6C",
+                              borderLeftColor: item.event.color || "var(--sun-strong)",
                             }}
-                            className="absolute z-10 overflow-hidden rounded-lg border border-[#E6D9C0] border-l-4 bg-[#F8F5EF]/95 px-2 py-1 text-left text-[#0B2436] shadow-2xs transition hover:z-30 hover:bg-[#F3ECE0]"
+                            className="absolute z-10 overflow-hidden rounded-lg border border-[var(--primary-soft)] border-l-4 bg-[var(--primary-soft)]/95 px-2 py-1 text-left text-[var(--navy)] shadow-2xs transition hover:z-30 hover:bg-[var(--primary-soft)]"
                           >
                             {compact ? (
                               <div className="truncate text-[11px] font-semibold leading-tight">
-                                {item.title} <span className="font-normal text-[#64716D]">{fmtMinutes(item.startMin)}</span>
+                                {item.title} <span className="font-normal text-[var(--muted)]">{fmtMinutes(item.startMin)}</span>
                               </div>
                             ) : (
                               <>
                                 <div className="truncate text-[12px] font-semibold leading-tight">{item.title}</div>
-                                <div className="truncate text-[10.5px] text-[#64716D]">{range}</div>
+                                <div className="truncate text-[10.5px] text-[var(--muted)]">{range}</div>
                               </>
                             )}
                           </button>
@@ -604,16 +604,16 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                             left: `calc(${leftPct}% + 2px)`,
                             width: `calc(${widthPct}% - 4px)`,
                           }}
-                          className="absolute z-10 overflow-hidden rounded-lg border border-[#CBE0D9] border-l-4 border-l-[#1F4D45] bg-[#EFF4F2]/95 px-2 py-1 text-left text-[#0B2436] shadow-2xs transition hover:z-30 hover:bg-[#E4EFEA]"
+                          className="absolute z-10 overflow-hidden rounded-lg border border-[var(--primary-soft)] border-l-4 border-l-[var(--primary)] bg-[var(--primary-soft)]/95 px-2 py-1 text-left text-[var(--navy)] shadow-2xs transition hover:z-30 hover:bg-[var(--primary-soft)]"
                         >
                           {compact ? (
                             <div className="truncate text-[11px] font-semibold leading-tight">
-                              {item.title} <span className="font-normal text-[#64716D]">{fmtMinutes(item.startMin)}</span>
+                              {item.title} <span className="font-normal text-[var(--muted)]">{fmtMinutes(item.startMin)}</span>
                             </div>
                           ) : (
                             <>
                               <div className="truncate text-[12px] font-semibold leading-tight">{item.title}</div>
-                              <div className="truncate text-[10.5px] text-[#64716D]">
+                              <div className="truncate text-[10.5px] text-[var(--muted)]">
                                 {range}
                                 {taskCount > 0 ? ` · ${taskCount} task${taskCount === 1 ? "" : "s"}` : ""}
                               </div>
@@ -633,10 +633,10 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
             {PARTS.map((p) => (
               <div
                 key={p.id}
-                className="grid min-h-[160px] border-b border-[#E4E7E5]"
+                className="grid min-h-[160px] border-b border-[var(--line)]"
                 style={{ gridTemplateColumns: `78px repeat(${daySpan}, minmax(0, 1fr))` }}
               >
-                <div className="bg-[#FAFAF8] px-2.5 py-4 text-right text-xs font-semibold text-[#64716D]">
+                <div className="bg-[var(--surface)] px-2.5 py-4 text-right text-xs font-semibold text-[var(--muted)]">
                   {p.label === "Afternoon" ? "Midday" : p.label}
                 </div>
                 {days.map((d) => {
@@ -649,7 +649,7 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                     <div
                       key={d}
                       onClick={() => openSlotPopover(d, defaultMin)}
-                      className="cursor-pointer space-y-2 border-l border-[#EEF0F1] p-2 hover:bg-[#FAFAF8]"
+                      className="cursor-pointer space-y-2 border-l border-[var(--line)] p-2 hover:bg-[var(--surface)]"
                     >
                       {slotEvents.map((it) => (
                         <button
@@ -661,10 +661,10 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                               setOpenGcal({ event: it.event, dayIso: d, startMin: it.startMin, endMin: it.endMin });
                             }
                           }}
-                          className="w-full rounded-lg border-l-4 border-[#B69B6C] bg-[#F8F5EF] px-2.5 py-2 text-left text-[#0B2436]"
+                          className="w-full rounded-lg border-l-4 border-[var(--sun-strong)] bg-[var(--primary-soft)] px-2.5 py-2 text-left text-[var(--navy)]"
                         >
                           <div className="truncate text-[13px] font-semibold">{it.title}</div>
-                          <div className="text-[11px] text-[#64716D]">{fmtRange(it.startMin, it.endMin)}</div>
+                          <div className="text-[11px] text-[var(--muted)]">{fmtRange(it.startMin, it.endMin)}</div>
                         </button>
                       ))}
                       {slotBlocks.map((b) => (
@@ -675,10 +675,10 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                             ev.stopPropagation();
                             setOpenBlock(b);
                           }}
-                          className="w-full rounded-lg border-l-4 border-[#1F4D45] bg-[#EFF4F2] px-2.5 py-2 text-left text-[#0B2436]"
+                          className="w-full rounded-lg border-l-4 border-[var(--primary)] bg-[var(--primary-soft)] px-2.5 py-2 text-left text-[var(--navy)]"
                         >
                           <div className="truncate text-[13px] font-semibold">{b.name}</div>
-                          <div className="text-[11px] text-[#64716D]">
+                          <div className="text-[11px] text-[var(--muted)]">
                             {b.start_time
                               ? fmtRange(hhmmToMin(b.start_time.slice(0, 5)), hhmmToMin(b.start_time.slice(0, 5)) + b.length_min)
                               : `${b.length_min}m`}
@@ -697,33 +697,33 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
       {/* Google Calendar Event Detail Popover (with + Manage as Helm Slot) */}
       {openGcal && (
         <div
-          className="fixed inset-0 z-50 grid place-items-center bg-[#0B2436]/35 p-4"
+          className="fixed inset-0 z-50 grid place-items-center bg-[var(--navy)]/35 p-4"
           onClick={() => setOpenGcal(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#E4E7E5] bg-white shadow-2xl"
+            className="w-full max-w-sm overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-[#E4E7E5] bg-[#F8F5EF] px-4 py-3">
-              <span className="text-xs font-semibold text-[#0B2436]">
+            <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--primary-soft)] px-4 py-3">
+              <span className="text-xs font-semibold text-[var(--navy)]">
                 {openGcal.event.calendar_name || "Google Calendar"}
               </span>
-              <button type="button" onClick={() => setOpenGcal(null)} className="text-xs text-[#64716D]">
+              <button type="button" onClick={() => setOpenGcal(null)} className="text-xs text-[var(--muted)]">
                 ✕
               </button>
             </div>
             <div className="space-y-2 p-4">
-              <h3 className="text-base font-semibold text-[#0B2436]">{openGcal.event.title}</h3>
-              <p className="text-xs text-[#64716D]">
+              <h3 className="text-base font-semibold text-[var(--navy)]">{openGcal.event.title}</h3>
+              <p className="text-xs text-[var(--muted)]">
                 {fmtFullDate(openGcal.dayIso)} · {fmtRange(openGcal.startMin, openGcal.endMin)} (
                 {Math.round(openGcal.endMin - openGcal.startMin)}m)
               </p>
             </div>
-            <div className="flex items-center justify-end gap-2 border-t border-[#E4E7E5] bg-[#FAFAF8] px-4 py-3">
+            <div className="flex items-center justify-end gap-2 border-t border-[var(--line)] bg-[var(--surface)] px-4 py-3">
               <button
                 type="button"
                 onClick={() => setOpenGcal(null)}
-                className="rounded-lg border border-[#E4E7E5] bg-white px-3 py-1.5 text-xs font-medium text-[#252825]"
+                className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--text)]"
               >
                 Close
               </button>
@@ -734,7 +734,7 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                   setOpenGcal(null);
                   openSlotPopover(ev.dayIso, ev.startMin, ev.event.title, Math.max(15, Math.round(ev.endMin - ev.startMin)));
                 }}
-                className="rounded-lg bg-[#1F4D45] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#286459]"
+                className="rounded-lg bg-[var(--primary)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--primary-hover)]"
               >
                 + Manage as Helm Slot
               </button>
@@ -746,17 +746,17 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
       {/* Click-to-Create Slot Popover */}
       {slotDraft && (
         <div
-          className="fixed inset-0 z-50 grid place-items-center bg-[#0B2436]/35 p-4"
+          className="fixed inset-0 z-50 grid place-items-center bg-[var(--navy)]/35 p-4"
           onClick={() => setSlotDraft(null)}
         >
           <form
             onSubmit={saveSlot}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#E4E7E5] bg-white shadow-2xl"
+            className="w-full max-w-sm overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-[#E4E7E5] bg-[#F8F8F6] px-4 py-3">
-              <span className="text-xs font-semibold text-[#0B2436]">{fmtFullDate(slotDraft.date)} · New Slot</span>
-              <button type="button" onClick={() => setSlotDraft(null)} className="text-xs text-[#64716D]">
+            <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-muted)] px-4 py-3">
+              <span className="text-xs font-semibold text-[var(--navy)]">{fmtFullDate(slotDraft.date)} · New Slot</span>
+              <button type="button" onClick={() => setSlotDraft(null)} className="text-xs text-[var(--muted)]">
                 ✕
               </button>
             </div>
@@ -766,25 +766,25 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                 onChange={(e) => setSlotTitle(e.target.value)}
                 autoFocus
                 placeholder="Slot name…"
-                className="w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-2 text-sm font-medium text-[#0B2436] outline-none focus:border-[#1F4D45] focus:bg-white"
+                className="w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm font-medium text-[var(--navy)] outline-none focus:border-[var(--primary)] focus:bg-white"
               />
               <div className="grid grid-cols-2 gap-2">
-                <label className="text-[11px] font-medium text-[#64716D]">
+                <label className="text-[11px] font-medium text-[var(--muted)]">
                   Start Time
                   <input
                     type="time"
                     step={900}
                     value={slotDraft.startTime}
                     onChange={(e) => setSlotDraft({ ...slotDraft, startTime: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-2.5 py-1.5 text-xs text-[#0B2436] outline-none focus:border-[#1F4D45]"
+                    className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--navy)] outline-none focus:border-[var(--primary)]"
                   />
                 </label>
-                <label className="text-[11px] font-medium text-[#64716D]">
+                <label className="text-[11px] font-medium text-[var(--muted)]">
                   Area
                   <select
                     value={slotAreaId}
                     onChange={(e) => setSlotAreaId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-2.5 py-1.5 text-xs text-[#0B2436] outline-none focus:border-[#1F4D45]"
+                    className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--navy)] outline-none focus:border-[var(--primary)]"
                   >
                     <option value="">General</option>
                     {areas.map((a) => (
@@ -803,8 +803,8 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                     onClick={() => setSlotLen(m)}
                     className={`flex-1 rounded-lg border py-1 text-xs font-medium ${
                       slotLen === m
-                        ? "border-[#1F4D45] bg-[#EAF1EF] text-[#1F4D45]"
-                        : "border-[#E4E7E5] text-[#64716D]"
+                        ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]"
+                        : "border-[var(--line)] text-[var(--muted)]"
                     }`}
                   >
                     {m >= 60 ? `${m / 60}h` : `${m}m`}
@@ -812,8 +812,8 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                 ))}
               </div>
               {todayItems.length > 0 && (
-                <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] p-2">
-                  <div className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[#64716D]">
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--surface)] p-2">
+                  <div className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                     Batch Tasks Into Slot
                   </div>
                   {todayItems.slice(0, 8).map((item) => (
@@ -827,15 +827,15 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                           else next.add(item.id);
                           setSlotTaskIds(next);
                         }}
-                        className="accent-[#1F4D45]"
+                        className="accent-[var(--primary)]"
                       />
-                      <span className="truncate text-[#252825]">{item.title}</span>
+                      <span className="truncate text-[var(--text)]">{item.title}</span>
                     </label>
                   ))}
                 </div>
               )}
             </div>
-            <div className="flex items-center justify-between border-t border-[#E4E7E5] bg-[#F8F8F6] px-4 py-3">
+            <div className="flex items-center justify-between border-t border-[var(--line)] bg-[var(--surface-muted)] px-4 py-3">
               <button
                 type="button"
                 onClick={() => {
@@ -844,13 +844,13 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                     `Do these tasks fit realistically in a ${slotLen}-minute "${slotTitle}" block? ${chosen.join(", ") || "No tasks selected yet."}`,
                   );
                 }}
-                className="rounded-full border border-[#B69B6C]/60 bg-[#F8F5EF] px-3 py-1 text-xs font-medium text-[#0B2436]"
+                className="rounded-full border border-[var(--sun-strong)]/60 bg-[var(--primary-soft)] px-3 py-1 text-xs font-medium text-[var(--navy)]"
               >
                 ✦ Ask Helm
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-[#1F4D45] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#286459]"
+                className="rounded-lg bg-[var(--primary)] px-4 py-1.5 text-xs font-medium text-white hover:bg-[var(--primary-hover)]"
               >
                 Save Slot
               </button>

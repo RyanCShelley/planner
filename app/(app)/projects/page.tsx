@@ -23,7 +23,7 @@ export default function ProjectsPage() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <h1 className="font-serif text-2xl font-semibold tracking-tight text-heading">Projects</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-heading">Projects</h1>
 
       {areas.map((a) => {
         const ps = projects.filter((p) => p.area_id === a.id && p.status !== "done");

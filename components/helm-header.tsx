@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AskHelmDrawer } from "./ask-helm-drawer";
-import { HelmMark } from "./helm-mark";
+import { Bell, Plus, X } from "lucide-react";
+import { HelmLockup, HelmMark } from "./brand/helm-logo";
+import { buttonClass } from "./ui/button";
 import { CapturePanel, type CaptureMode } from "./capture-panel";
 import { OPEN_ASK_HELM, OPEN_CAPTURE } from "@/lib/data";
 import { connectGoogleCalendar, enablePushNotifications, sendTestNotification } from "@/lib/integrations";
@@ -67,50 +69,35 @@ export function HelmHeader() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex min-h-[60px] shrink-0 items-center justify-between border-b border-[#E4E7E5] bg-white px-4 pt-[env(safe-area-inset-top)] md:h-14 md:min-h-0 md:justify-end md:px-6 md:pt-0">
-        {/* Mobile Brand Lockup */}
-        <Link href="/actions" className="flex shrink-0 items-center gap-2 font-semibold text-[#0B2436] md:hidden">
-          <HelmMark className="h-7 w-10 text-[#0B2436]" />
-          <span className="text-[20px] font-bold tracking-[-0.6px] whitespace-nowrap">Helm</span>
+      <header className="sticky top-0 z-30 flex min-h-[56px] shrink-0 items-center justify-between border-b border-line bg-white/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur md:h-16 md:min-h-0 md:justify-end md:px-8 md:pt-0">
+        {/* Mobile brand lockup */}
+        <Link href="/actions" aria-label="Helm, Today" className="text-[15px] md:hidden">
+          <HelmLockup className="h-7" />
         </Link>
 
-        <div className="flex shrink-0 items-center gap-2 md:gap-2.5">
-          {/* Mobile Notification Bell Icon (44x44 touch target) */}
+        <div className="flex shrink-0 items-center gap-1 md:gap-2">
           <button
             type="button"
             onClick={() => setSetupOpen((v) => !v)}
             aria-label="Sync and Alerts"
-            className="relative grid size-11 place-items-center rounded-full text-[#0B2436] transition hover:bg-[#F3F6F5] md:hidden"
+            aria-expanded={setupOpen}
+            className="relative grid size-11 place-items-center rounded-[var(--radius-control)] text-muted transition-colors hover:bg-surface-muted hover:text-navy md:size-10"
           >
-            <svg viewBox="0 0 24 24" className="size-[22px]" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-            </svg>
+            <Bell className="size-5" strokeWidth={2} aria-hidden="true" />
           </button>
 
-          {/* Desktop Sync & Alerts Pill */}
-          <button
-            type="button"
-            onClick={() => setSetupOpen((v) => !v)}
-            className="hidden h-9 items-center whitespace-nowrap rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3.5 text-xs font-medium text-[#0B2436] transition hover:bg-[#F3F6F5] md:inline-flex"
-          >
-            Sync &amp; Alerts
-          </button>
-
-          {/* Ask Helm AI Pill (Compact on mobile, unchanged on desktop) */}
           <button
             type="button"
             onClick={() => {
               setAskPrompt("");
               setAskOpen(true);
             }}
-            className="hidden h-10 shrink-0 md:inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0B2436] px-3.5 text-xs font-medium text-white transition hover:bg-[#173C50] md:h-9 md:gap-2"
+            className={buttonClass("secondary", "md", "max-md:hidden")}
           >
-            <HelmMark className="h-4 w-6 text-white md:h-5 md:w-7" />
+            <HelmMark className="h-[18px] w-auto" />
             <span>Ask Helm</span>
           </button>
 
-          {/* Desktop + Capture Pill (Removed from mobile header; mobile uses floating FAB) */}
           <button
             type="button"
             onClick={() => {
@@ -118,35 +105,36 @@ export function HelmHeader() {
               setCaptureOpen(true);
             }}
             aria-label="Quick Capture"
-            className="hidden h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#1F4D45] px-4 text-xs font-medium text-white transition hover:bg-[#286459] md:inline-flex"
+            className={buttonClass("primary", "md", "max-md:hidden")}
           >
-            <span>+ Capture</span>
-            <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] text-white/90">⌘K</span>
+            <Plus className="size-4" strokeWidth={2.5} aria-hidden="true" />
+            <span>Capture</span>
+            <kbd className="ml-1 rounded bg-white/20 px-1.5 py-0.5 font-sans text-[11px] font-medium text-white">⌘K</kbd>
           </button>
         </div>
 
         {setupOpen && (
-          <div className="absolute right-4 top-full z-40 mt-2 w-72 rounded-xl border border-[#E4E7E5] bg-white p-4 shadow-xl md:right-5">
+          <div className="absolute right-4 top-full z-40 mt-2 w-72 rounded-[var(--radius-card)] border border-line bg-white p-4 shadow-[0_12px_32px_rgba(11,36,54,0.14)] md:right-8">
             <div className="mb-3 flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-[#64716D]">Sync &amp; Alerts</span>
-              <button onClick={() => setSetupOpen(false)} className="grid size-8 place-items-center rounded-full text-xs text-[#64716D] hover:bg-[#F3F6F5] hover:text-[#0B2436]">
-                ✕
+              <span className="text-sm font-semibold text-navy">Sync &amp; Alerts</span>
+              <button onClick={() => setSetupOpen(false)} aria-label="Close" className="grid size-9 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-surface-muted hover:text-navy">
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
             <div className="space-y-2">
               <button
                 onClick={connectGoogleCalendar}
-                className="min-h-[44px] w-full rounded-lg border border-[#E4E7E5] bg-[#F8F8F6] px-3 py-2 text-left text-xs font-medium text-[#0B2436] hover:border-[#1F4D45]"
+                className={buttonClass("secondary", "lg", "w-full justify-start")}
               >
                 Connect Google Calendar
               </button>
               <button
                 onClick={handleEnablePush}
-                className="min-h-[44px] w-full rounded-lg bg-[#1F4D45] px-3 py-2 text-left text-xs font-medium text-white hover:bg-[#286459]"
+                className={buttonClass("primary", "lg", "w-full justify-start")}
               >
-                Enable Phone &amp; Desktop Notifications
+                Enable notifications
               </button>
-              {statusMsg && <p role="status" className="pt-1 text-xs text-[#64716D]">{statusMsg}</p>}
+              {statusMsg && <p role="status" className="pt-1 text-xs text-[var(--muted)]">{statusMsg}</p>}
             </div>
           </div>
         )}
@@ -155,7 +143,7 @@ export function HelmHeader() {
       <CapturePanel open={captureOpen} mode={captureMode} onClose={() => setCaptureOpen(false)} onSaved={flashToast} />
 
       {toast && (
-        <div className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#0B2436] px-4 py-2 text-xs font-medium text-white shadow-xl md:bottom-6">
+        <div role="status" className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-[var(--radius-control)] bg-navy px-4 py-2.5 text-sm font-medium text-white shadow-[0_12px_32px_rgba(11,36,54,0.2)] md:bottom-6">
           ✓ {toast}
         </div>
       )}

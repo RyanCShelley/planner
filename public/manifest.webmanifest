@@ -1,10 +1,10 @@
 {
   "name": "Helm",
   "short_name": "Helm",
-  "description": "Small course corrections. A life on purpose.",
+  "description": "Set your course.",
   "start_url": "/actions",
   "display": "standalone",
-  "background_color": "#FFFFFF",
+  "background_color": "#F5F7FA",
   "theme_color": "#0B2436",
   "icons": [
     {

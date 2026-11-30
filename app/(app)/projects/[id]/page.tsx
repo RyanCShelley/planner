@@ -60,7 +60,7 @@ export default function ProjectPage() {
 
   if (!project) {
     return loading ? null : (
-      <p className="text-sm text-[#64716D]">
+      <p className="text-sm text-[var(--muted)]">
         Project not found.{" "}
         <Link href="/projects" className="underline">
           All projects
@@ -187,15 +187,15 @@ export default function ProjectPage() {
   return (
     <div className="mx-auto max-w-[880px] space-y-6 pb-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/projects" className="text-xs font-medium text-[#64716D] hover:text-[#0B2436]">
+        <Link href="/projects" className="text-xs font-medium text-[var(--muted)] hover:text-[var(--navy)]">
           ← All Projects
         </Link>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {savedMsg && <span className="font-medium text-[#1F4D45]">✓ {savedMsg}</span>}
+          {savedMsg && <span className="font-medium text-[var(--primary)]">✓ {savedMsg}</span>}
           <select
             value={project.area_id}
             onChange={(e) => update({ area_id: e.target.value })}
-            className="rounded-lg border border-[#E4E7E5] bg-white px-2.5 py-1.5 text-[#0B2436] outline-none"
+            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-[var(--navy)] outline-none"
           >
             {areas.map((a) => (
               <option key={a.id} value={a.id}>
@@ -207,19 +207,19 @@ export default function ProjectPage() {
             type="date"
             value={project.start_date ?? ""}
             onChange={(e) => update({ start_date: e.target.value || null })}
-            className="rounded-lg border border-[#E4E7E5] bg-white px-2.5 py-1.5 text-[#0B2436] outline-none"
+            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-[var(--navy)] outline-none"
           />
-          <span className="text-[#64716D]">→</span>
+          <span className="text-[var(--muted)]">→</span>
           <input
             type="date"
             value={project.finish_date ?? ""}
             onChange={(e) => update({ finish_date: e.target.value || null })}
-            className="rounded-lg border border-[#E4E7E5] bg-white px-2.5 py-1.5 text-[#0B2436] outline-none"
+            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-[var(--navy)] outline-none"
           />
           <select
             value={project.status}
             onChange={(e) => update({ status: e.target.value as Project["status"] })}
-            className="rounded-lg border border-[#E4E7E5] bg-white px-2.5 py-1.5 capitalize text-[#0B2436] outline-none"
+            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 capitalize text-[var(--navy)] outline-none"
           >
             <option value="active">Active</option>
             <option value="paused">Paused</option>
@@ -234,18 +234,18 @@ export default function ProjectPage() {
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onBlur={() => title.trim() && title !== project.title && update({ title: title.trim() })}
-        className="w-full bg-transparent font-serif text-[28px] font-semibold tracking-tight text-[#0B2436] outline-none"
+        className="w-full bg-transparent text-[28px] font-semibold tracking-tight text-[var(--navy)] outline-none"
       />
 
       {/* 2-Column Multimodal Purpose & Goal Cards */}
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-xl border border-[#E4E7E5] bg-white p-4">
+        <div className="rounded-xl border border-[var(--line)] bg-white p-4">
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">Purpose</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Purpose</span>
             <button
               type="button"
               onClick={() => update({ purpose })}
-              className="text-[11px] font-medium text-[#1F4D45] hover:underline"
+              className="text-[11px] font-medium text-[var(--primary)] hover:underline"
             >
               Save
             </button>
@@ -259,13 +259,13 @@ export default function ProjectPage() {
           />
         </div>
 
-        <div className="rounded-xl border border-[#E4E7E5] bg-white p-4">
+        <div className="rounded-xl border border-[var(--line)] bg-white p-4">
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">Goal</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Goal</span>
             <button
               type="button"
               onClick={() => update({ goal })}
-              className="text-[11px] font-medium text-[#1F4D45] hover:underline"
+              className="text-[11px] font-medium text-[var(--primary)] hover:underline"
             >
               Save
             </button>
@@ -281,27 +281,27 @@ export default function ProjectPage() {
       </div>
 
       {/* Single Brand-Gradient Goal Progress Card */}
-      <div className="rounded-xl border border-[#E4E7E5] bg-white p-5">
+      <div className="rounded-xl border border-[var(--line)] bg-white p-5">
         <div className="mb-2.5 flex items-center justify-between text-sm">
-          <span className="font-semibold text-[#0B2436]">Goal Progress</span>
-          <span className="font-semibold text-[#1F4D45]">
+          <span className="font-semibold text-[var(--navy)]">Goal Progress</span>
+          <span className="font-semibold text-[var(--primary)]">
             {doneCount} of {totalCount} actions done ({pct}%)
           </span>
         </div>
-        <div className="h-3 w-full overflow-hidden rounded-full bg-[#F3F6F5]">
+        <div className="h-3 w-full overflow-hidden rounded-full bg-[var(--primary-soft)]">
           <div
             className="h-full rounded-full transition-all duration-300"
             style={{
               width: `${pct}%`,
-              background: "linear-gradient(90deg, #DCD5C3 0%, #B69B6C 50%, #1F4D45 100%)",
+              background: "linear-gradient(90deg, var(--line-strong) 0%, var(--sun-strong) 50%, var(--primary) 100%)",
             }}
           />
         </div>
       </div>
 
       {/* Deliberate 3-Step Planning Stepper */}
-      <div className="overflow-hidden rounded-2xl border border-[#E4E7E5] bg-white">
-        <div className="grid grid-cols-3 border-b border-[#E4E7E5] bg-[#FAFAF8] p-2">
+      <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white">
+        <div className="grid grid-cols-3 border-b border-[var(--line)] bg-[var(--surface)] p-2">
           {(
             [
               [1, "Brain Dump", "Dump"],
@@ -317,12 +317,12 @@ export default function ProjectPage() {
                 type="button"
                 onClick={() => setStep(n)}
                 className={`flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-1 py-2 text-xs font-semibold transition sm:gap-2 ${
-                  active ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D] hover:text-[#0B2436]"
+                  active ? "bg-white text-[var(--navy)] shadow-xs" : "text-[var(--muted)] hover:text-[var(--navy)]"
                 }`}
               >
                 <span
                   className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] text-white ${
-                    active ? "bg-[#1F4D45]" : completed ? "bg-[#B69B6C]" : "bg-[#DCD5C3] text-[#0B2436]"
+                    active ? "bg-[var(--primary)]" : completed ? "bg-[var(--sun-strong)]" : "bg-[var(--line-strong)] text-[var(--navy)]"
                   }`}
                 >
                   {n}
@@ -338,14 +338,14 @@ export default function ProjectPage() {
           {step === 1 && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-[#0B2436]">1. Brain Dump</h2>
+                <h2 className="text-sm font-semibold text-[var(--navy)]">1. Brain Dump</h2>
                 <button
                   type="button"
                   onClick={toggleSpeakDump}
                   className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                     recording
-                      ? "border-[#B4422D] bg-[#FCF2EF] text-[#B4422D]"
-                      : "border-[#E4E7E5] bg-[#FAFAF8] text-[#0B2436] hover:bg-[#F3F6F5]"
+                      ? "border-[var(--danger)] bg-[var(--danger-bg)] text-[var(--danger)]"
+                      : "border-[var(--line)] bg-[var(--surface)] text-[var(--navy)] hover:bg-[var(--primary-soft)]"
                   }`}
                 >
                   {recording ? "● Stop Speaking" : "🎤 Speak Actions"}
@@ -356,15 +356,15 @@ export default function ProjectPage() {
                 onChange={(e) => setDumpText(e.target.value)}
                 rows={5}
                 placeholder="One action or thought per line. Type or speak them in."
-                className="w-full resize-none rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-3.5 text-sm leading-relaxed text-[#252825] outline-none focus:border-[#1F4D45] focus:bg-white"
+                className="w-full resize-none rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3.5 text-sm leading-relaxed text-[var(--text)] outline-none focus:border-[var(--primary)] focus:bg-white"
               />
               <div className="flex items-center justify-between">
-                <span className="text-xs text-[#64716D]">Nothing is scheduled yet.</span>
+                <span className="text-xs text-[var(--muted)]">Nothing is scheduled yet.</span>
                 <button
                   type="button"
                   onClick={runChunking}
                   disabled={chunking || !dumpText.trim()}
-                  className="rounded-lg bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white hover:bg-[#286459] disabled:opacity-40"
+                  className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40"
                 >
                   {chunking ? "Chunking…" : "Next: Chunk with Helm →"}
                 </button>
@@ -374,17 +374,17 @@ export default function ProjectPage() {
 
           {step === 2 && (
             <div className="space-y-4">
-              <h2 className="text-sm font-semibold text-[#0B2436]">2. Chunk Related Actions</h2>
+              <h2 className="text-sm font-semibold text-[var(--navy)]">2. Chunk Related Actions</h2>
               {chunks.length === 0 ? (
-                <p className="text-xs text-[#64716D]">Add items in Step 1 first.</p>
+                <p className="text-xs text-[var(--muted)]">Add items in Step 1 first.</p>
               ) : (
                 <div className="grid gap-3 md:grid-cols-2">
                   {chunks.map((c, idx) => (
-                    <div key={idx} className="rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-4">
-                      <div className="mb-2 text-xs font-semibold text-[#0B2436]">{c.title}</div>
+                    <div key={idx} className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
+                      <div className="mb-2 text-xs font-semibold text-[var(--navy)]">{c.title}</div>
                       <ul className="space-y-1.5">
                         {c.items.map((item, j) => (
-                          <li key={j} className="rounded-lg bg-white px-3 py-2 text-sm text-[#252825]">
+                          <li key={j} className="rounded-lg bg-white px-3 py-2 text-sm text-[var(--text)]">
                             {item}
                           </li>
                         ))}
@@ -397,7 +397,7 @@ export default function ProjectPage() {
                 <button
                   type="button"
                   onClick={() => setStep(1)}
-                  className="rounded-lg border border-[#E4E7E5] px-3.5 py-2 text-xs font-medium text-[#252825]"
+                  className="rounded-lg border border-[var(--line)] px-3.5 py-2 text-xs font-medium text-[var(--text)]"
                 >
                   ← Back to Dump
                 </button>
@@ -405,7 +405,7 @@ export default function ProjectPage() {
                   type="button"
                   onClick={() => setStep(3)}
                   disabled={chunks.length === 0}
-                  className="rounded-lg bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
+                  className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
                 >
                   Next: Review &amp; Schedule →
                 </button>
@@ -415,19 +415,19 @@ export default function ProjectPage() {
 
           {step === 3 && (
             <div className="space-y-4">
-              <h2 className="text-sm font-semibold text-[#0B2436]">3. Review &amp; Schedule</h2>
-              <div className="divide-y divide-[#E4E7E5] rounded-xl border border-[#E4E7E5]">
+              <h2 className="text-sm font-semibold text-[var(--navy)]">3. Review &amp; Schedule</h2>
+              <div className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)]">
                 {flatScheduled.map((item, idx) => {
                   const chosenDate = dates[item] || today();
                   const existing = loadByDate[chosenDate] ?? 0;
                   const heavy = existing >= 4;
                   return (
                     <div key={idx} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                      <span className="text-sm font-medium text-[#0B2436]">{item}</span>
+                      <span className="text-sm font-medium text-[var(--navy)]">{item}</span>
                       <div className="flex items-center gap-2">
                         <span
                           className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                            heavy ? "bg-[#FCF2EF] text-[#B4422D]" : "bg-[#EAF1EF] text-[#1F4D45]"
+                            heavy ? "bg-[var(--danger-bg)] text-[var(--danger)]" : "bg-[var(--primary-soft)] text-[var(--primary)]"
                           }`}
                         >
                           {existing} items{heavy ? " (heavy)" : ""}
@@ -436,7 +436,7 @@ export default function ProjectPage() {
                           type="date"
                           value={chosenDate}
                           onChange={(e) => setDates((prev) => ({ ...prev, [item]: e.target.value }))}
-                          className="rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-2.5 py-1 text-xs text-[#0B2436] outline-none"
+                          className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
                         />
                       </div>
                     </div>
@@ -447,7 +447,7 @@ export default function ProjectPage() {
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="rounded-lg border border-[#E4E7E5] px-3.5 py-2 text-xs font-medium text-[#252825]"
+                  className="rounded-lg border border-[var(--line)] px-3.5 py-2 text-xs font-medium text-[var(--text)]"
                 >
                   ← Back to Chunks
                 </button>
@@ -455,7 +455,7 @@ export default function ProjectPage() {
                   type="button"
                   onClick={scheduleAll}
                   disabled={scheduling || flatScheduled.length === 0}
-                  className="rounded-lg bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white hover:bg-[#286459] disabled:opacity-40"
+                  className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40"
                 >
                   {scheduling ? "Scheduling…" : "Schedule to Today"}
                 </button>
@@ -466,25 +466,25 @@ export default function ProjectPage() {
       </div>
 
       {/* Active & Completed Project Actions */}
-      <section className="rounded-2xl border border-[#E4E7E5] bg-white p-5">
-        <h2 className="mb-3 text-sm font-semibold text-[#0B2436]">Project Actions ({totalCount})</h2>
+      <section className="rounded-2xl border border-[var(--line)] bg-white p-5">
+        <h2 className="mb-3 text-sm font-semibold text-[var(--navy)]">Project Actions ({totalCount})</h2>
         {projectItems.length === 0 ? (
-          <p className="text-xs text-[#64716D]">No actions yet. Use the Brain Dump above to add and schedule actions.</p>
+          <p className="text-xs text-[var(--muted)]">No actions yet. Use the Brain Dump above to add and schedule actions.</p>
         ) : (
-          <div className="divide-y divide-[#EEF0F1]">
+          <div className="divide-y divide-[var(--line)]">
             {projectItems.map((item) => (
               <div key={item.id} className="flex items-center gap-3 py-2.5">
                 <input
                   type="checkbox"
                   checked={!!item.done_at}
                   onChange={() => !item.done_at && completeItem(item.id)}
-                  className="size-4 cursor-pointer accent-[#1F4D45]"
+                  className="size-4 cursor-pointer accent-[var(--primary)]"
                 />
-                <span className={`flex-1 text-sm ${item.done_at ? "text-[#64716D] line-through" : "text-[#252825]"}`}>
+                <span className={`flex-1 text-sm ${item.done_at ? "text-[var(--muted)] line-through" : "text-[var(--text)]"}`}>
                   {item.title}
                 </span>
                 {item.due_date && (
-                  <span className="rounded-md bg-[#F3F6F5] px-2 py-0.5 text-[11px] text-[#64716D]">{item.due_date}</span>
+                  <span className="rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{item.due_date}</span>
                 )}
               </div>
             ))}
@@ -492,17 +492,17 @@ export default function ProjectPage() {
         )}
       </section>
 
-      <div className="border-t border-[#E4E7E5] pt-4 text-xs">
+      <div className="border-t border-[var(--line)] pt-4 text-xs">
         {!deleting ? (
-          <button onClick={() => setDeleting(true)} className="text-[#64716D] hover:text-[#B4422D]">
+          <button onClick={() => setDeleting(true)} className="text-[var(--muted)] hover:text-[var(--danger)]">
             Delete project…
           </button>
         ) : (
           <div className="flex items-center gap-2">
-            <button onClick={remove} className="rounded-lg bg-[#B4422D] px-3 py-1.5 font-medium text-white">
+            <button onClick={remove} className="rounded-lg bg-[var(--danger)] px-3 py-1.5 font-medium text-white">
               Confirm Delete
             </button>
-            <button onClick={() => setDeleting(false)} className="rounded-lg border border-[#E4E7E5] px-3 py-1.5">
+            <button onClick={() => setDeleting(false)} className="rounded-lg border border-[var(--line)] px-3 py-1.5">
               Cancel
             </button>
           </div>

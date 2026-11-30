@@ -28,12 +28,12 @@ export default function LoginPage() {
 
   return (
     <main
-      className="relative grid min-h-dvh place-items-center bg-[#0B2436] bg-cover bg-center p-5"
+      className="relative grid min-h-dvh place-items-center bg-[var(--navy)] bg-cover bg-center p-5"
       style={{ backgroundImage: "url('/brand/login-ocean.jpg')" }}
     >
-      <div className="pointer-events-none absolute inset-0 bg-[#071826]/25" />
+      <div className="pointer-events-none absolute inset-0 bg-[var(--navy)]/25" />
 
-      <div className="relative z-10 w-full max-w-[400px] rounded-[24px] border border-[#B69B6C]/35 bg-[#0B2436]/88 px-8 py-10 text-center shadow-[0_24px_70px_rgba(4,14,24,0.65)] backdrop-blur-md sm:px-10 sm:py-12">
+      <div className="relative z-10 w-full max-w-[400px] rounded-[24px] border border-[var(--sun-strong)]/35 bg-[var(--navy)]/88 px-8 py-10 text-center shadow-[0_24px_70px_rgba(4,14,24,0.65)] backdrop-blur-md sm:px-10 sm:py-12">
         <div className="flex flex-col items-center">
           <img
             src="/brand/helm-logo.png"
@@ -41,14 +41,14 @@ export default function LoginPage() {
             className="h-36 w-auto object-contain"
           />
 
-          <p className="mt-4 text-[12px] font-semibold uppercase tracking-[0.16em] leading-[1.65] text-[#EDF2F4]">
+          <p className="mt-4 text-[12px] font-semibold uppercase tracking-[0.16em] leading-[1.65] text-[var(--text)]">
             SMALL COURSE CORRECTIONS,
             <br />
             LIFE ON PURPOSE.
           </p>
 
           <svg viewBox="0 0 180 14" className="mt-4 h-3.5 w-36" aria-hidden>
-            <path d="M6 9 Q46 1 90 7 T174 4 Q134 11 90 9 T6 9 Z" fill="#C8A258" />
+            <path d="M6 9 Q46 1 90 7 T174 4 Q134 11 90 9 T6 9 Z" fill="var(--sun-strong)" />
           </svg>
         </div>
 
@@ -56,7 +56,7 @@ export default function LoginPage() {
           <button
             type="button"
             onClick={signInWithGoogle}
-            className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#FAF6EF] px-4 py-3.5 text-sm font-semibold text-[#0B2436] shadow-sm transition hover:bg-white"
+            className="flex w-full items-center justify-center gap-3 rounded-xl bg-[var(--primary-soft)] px-4 py-3.5 text-sm font-semibold text-[var(--navy)] shadow-sm transition hover:bg-white"
           >
             <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
               <path

@@ -140,12 +140,12 @@ export default function ReviewPage() {
   function renderWeekGrid(interactive: boolean) {
     const weekDates = Array.from({ length: 7 }, (_, i) => addDays(nextMon, i));
     return (
-      <div className="overflow-x-auto rounded-xl border border-[#E4E7E5] bg-white">
+      <div className="overflow-x-auto rounded-xl border border-[var(--line)] bg-white">
         <div className="min-w-[680px]">
-          <div className="grid grid-cols-[54px_repeat(7,1fr)] border-b border-[#E4E7E5] bg-[#FAFAF8] text-center text-xs font-semibold text-[#0B2436]">
-            <div className="p-2 text-[#64716D]">Time</div>
+          <div className="grid grid-cols-[54px_repeat(7,1fr)] border-b border-[var(--line)] bg-[var(--surface)] text-center text-xs font-semibold text-[var(--navy)]">
+            <div className="p-2 text-[var(--muted)]">Time</div>
             {weekDates.map((d, i) => (
-              <div key={d} className="border-l border-[#E4E7E5] p-2">
+              <div key={d} className="border-l border-[var(--line)] p-2">
                 {DAY_LABELS[i]} {d.slice(8)}
               </div>
             ))}
@@ -153,8 +153,8 @@ export default function ReviewPage() {
           {HOURS.map((hr, hIdx) => {
             const hour24 = hIdx + 6;
             return (
-              <div key={hr} className="grid min-h-11 grid-cols-[54px_repeat(7,1fr)] border-b border-[#EEF0F1]">
-                <div className="pr-2 pt-1 text-right text-[11px] text-[#64716D]">{hr}</div>
+              <div key={hr} className="grid min-h-11 grid-cols-[54px_repeat(7,1fr)] border-b border-[var(--line)]">
+                <div className="pr-2 pt-1 text-right text-[11px] text-[var(--muted)]">{hr}</div>
                 {weekDates.map((d) => {
                   const dayEvents = nextEvents.filter(
                     (e) => e.start?.startsWith(d) && !e.all_day && new Date(e.start).getHours() === hour24,
@@ -166,14 +166,14 @@ export default function ReviewPage() {
                     <div
                       key={d}
                       onClick={() => interactive && placePileItem(d, hour24)}
-                      className={`space-y-1 border-l border-[#EEF0F1] p-1 ${
-                        interactive ? "cursor-pointer hover:bg-[#EAF1EF]/50" : ""
+                      className={`space-y-1 border-l border-[var(--line)] p-1 ${
+                        interactive ? "cursor-pointer hover:bg-[var(--primary-soft)]/50" : ""
                       }`}
                     >
                       {dayEvents.map((e) => (
                         <div
                           key={e.id}
-                          className="truncate rounded border-l-2 border-[#B69B6C] bg-[#F8F5EF] px-1.5 py-0.5 text-[11px] font-medium text-[#0B2436]"
+                          className="truncate rounded border-l-2 border-[var(--sun-strong)] bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--navy)]"
                         >
                           {e.title}
                         </div>
@@ -181,7 +181,7 @@ export default function ReviewPage() {
                       {dayBlocks.map((b) => (
                         <div
                           key={b.id}
-                          className="truncate rounded border-l-2 border-[#1F4D45] bg-[#EAF1EF] px-1.5 py-0.5 text-[11px] font-medium text-[#1F4D45]"
+                          className="truncate rounded border-l-2 border-[var(--primary)] bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--primary)]"
                         >
                           {b.name}
                         </div>
@@ -199,16 +199,16 @@ export default function ReviewPage() {
 
   return (
     <div className="space-y-6 pb-10">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E7E5] pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
         <div>
-          <h1 className="font-serif text-[26px] font-semibold tracking-tight text-[#0B2436]">Weekly Review</h1>
-          <p className="text-xs text-[#64716D]">Week of {nextMon} (Mon–Sun)</p>
+          <h1 className="text-[26px] font-semibold tracking-tight text-[var(--navy)]">Weekly Review</h1>
+          <p className="text-xs text-[var(--muted)]">Week of {nextMon} (Mon–Sun)</p>
         </div>
         <div className="flex items-center gap-2">
-          {pausedMsg && <span className="text-xs font-medium text-[#1F4D45]">✓ {pausedMsg}</span>}
+          {pausedMsg && <span className="text-xs font-medium text-[var(--primary)]">✓ {pausedMsg}</span>}
           <button
             onClick={pauseAndSave}
-            className="rounded-full border border-[#E4E7E5] bg-[#F8F8F6] px-3.5 py-1.5 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5]"
+            className="rounded-full border border-[var(--line)] bg-[var(--surface-muted)] px-3.5 py-1.5 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
           >
             Pause &amp; Save
           </button>
@@ -227,13 +227,13 @@ export default function ReviewPage() {
                 onClick={() => setStep(n)}
                 className={`flex shrink-0 items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
                   active
-                    ? "border-[#1F4D45] bg-white font-semibold text-[#0B2436] shadow-xs"
-                    : "border-transparent bg-[#FAFAF8] text-[#64716D] hover:text-[#0B2436]"
+                    ? "border-[var(--primary)] bg-white font-semibold text-[var(--navy)] shadow-xs"
+                    : "border-transparent bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--navy)]"
                 }`}
               >
                 <span
                   className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${
-                    active ? "bg-[#1F4D45] text-white" : done ? "bg-[#B69B6C] text-white" : "bg-[#E4E7E5] text-[#0B2436]"
+                    active ? "bg-[var(--primary)] text-white" : done ? "bg-[var(--sun-strong)] text-white" : "bg-[var(--line)] text-[var(--navy)]"
                   }`}
                 >
                   {n}
@@ -244,32 +244,32 @@ export default function ReviewPage() {
           })}
         </nav>
 
-        <section className="rounded-2xl border border-[#E4E7E5] bg-white p-6">
+        <section className="rounded-2xl border border-[var(--line)] bg-white p-6">
           {step === 1 && (
             <div className="space-y-4">
-              <h2 className="font-serif text-xl font-semibold text-[#0B2436]">1. Life Plan, Resolutions &amp; Vision</h2>
-              <div className="rounded-xl border border-[#E4E7E5] border-l-4 border-l-[#B69B6C] bg-[#FAFAF8] p-4">
-                <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#64716D]">
+              <h2 className="text-xl font-semibold text-[var(--navy)]">1. Life Plan, Resolutions &amp; Vision</h2>
+              <div className="rounded-xl border border-[var(--line)] border-l-4 border-l-[var(--sun-strong)] bg-[var(--surface)] p-4">
+                <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
                   Think &amp; Grow Rich — Financial Focus
                 </div>
-                <p className="font-serif text-sm leading-relaxed text-[#0B2436]">
+                <p className="text-sm leading-relaxed text-[var(--navy)]">
                   {tgrDoc?.body ? stripHtml(tgrDoc.body).slice(0, 320) : "Define your Financial Focus in Life Plan."}
                 </p>
               </div>
-              <div className="rounded-xl border border-[#E4E7E5] bg-white p-4">
+              <div className="rounded-xl border border-[var(--line)] bg-white p-4">
                 <div className="mb-1 flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[#64716D]">Mission &amp; Resolutions</span>
-                  <span className="rounded-full bg-[#EAF1EF] px-2.5 py-0.5 text-[11px] font-medium text-[#1F4D45]">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Mission &amp; Resolutions</span>
+                  <span className="rounded-full bg-[var(--primary-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--primary)]">
                     {areas.length} Areas
                   </span>
                 </div>
-                <p className="text-sm leading-relaxed text-[#252825]">
+                <p className="text-sm leading-relaxed text-[var(--text)]">
                   {resDoc?.body ? stripHtml(resDoc.body).slice(0, 320) : "Add your Mission & Resolutions in Life Plan."}
                 </p>
               </div>
               <Link
                 href="/areas"
-                className="inline-flex rounded-lg border border-[#E4E7E5] px-3.5 py-2 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5]"
+                className="inline-flex rounded-lg border border-[var(--line)] px-3.5 py-2 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
               >
                 Open Full Life Plan →
               </Link>
@@ -279,17 +279,17 @@ export default function ReviewPage() {
           {step === 2 && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-serif text-xl font-semibold text-[#0B2436]">2. Gather All Loose Ends</h2>
+                <h2 className="text-xl font-semibold text-[var(--navy)]">2. Gather All Loose Ends</h2>
                 <div className="flex gap-1.5">
                   <button
                     onClick={() => openCapture("voice")}
-                    className="rounded-full border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-1 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5]"
+                    className="rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
                   >
                     🎤 Voice
                   </button>
                   <button
                     onClick={() => openCapture("photo")}
-                    className="rounded-full border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-1 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5]"
+                    className="rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
                   >
                     📷 Photo
                   </button>
@@ -301,19 +301,19 @@ export default function ReviewPage() {
                   onChange={(e) => setLooseText(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && addLoose()}
                   placeholder="Add loose paper, thought, or leftover item…"
-                  className="flex-1 rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] px-3.5 py-2 text-sm outline-none focus:border-[#1F4D45] focus:bg-white"
+                  className="flex-1 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2 text-sm outline-none focus:border-[var(--primary)] focus:bg-white"
                 />
-                <button onClick={addLoose} className="rounded-xl bg-[#1F4D45] px-4 py-2 text-xs font-medium text-white">
+                <button onClick={addLoose} className="rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white">
                   + Add
                 </button>
               </div>
               <div className="space-y-2">
                 {inboxItems.map((i) => (
-                  <div key={i.id} className="rounded-xl border border-[#E4E7E5] px-3.5 py-2.5 text-sm text-[#252825]">
+                  <div key={i.id} className="rounded-xl border border-[var(--line)] px-3.5 py-2.5 text-sm text-[var(--text)]">
                     {i.title}
                   </div>
                 ))}
-                {inboxItems.length === 0 && <p className="text-sm text-[#64716D]">Inbox is clear.</p>}
+                {inboxItems.length === 0 && <p className="text-sm text-[var(--muted)]">Inbox is clear.</p>}
               </div>
             </div>
           )}
@@ -321,11 +321,11 @@ export default function ReviewPage() {
           {step === 3 && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-serif text-xl font-semibold text-[#0B2436]">3. Process Notes for Missed Actions</h2>
+                <h2 className="text-xl font-semibold text-[var(--navy)]">3. Process Notes for Missed Actions</h2>
                 <button
                   onClick={scanNotes}
                   disabled={scanning}
-                  className="rounded-full border border-[#B69B6C] bg-[#F8F5EF] px-4 py-1.5 text-xs font-medium text-[#0B2436] hover:opacity-90 disabled:opacity-50"
+                  className="rounded-full border border-[var(--sun-strong)] bg-[var(--primary-soft)] px-4 py-1.5 text-xs font-medium text-[var(--navy)] hover:opacity-90 disabled:opacity-50"
                 >
                   {scanning ? "Scanning…" : "✦ Ask Helm to Scan Notes"}
                 </button>
@@ -333,21 +333,21 @@ export default function ReviewPage() {
               {aiActions.length > 0 && (
                 <div className="space-y-2">
                   {aiActions.map((act, idx) => (
-                    <div key={idx} className="flex items-center justify-between gap-3 rounded-xl border border-[#B69B6C]/50 bg-[#F8F5EF]/60 px-4 py-2.5 text-sm">
-                      <span className="text-[#0B2436]">{act}</span>
+                    <div key={idx} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sun-strong)]/50 bg-[var(--primary-soft)]/60 px-4 py-2.5 text-sm">
+                      <span className="text-[var(--navy)]">{act}</span>
                       <div className="flex shrink-0 gap-1.5">
                         <button
                           onClick={async () => {
                             await mutate(db().from("items").insert({ title: act }));
                             setAiActions((prev) => prev.filter((_, i) => i !== idx));
                           }}
-                          className="rounded-lg bg-[#1F4D45] px-2.5 py-1 text-xs font-medium text-white"
+                          className="rounded-lg bg-[var(--primary)] px-2.5 py-1 text-xs font-medium text-white"
                         >
                           Add to Pile
                         </button>
                         <button
                           onClick={() => setAiActions((prev) => prev.filter((_, i) => i !== idx))}
-                          className="rounded-lg border border-[#E4E7E5] bg-white px-2.5 py-1 text-xs text-[#64716D]"
+                          className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1 text-xs text-[var(--muted)]"
                         >
                           Ignore
                         </button>
@@ -358,28 +358,28 @@ export default function ReviewPage() {
               )}
               <div className="space-y-2">
                 {notes.slice(0, 6).map((n) => (
-                  <div key={n.id} className="rounded-xl border border-[#E4E7E5] px-4 py-3">
-                    <div className="text-sm font-semibold text-[#0B2436]">{n.title}</div>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-[#64716D]">{stripHtml(n.body) || "Empty note"}</p>
+                  <div key={n.id} className="rounded-xl border border-[var(--line)] px-4 py-3">
+                    <div className="text-sm font-semibold text-[var(--navy)]">{n.title}</div>
+                    <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted)]">{stripHtml(n.body) || "Empty note"}</p>
                   </div>
                 ))}
-                {notes.length === 0 && <p className="text-sm text-[#64716D]">No recent notes.</p>}
+                {notes.length === 0 && <p className="text-sm text-[var(--muted)]">No recent notes.</p>}
               </div>
             </div>
           )}
 
           {step === 4 && (
             <div className="space-y-3">
-              <h2 className="font-serif text-xl font-semibold text-[#0B2436]">4. Past Week’s Meetings</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">4. Past Week’s Meetings</h2>
               {pastEvents.length === 0 ? (
-                <p className="text-sm text-[#64716D]">No past Google Calendar meetings loaded.</p>
+                <p className="text-sm text-[var(--muted)]">No past Google Calendar meetings loaded.</p>
               ) : (
                 pastEvents.map((e) => (
-                  <div key={e.id} className="flex items-center justify-between rounded-xl border border-[#E4E7E5] px-4 py-3 text-sm">
-                    <span className="font-medium text-[#0B2436]">{e.title}</span>
+                  <div key={e.id} className="flex items-center justify-between rounded-xl border border-[var(--line)] px-4 py-3 text-sm">
+                    <span className="font-medium text-[var(--navy)]">{e.title}</span>
                     <button
                       onClick={() => mutate(db().from("items").insert({ title: `Follow up: ${e.title}` }))}
-                      className="rounded-lg border border-[#E4E7E5] px-3 py-1 text-xs font-medium text-[#0B2436] hover:bg-[#F3F6F5]"
+                      className="rounded-lg border border-[var(--line)] px-3 py-1 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
                     >
                       + Add Follow-up
                     </button>
@@ -391,16 +391,16 @@ export default function ReviewPage() {
 
           {step === 5 && (
             <div className="space-y-3">
-              <h2 className="font-serif text-xl font-semibold text-[#0B2436]">5. Upcoming Meetings</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">5. Upcoming Meetings</h2>
               {nextEvents.length === 0 ? (
-                <p className="text-sm text-[#64716D]">No upcoming Google Calendar meetings loaded.</p>
+                <p className="text-sm text-[var(--muted)]">No upcoming Google Calendar meetings loaded.</p>
               ) : (
                 nextEvents.map((e) => (
-                  <div key={e.id} className="flex items-center justify-between rounded-xl border border-[#E4E7E5] px-4 py-3 text-sm">
-                    <span className="font-medium text-[#0B2436]">{e.title}</span>
+                  <div key={e.id} className="flex items-center justify-between rounded-xl border border-[var(--line)] px-4 py-3 text-sm">
+                    <span className="font-medium text-[var(--navy)]">{e.title}</span>
                     <button
                       onClick={() => mutate(db().from("items").insert({ title: `Prep: ${e.title}` }))}
-                      className="rounded-lg bg-[#1F4D45] px-3 py-1 text-xs font-medium text-white"
+                      className="rounded-lg bg-[var(--primary)] px-3 py-1 text-xs font-medium text-white"
                     >
                       + Add Prep Task
                     </button>
@@ -412,7 +412,7 @@ export default function ReviewPage() {
 
           {step === 6 && (
             <div className="space-y-3">
-              <h2 className="font-serif text-xl font-semibold text-[#0B2436]">6. Review Projects</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">6. Review Projects</h2>
               {activeProjects.map((p) => {
                 const pItems = items.filter((i) => i.project_id === p.id);
                 const done = pItems.filter((i) => i.done_at).length;
@@ -421,54 +421,54 @@ export default function ReviewPage() {
                   <Link
                     key={p.id}
                     href={`/projects/${p.id}`}
-                    className="block rounded-xl border border-[#E4E7E5] p-4 transition hover:border-[#1F4D45]"
+                    className="block rounded-xl border border-[var(--line)] p-4 transition hover:border-[var(--primary)]"
                   >
                     <div className="mb-2 flex items-center justify-between">
-                      <span className="font-medium text-[#0B2436]">{p.title}</span>
-                      <span className="rounded-full bg-[#EAF1EF] px-2.5 py-0.5 text-xs font-semibold text-[#1F4D45]">
+                      <span className="font-medium text-[var(--navy)]">{p.title}</span>
+                      <span className="rounded-full bg-[var(--primary-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--primary)]">
                         {done}/{pItems.length} ({pct}%)
                       </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#F3F6F5]">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--primary-soft)]">
                       <div
                         className="h-full rounded-full"
                         style={{
                           width: `${pct}%`,
-                          background: "linear-gradient(90deg, #DCD5C3 0%, #B69B6C 50%, #1F4D45 100%)",
+                          background: "linear-gradient(90deg, var(--line-strong) 0%, var(--sun-strong) 50%, var(--primary) 100%)",
                         }}
                       />
                     </div>
                   </Link>
                 );
               })}
-              {activeProjects.length === 0 && <p className="text-sm text-[#64716D]">No active projects.</p>}
+              {activeProjects.length === 0 && <p className="text-sm text-[var(--muted)]">No active projects.</p>}
             </div>
           )}
 
           {step === 7 && (
             <div className="space-y-3">
-              <h2 className="font-serif text-xl font-semibold text-[#0B2436]">7. Someday / Maybe</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">7. Someday / Maybe</h2>
               {unscheduledItems.length === 0 ? (
-                <p className="text-sm text-[#64716D]">No parked items.</p>
+                <p className="text-sm text-[var(--muted)]">No parked items.</p>
               ) : (
                 unscheduledItems.map((i) => {
                   const daysOld = Math.max(0, Math.round((Date.now() - new Date(i.created_at).getTime()) / 86400000));
                   return (
-                    <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4E7E5] px-4 py-3 text-sm">
+                    <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] px-4 py-3 text-sm">
                       <div>
-                        <div className="font-medium text-[#0B2436]">{i.title}</div>
-                        <div className="text-[11px] text-[#64716D]">Parked {daysOld}d ago</div>
+                        <div className="font-medium text-[var(--navy)]">{i.title}</div>
+                        <div className="text-[11px] text-[var(--muted)]">Parked {daysOld}d ago</div>
                       </div>
                       <div className="flex gap-1.5">
                         <button
                           onClick={() => mutate(db().from("items").update({ due_date: nextMon }).eq("id", i.id))}
-                          className="rounded-lg bg-[#1F4D45] px-3 py-1 text-xs font-medium text-white"
+                          className="rounded-lg bg-[var(--primary)] px-3 py-1 text-xs font-medium text-white"
                         >
                           Activate This Week
                         </button>
                         <button
                           onClick={() => mutate(db().from("items").delete().eq("id", i.id))}
-                          className="rounded-lg border border-[#E4E7E5] px-2.5 py-1 text-xs text-[#B4422D]"
+                          className="rounded-lg border border-[var(--line)] px-2.5 py-1 text-xs text-[var(--danger)]"
                         >
                           Discard
                         </button>
@@ -483,25 +483,25 @@ export default function ReviewPage() {
           {step === 8 && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-serif text-xl font-semibold text-[#0B2436]">8. Chunk &amp; Calendar (Mon–Sun)</h2>
+                <h2 className="text-xl font-semibold text-[var(--navy)]">8. Chunk &amp; Calendar (Mon–Sun)</h2>
                 <button
                   onClick={() =>
                     openAskHelm(
                       `Suggest where to fit these unscheduled actions into next week (${nextMon} to ${nextSun}): ${unscheduledItems.map((i) => i.title).join(", ")}`,
                     )
                   }
-                  className="rounded-full border border-[#B69B6C] bg-[#F8F5EF] px-3.5 py-1 text-xs font-medium text-[#0B2436]"
+                  className="rounded-full border border-[var(--sun-strong)] bg-[var(--primary-soft)] px-3.5 py-1 text-xs font-medium text-[var(--navy)]"
                 >
                   ✦ Suggest Fit
                 </button>
               </div>
               <div className="grid gap-4 xl:grid-cols-[220px_1fr]">
-                <div className="space-y-2 rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-3">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#64716D]">
+                <div className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                     Unscheduled Pile ({unscheduledItems.length})
                   </div>
                   {unscheduledItems.length === 0 ? (
-                    <p className="text-xs text-[#64716D]">All actions scheduled.</p>
+                    <p className="text-xs text-[var(--muted)]">All actions scheduled.</p>
                   ) : (
                     unscheduledItems.map((i) => (
                       <button
@@ -509,8 +509,8 @@ export default function ReviewPage() {
                         onClick={() => setSelectedPileId(i.id)}
                         className={`w-full rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition ${
                           selectedPileId === i.id
-                            ? "border-[#1F4D45] bg-[#EAF1EF] text-[#0B2436]"
-                            : "border-[#E4E7E5] bg-white text-[#252825] hover:border-[#1F4D45]"
+                            ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--navy)]"
+                            : "border-[var(--line)] bg-white text-[var(--text)] hover:border-[var(--primary)]"
                         }`}
                       >
                         {i.title}
@@ -525,13 +525,13 @@ export default function ReviewPage() {
 
           {step === 9 && (
             <div className="space-y-4">
-              <h2 className="font-serif text-xl font-semibold text-[#0B2436]">9. Full Week &amp; Launch (Mon–Sun)</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">9. Full Week &amp; Launch (Mon–Sun)</h2>
               {renderWeekGrid(false)}
               <div className="flex justify-end">
                 <Link
                   href="/actions"
                   onClick={() => window.localStorage.removeItem(STORAGE_KEY)}
-                  className="rounded-xl bg-[#1F4D45] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#286459]"
+                  className="rounded-xl bg-[var(--primary)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--primary-hover)]"
                 >
                   Set Week in Motion ✓
                 </Link>
@@ -539,19 +539,19 @@ export default function ReviewPage() {
             </div>
           )}
 
-          <div className="mt-6 flex items-center justify-between border-t border-[#E4E7E5] pt-4">
+          <div className="mt-6 flex items-center justify-between border-t border-[var(--line)] pt-4">
             <button
               onClick={() => setStep((s) => Math.max(1, s - 1))}
               disabled={step === 1}
-              className="rounded-lg border border-[#E4E7E5] px-3.5 py-1.5 text-xs font-medium text-[#0B2436] disabled:opacity-30"
+              className="rounded-lg border border-[var(--line)] px-3.5 py-1.5 text-xs font-medium text-[var(--navy)] disabled:opacity-30"
             >
               ← Back
             </button>
-            <span className="text-xs text-[#64716D]">Step {step} of 9</span>
+            <span className="text-xs text-[var(--muted)]">Step {step} of 9</span>
             <button
               onClick={() => setStep((s) => Math.min(9, s + 1))}
               disabled={step === 9}
-              className="rounded-lg bg-[#1F4D45] px-4 py-1.5 text-xs font-medium text-white disabled:opacity-30"
+              className="rounded-lg bg-[var(--primary)] px-4 py-1.5 text-xs font-medium text-white disabled:opacity-30"
             >
               Next →
             </button>

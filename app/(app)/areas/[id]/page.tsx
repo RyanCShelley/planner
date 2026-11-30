@@ -111,23 +111,23 @@ export default function AreaPage() {
         </div>
       )}
 
-      <section className="space-y-2.5 rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-4">
+      <section className="space-y-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-[#64716D]">Roles in {area.name}</h2>
-          <span className="text-xs text-[#64716D]">{areaRoles.length}</span>
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Roles in {area.name}</h2>
+          <span className="text-xs text-[var(--muted)]">{areaRoles.length}</span>
         </div>
         <div className="flex flex-wrap gap-2">
           {areaRoles.map((r) => (
             <span
               key={r.id}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E4E7E5] bg-white px-3 py-1 text-sm font-medium text-[#0B2436]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white px-3 py-1 text-sm font-medium text-[var(--navy)]"
             >
               {r.name}
               <button
                 type="button"
                 onClick={() => removeRole(r.id)}
                 aria-label={`Remove ${r.name}`}
-                className="text-xs text-[#64716D] hover:text-[#B4422D]"
+                className="text-xs text-[var(--muted)] hover:text-[var(--danger)]"
               >
                 ×
               </button>
@@ -139,12 +139,12 @@ export default function AreaPage() {
             value={newRole}
             onChange={(e) => setNewRole(e.target.value)}
             placeholder={`Add a role under ${area.name}…`}
-            className="flex-1 rounded-lg border border-[#E4E7E5] bg-white px-3 py-1.5 text-sm text-[#252825] outline-none focus:border-[#1F4D45]"
+            className="flex-1 rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
           />
           <button
             type="submit"
             disabled={!newRole.trim()}
-            className="rounded-lg bg-[#1F4D45] px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+            className="rounded-lg bg-[var(--primary)] px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-40"
           >
             + Add Role
           </button>

@@ -1,5 +1,7 @@
 "use client";
 
+import { SlidersHorizontal } from "lucide-react";
+import { buttonClass } from "@/components/ui/button";
 import { useState } from "react";
 import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
@@ -116,26 +118,29 @@ export default function InboxPage() {
   }
 
   return (
-    <div className="lg:-m-8 lg:grid lg:h-[calc(100dvh-56px)] lg:grid-cols-[minmax(420px,1fr)_minmax(460px,1.15fr)] lg:overflow-hidden">
-    <div className="mx-auto max-w-3xl space-y-4 lg:w-full lg:max-w-none lg:overflow-y-auto lg:border-r lg:border-line lg:px-6 lg:py-6">
+    <div className="lg:-m-8 lg:grid lg:h-[calc(100dvh-64px)] lg:grid-cols-[minmax(420px,1fr)_minmax(460px,1.15fr)] lg:overflow-hidden">
+    <div className="mx-auto max-w-3xl space-y-4 lg:w-full lg:max-w-none lg:overflow-y-auto lg:border-r lg:border-line lg:px-6 lg:py-6 md:pt-2 lg:pt-6">
       <header className="relative flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{showAll ? "All Tasks" : "Inbox"}</h1>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold leading-8 text-navy">{showAll ? "All Tasks" : "Inbox"}</h1>
+          <p className="text-[13px] text-muted">{showAll ? "Every open task" : items.length ? `${items.length} to process` : "Nothing to process"}</p>
+        </div>
         <div className="flex items-center gap-2">
         <GroupToggle mode={groupMode} onChange={setGroupMode} />
         <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}
-          className="min-h-11 min-w-11 rounded-xl border border-line bg-surface px-3 text-sm">Options</button>
+          className={buttonClass("secondary", "md", "h-11 md:h-10")}><SlidersHorizontal className="size-4" aria-hidden="true" />Options</button>
         </div>
         {menuOpen && (
-          <div className="absolute right-0 top-full z-20 mt-1 grid min-w-44 rounded-xl border border-line bg-surface p-1 shadow-xl">
-            <button className="min-h-11 px-3 text-left text-sm" type="button" onClick={() => {
+          <div className="absolute right-0 top-full z-20 mt-1 grid min-w-52 rounded-[var(--radius-card)] border border-line bg-white p-1 shadow-[0_12px_32px_rgba(11,36,54,0.14)]">
+            <button className="min-h-11 rounded-[var(--radius-control)] px-3 text-left text-sm font-medium text-navy hover:bg-surface-muted" type="button" onClick={() => {
               setShowAll(!showAll);
               setMenuOpen(false);
             }}>{showAll ? "Show Inbox" : "All Tasks"}</button>
-            <button className="min-h-11 px-3 text-left text-sm" type="button" onClick={() => {
+            <button className="min-h-11 rounded-[var(--radius-control)] px-3 text-left text-sm font-medium text-navy hover:bg-surface-muted" type="button" onClick={() => {
               setBulkOpen(true);
               setMenuOpen(false);
             }}>Bulk Capture</button>
-            <button className="min-h-11 px-3 text-left text-sm disabled:opacity-50" type="button"
+            <button className="min-h-11 rounded-[var(--radius-control)] px-3 text-left text-sm font-medium text-navy hover:bg-surface-muted disabled:opacity-50" type="button"
               disabled={!inbox.length || organizing || applying} onClick={() => void organize()}>Organize Inbox with Helm</button>
           </div>
         )}
@@ -143,14 +148,14 @@ export default function InboxPage() {
 
       {showAll && (
         <select aria-label="Filter by area" value={areaFilter} onChange={(event) => setAreaFilter(event.target.value)}
-          className="min-h-11 max-w-full rounded-lg border border-line bg-surface px-3 text-base">
+          className="min-h-11 max-w-full rounded-[var(--radius-control)] border border-line bg-white px-3 text-base">
           <option value="">All areas</option>
           {areas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
         </select>
       )}
 
       {bulkOpen && (
-        <form onSubmit={saveBulk} className="space-y-3 rounded-xl border border-line bg-surface p-4">
+        <form onSubmit={saveBulk} className="space-y-3 rounded-[var(--radius-card)] border border-line bg-white p-4">
           <label className="block text-sm font-semibold">
             Bulk Capture
             <textarea rows={5} value={bulkText} onChange={(event) => setBulkText(event.target.value)}
@@ -164,7 +169,7 @@ export default function InboxPage() {
             </label>
             <button type="button" disabled={bulkSaving} onClick={() => setBulkOpen(false)} className="min-h-11 px-3 text-sm">Close</button>
             <button type="submit" disabled={bulkSaving || extracting || !bulkText.trim()}
-              className="min-h-11 rounded-lg bg-button px-3 text-sm font-semibold text-white disabled:opacity-45">
+              className={buttonClass("primary", "lg")}>
               {bulkSaving ? "Saving…" : "Add to Inbox"}
             </button>
           </div>
@@ -173,7 +178,7 @@ export default function InboxPage() {
 
       {organizing && <p role="status" className="text-sm text-muted">Helm is organizing tasks…</p>}
       {proposed.length > 0 && (
-        <section className="space-y-2 rounded-xl border border-line bg-surface p-4" aria-label="Helm suggestions">
+        <section className="space-y-2 rounded-[var(--radius-card)] border border-line bg-white p-4" aria-label="Helm suggestions">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">Helm suggestions</h2>
             <button type="button" className="min-h-11 px-2 text-sm font-semibold text-button" disabled={applying}
