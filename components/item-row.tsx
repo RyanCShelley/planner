@@ -1,7 +1,10 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { CalendarClock, MoreHorizontal, Trash2 } from "lucide-react";
 import type { Area, Goal, Item } from "@/lib/types";
+import { deleteTask, moveTask, onDay, quickMoves, taskDragProps } from "@/lib/task-moves";
+import { useFinePointer, useTouch } from "@/lib/use-media-query";
 import { fmtLen, fmtTime, toHours } from "@/lib/blocks";
 import { dayLabel, today, toISO } from "@/lib/dates";
 import { completeItem, undoItemCompletion, useCompletedItems, useGoals } from "@/lib/data";
@@ -45,9 +48,28 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
     }
   }
 
+  // Mac: drag the row onto the calendar, Inbox, Today or an area. iPhone: swipe right to schedule, left to delete.
+  const fine = useFinePointer();
+  const touch = useTouch();
+  const movable = !select && !item.done_at;
+  const [scheduling, setScheduling] = useState(false);
+  const { dx, swipeProps } = useSwipe(movable && touch, {
+    right: () => setScheduling(true),
+    left: () => deleteTask(item),
+  });
+
   return (
-    <li aria-current={active ? "true" : undefined}
-      className={`flex min-h-11 items-center gap-1 px-1 sm:px-2 md:min-h-10 ${active ? "bg-primary-soft shadow-[inset_3px_0_0_var(--primary)]" : "hover:bg-surface-muted/60"}`}>
+    <li aria-current={active ? "true" : undefined} {...taskDragProps(item, movable && fine)} data-task-row={item.id}
+      className={`relative first:rounded-t-xl last:rounded-b-xl ${dx ? "overflow-hidden" : ""} ${movable && fine ? "cursor-grab active:cursor-grabbing" : ""}`}>
+      {dx !== 0 && (
+        <div aria-hidden="true" className={`absolute inset-0 flex items-center px-5 text-sm font-semibold text-white ${dx > 0 ? "justify-start bg-primary" : "justify-end bg-danger"}`}>
+          {dx > 0
+            ? <span className="flex items-center gap-2"><CalendarClock className="size-4" />Schedule</span>
+            : <span className="flex items-center gap-2">Delete<Trash2 className="size-4" /></span>}
+        </div>
+      )}
+      <div {...swipeProps} style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+        className={`group relative flex min-h-11 touch-pan-y items-center gap-1 px-1 sm:px-2 md:min-h-10 ${dx ? (active ? "" : "bg-surface") : "transition-transform"} ${active ? "bg-primary-soft shadow-[inset_3px_0_0_var(--primary)]" : "hover:bg-surface-muted/60"}`}>
       <label className="grid size-11 shrink-0 cursor-pointer place-items-center md:size-9">
         <input
           type="checkbox"
@@ -94,7 +116,168 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
           {scheduleLabel}
         </button>
       )}
+      {movable && <RowMenu item={item} />}
+      </div>
+      {scheduling && <ScheduleSheet item={item} onClose={() => setScheduling(false)} />}
     </li>
+  );
+}
+
+const SWIPE_AT = 80; // px past which a released swipe acts
+const SWIPE_MAX = 140;
+
+/**
+ * Horizontal swipe on a touch screen. The gesture only claims the touch once it is clearly sideways,
+ * so vertical scrolling is untouched; a short swipe snaps back, and a swipe never also opens the task.
+ */
+function useSwipe(enabled: boolean, on: { left: () => void; right: () => void }) {
+  const [dx, setDx] = useState(0);
+  const start = useRef<{ x: number; y: number; mode: "?" | "h" | "v" } | null>(null);
+  const swiped = useRef(false);
+  const dxRef = useRef(0);
+  const set = (value: number) => {
+    dxRef.current = value;
+    setDx(value);
+  };
+  if (!enabled) return { dx: 0, swipeProps: {} };
+  return {
+    dx,
+    swipeProps: {
+      onTouchStart: (event: React.TouchEvent) => {
+        const touch = event.touches[0];
+        start.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, mode: "?" } : null;
+      },
+      onTouchMove: (event: React.TouchEvent) => {
+        const s = start.current;
+        if (!s) return;
+        const touch = event.touches[0];
+        const mx = touch.clientX - s.x;
+        const my = touch.clientY - s.y;
+        if (s.mode === "?") {
+          if (Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.5) s.mode = "h";
+          else if (Math.abs(my) > 10) s.mode = "v";
+        }
+        if (s.mode === "h") set(Math.max(-SWIPE_MAX, Math.min(SWIPE_MAX, mx)));
+      },
+      onTouchEnd: () => {
+        const s = start.current;
+        start.current = null;
+        if (s?.mode !== "h") return;
+        swiped.current = true;
+        setTimeout(() => (swiped.current = false), 350);
+        const final = dxRef.current;
+        set(0);
+        if (final >= SWIPE_AT) on.right();
+        else if (final <= -SWIPE_AT) on.left();
+      },
+      onTouchCancel: () => {
+        start.current = null;
+        set(0);
+      },
+      onClickCapture: (event: React.MouseEvent) => {
+        if (swiped.current) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      },
+    },
+  };
+}
+
+const menuItem = "flex min-h-10 w-full items-center rounded-[var(--radius-control)] px-3 text-left text-sm font-medium text-navy hover:bg-surface-muted focus-visible:bg-surface-muted";
+
+/** The keyboard and mouse alternative to dragging: quick moves and delete. */
+function RowMenu({ item }: { item: Item }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", close);
+    ref.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  const pick = (action: () => void) => {
+    setOpen(false);
+    action();
+  };
+  return (
+    <div ref={ref} className="relative hidden shrink-0 md:block">
+      <button type="button" aria-label={`Move ${item.title}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}
+        className={`grid size-9 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-white hover:text-navy focus-visible:opacity-100 ${open ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}>
+        <MoreHorizontal className="size-4" aria-hidden="true" />
+      </button>
+      {open && (
+        <div role="menu" aria-label={`Move ${item.title}`}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            event.preventDefault();
+            const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+            const index = items.indexOf(document.activeElement as HTMLElement);
+            items[(index + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+          }}
+          className="absolute right-0 top-full z-30 mt-1 grid min-w-44 rounded-[var(--radius-card)] border border-line bg-white p-1 shadow-[0_12px_32px_rgba(11,36,54,0.14)]">
+          {quickMoves(item).map(({ label, patch }) => (
+            <button key={label} type="button" role="menuitem" className={menuItem}
+              onClick={() => pick(() => void moveTask(item, patch))}>{label}</button>
+          ))}
+          <div className="my-1 border-t border-line" />
+          <button type="button" role="menuitem" className={`${menuItem} gap-2 text-danger`} onClick={() => pick(() => deleteTask(item))}>
+            <Trash2 className="size-4" aria-hidden="true" />Delete
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** iPhone: the sheet a right swipe opens. */
+function ScheduleSheet({ item, onClose }: { item: Item; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [date, setDate] = useState(item.due_date ?? today());
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => dialog?.close();
+  }, []);
+  const pick = (action: () => Promise<unknown>) => {
+    onClose();
+    void action();
+  };
+  return (
+    <dialog ref={ref} aria-label={`Schedule ${item.title}`} onCancel={onClose}
+      onClick={(event) => event.target === event.currentTarget && onClose()}
+      className="mb-0 mt-auto w-full max-w-none rounded-t-[var(--radius-panel)] bg-white p-0 backdrop:bg-[var(--navy)]/40 md:m-auto md:max-w-sm md:rounded-[var(--radius-panel)]">
+      <div className="px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3">
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" />
+        <p className="mb-1 text-xs font-medium text-muted">Schedule</p>
+        <p className="mb-3 line-clamp-2 break-words text-[15px] font-semibold text-navy">{item.title}</p>
+        <div className="grid gap-1">
+          {quickMoves(item).map(({ label, patch }) => (
+            <button key={label} type="button" className={`${menuItem} min-h-12 text-[15px]`} onClick={() => pick(() => moveTask(item, patch))}>{label}</button>
+          ))}
+        </div>
+        <form className="mt-3 flex items-center gap-2 border-t border-line pt-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (date) pick(() => moveTask(item, onDay(date)));
+          }}>
+          <label className="min-w-0 flex-1 text-xs font-medium text-muted">
+            Pick a date
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)}
+              className="mt-1 block min-h-11 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 text-base text-navy" />
+          </label>
+          <button type="submit" disabled={!date} className="mt-5 min-h-11 rounded-[var(--radius-control)] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50">Set</button>
+        </form>
+        <button type="button" onClick={onClose} className="mt-2 min-h-11 w-full text-sm font-medium text-muted">Cancel</button>
+      </div>
+    </dialog>
   );
 }
 

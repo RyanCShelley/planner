@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, weekStart } from "./dates";
+import { usePendingDeletes } from "./pending-deletes";
 import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, Milestone, WeekFreeze, Item, LifePlanDoc, Note, Project, ScheduleRule } from "./types";
 
 export const db = () => createClient();
@@ -83,7 +84,9 @@ export function useItems(f: ItemFilter = {}) {
     },
     [f.inbox, f.areaId, f.goalId, f.open],
   );
-  return { items: rows ?? [], loading: rows === null, reload };
+  const hidden = usePendingDeletes();
+  const items = useMemo(() => (rows ?? []).filter((item) => !hidden.has(item.id)), [rows, hidden]);
+  return { items, loading: rows === null, reload };
 }
 
 export function useCompletedItems(todayOnly: boolean) {

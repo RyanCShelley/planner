@@ -10,6 +10,7 @@ import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { DayCalendar, useMediaQuery } from "@/components/day-calendar";
 import { changed, convertItemToNote, db, mutate, showError, useAreas, useItems, useProjects } from "@/lib/data";
 import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
+import { INBOX, moveTask, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
 
 export default function InboxPage() {
@@ -30,6 +31,8 @@ export default function InboxPage() {
   const [groupMode, setGroupMode] = useGroupMode("inbox");
   // On a Mac-sized screen the Inbox sits beside the calendar, as in Akiflow.
   const wide = useMediaQuery("(min-width: 1024px)");
+  // A task dragged here from the calendar (or elsewhere) goes back to the Inbox.
+  const inboxDrop = useTaskDrop((item) => void moveTask(item, INBOX, "Moved to Inbox"), { ignoreOwn: true });
 
   const inbox = openItems.filter((item) => !item.due_date && !item.block_id);
   const items = showAll ? openItems.filter((item) => !areaFilter || item.area_id === areaFilter) : inbox;
@@ -230,10 +233,13 @@ export default function InboxPage() {
         </section>
       )}
 
+      <div {...(showAll ? {} : inboxDrop.props)} aria-label="Inbox tasks"
+        className="rounded-xl data-[drop-over]:outline-2 data-[drop-over]:outline-offset-4 data-[drop-over]:outline-dashed data-[drop-over]:outline-primary">
       {loading ? <p role="status" className="text-sm text-muted">Loading tasks…</p> : (
         <ItemList items={items} areas={areas} onOpen={setEditing} activeId={editing?.id} grouped={groupMode === "area"}
           empty={showAll ? "No open tasks." : "Inbox is empty."} />
       )}
+      </div>
       <CompletedTasks areas={areas} onOpen={setEditing} activeId={editing?.id} />
       <ItemSheet item={editing} areas={areas} onClose={() => setEditing(null)} onSuggest={(item) => void organize(item)} />
     </div>

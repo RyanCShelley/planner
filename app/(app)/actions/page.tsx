@@ -10,6 +10,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Plus, Sparkles } from "lucide-react";
 import { db, mutate, openAskHelm, useAreas, useItems } from "@/lib/data";
 import { nextMonday, today } from "@/lib/dates";
+import { moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
 
 export default function TodayPage() {
@@ -31,6 +32,8 @@ export default function TodayPage() {
 
   const { areas } = useAreas();
   const { items } = useItems();
+  // A task dragged onto the list (say, from the calendar) becomes "today, any time".
+  const todayDrop = useTaskDrop((item) => void moveTask(item, onDay(t), "Moved to Today"), { ignoreOwn: true });
 
   const overdue = useMemo(
     () => items.filter((i) => !i.done_at && i.due_date && i.due_date < t),
@@ -64,7 +67,7 @@ export default function TodayPage() {
           </div>
         </div>
 
-        <div id="today-tasks" className={`${mobileTab === "tasks" ? "block" : "hidden"} flex-1 overflow-y-auto px-4 pb-6 pt-3 md:px-6 lg:block`}>
+        <div id="today-tasks" {...todayDrop.props} className={`${mobileTab === "tasks" ? "block" : "hidden"} flex-1 overflow-y-auto px-4 pb-6 pt-3 md:px-6 lg:block data-[drop-over]:bg-primary-soft/50`}>
           <form
             onSubmit={addQuickTask}
             className="mb-5 hidden h-11 items-center gap-2.5 rounded-[var(--radius-control)] border border-line bg-white px-3 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 lg:flex"
