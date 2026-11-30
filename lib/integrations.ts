@@ -71,6 +71,22 @@ export async function suggestTriage(text: string): Promise<TriageSuggestion> {
   return res.json();
 }
 
+/** Tidy a raw dictation into clean capture lines. Returns null when the cleanup call fails (the caller keeps the raw text). */
+export async function cleanDictation(text: string): Promise<string[] | null> {
+  try {
+    const res = await fetch("/api/ai/clean-dictation", {
+      method: "POST",
+      headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { lines?: string[] };
+    return data.lines?.length ? data.lines : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function triageBatch(items: { id: string; title: string }[]): Promise<TriageSuggestion[]> {
   const res = await fetch("/api/ai/triage-batch", {
     method: "POST",
