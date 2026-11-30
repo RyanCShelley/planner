@@ -51,6 +51,9 @@ export type Project = {
   goal?: string | null;
   start_date: string | null;
   finish_date: string | null;
+  /** Actions per week, or null when the weekly rhythm is off (the default). */
+  weekly_target: number | null;
+  created_at: string;
   status: ProjectStatus;
 };
 
@@ -61,8 +64,29 @@ export type Goal = {
   goal: string; // what do I want?
   purpose: string | null; // why do I want it?
   target_date: string | null;
+  /** When work on the goal began; pacing runs from here to target_date. */
+  start_date: string;
+  /** Actions per week, or null when the weekly rhythm is off (the default). */
+  weekly_target: number | null;
   status: "active" | "done" | "dropped";
 };
+
+export type Milestone = {
+  id: string;
+  project_id: string | null;
+  goal_id: string | null;
+  title: string;
+  sort: number;
+  due_date: string | null;
+  done_at: string | null;
+};
+
+export type WeekFreeze = { id: string; project_id: string | null; goal_id: string | null; week_start: string };
+
+export type Completion = { id: string; item_id: string | null; goal_id: string | null; project_id: string | null; area_id: string | null; completed_at: string };
+
+/** What milestones and a weekly rhythm hang off: a project (where Ryan plans) or a goal. */
+export type PaceOwner = { kind: "project" | "goal"; id: string; start: string; target: string | null; weeklyTarget: number | null };
 
 export type Capture = {
   id: string;

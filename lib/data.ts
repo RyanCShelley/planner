@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, weekStart } from "./dates";
-import type { Area, AreaFocus, AreaRole, Block, Capture, FocusNote, Goal, Item, LifePlanDoc, Note, Project, ScheduleRule } from "./types";
+import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, Milestone, WeekFreeze, Item, LifePlanDoc, Note, Project, ScheduleRule } from "./types";
 
 export const db = () => createClient();
 
@@ -161,6 +161,32 @@ export async function goalWeekProgress(itemId: string): Promise<GoalProgress | n
 export function useProjects() {
   const { rows, reload } = useTable<Project>("projects", () => db().from("projects").select("*").order("created_at"));
   return { projects: rows ?? [], loading: rows === null, reload };
+}
+
+export const ownerColumn = (owner: { kind: "project" | "goal" }) => (owner.kind === "project" ? "project_id" : "goal_id");
+
+/** Milestones for one project or goal, or for every one when none is given (the review). */
+export function useMilestones(owner?: { kind: "project" | "goal"; id: string }) {
+  const key = owner ? `${owner.kind}:${owner.id}` : "all";
+  const { rows, reload } = useTable<Milestone>("milestones", () => {
+    const q = db().from("milestones").select("*").order("sort").order("created_at");
+    return owner ? q.eq(ownerColumn(owner), owner.id) : q;
+  }, [key]);
+  return { milestones: rows ?? [], loading: rows === null, reload };
+}
+
+export function useWeekFreezes(owner: { kind: "project" | "goal"; id: string }) {
+  const { rows } = useTable<WeekFreeze>("week_freezes", () => db().from("week_freezes").select("*").eq(ownerColumn(owner), owner.id), [owner.kind, owner.id]);
+  return rows ?? [];
+}
+
+/** Completions for a project or goal since a local date (YYYY-MM-DD), from the completions log. */
+export function useCompletions(owner: { kind: "project" | "goal"; id: string }, since: string) {
+  const { rows } = useTable<Completion>("item_completions", () => {
+    const [y, m, d] = since.split("-").map(Number);
+    return db().from("item_completions").select("*").eq(ownerColumn(owner), owner.id).gte("completed_at", new Date(y, m - 1, d).toISOString());
+  }, [owner.kind, owner.id, since]);
+  return rows ?? [];
 }
 
 export function useGoals() {

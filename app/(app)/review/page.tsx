@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useItems, useLifePlanDocs, useNotes, useProjects } from "@/lib/data";
+import { db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useGoals, useItems, useLifePlanDocs, useMilestones, useNotes, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
 import { askHelm, fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 
@@ -52,6 +52,8 @@ export default function ReviewPage() {
 
   const { areas } = useAreas();
   const { items } = useItems({ open: false });
+  const { goals } = useGoals();
+  const { milestones } = useMilestones();
   const { projects } = useProjects();
   const { notes } = useNotes();
   const { docs } = useLifePlanDocs();
@@ -414,9 +416,14 @@ export default function ReviewPage() {
             <div className="space-y-3">
               <h2 className="text-xl font-semibold text-[var(--navy)]">6. Review Projects</h2>
               {activeProjects.map((p) => {
+                // Milestones are fixed goalposts; use them where the project (or its goals) has any, else done/total actions.
+                const goalIds = new Set(goals.filter((g) => g.project_id === p.id).map((g) => g.id));
+                const pMilestones = milestones.filter((m) => m.project_id === p.id || (m.goal_id !== null && goalIds.has(m.goal_id)));
                 const pItems = items.filter((i) => i.project_id === p.id);
-                const done = pItems.filter((i) => i.done_at).length;
-                const pct = pItems.length ? Math.round((done / pItems.length) * 100) : 0;
+                const byMilestones = pMilestones.length > 0;
+                const total = byMilestones ? pMilestones.length : pItems.length;
+                const done = byMilestones ? pMilestones.filter((m) => m.done_at).length : pItems.filter((i) => i.done_at).length;
+                const pct = total ? Math.round((done / total) * 100) : 0;
                 return (
                   <Link
                     key={p.id}
@@ -426,7 +433,7 @@ export default function ReviewPage() {
                     <div className="mb-2 flex items-center justify-between">
                       <span className="font-medium text-[var(--navy)]">{p.title}</span>
                       <span className="rounded-full bg-[var(--primary-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--primary)]">
-                        {done}/{pItems.length} ({pct}%)
+                        {done}/{total}{byMilestones ? " milestones" : ""} ({pct}%)
                       </span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--primary-soft)]">
@@ -434,7 +441,7 @@ export default function ReviewPage() {
                         className="h-full rounded-full"
                         style={{
                           width: `${pct}%`,
-                          background: "linear-gradient(90deg, var(--line-strong) 0%, var(--sun-strong) 50%, var(--primary) 100%)",
+                          background: "var(--primary)",
                         }}
                       />
                     </div>
