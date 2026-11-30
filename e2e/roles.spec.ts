@@ -18,11 +18,11 @@ test("a role gets an icon on its area page, and a task can be given that role", 
   await roles.getByRole("button", { name: "+ Add Role" }).click();
   await roles.getByRole("button", { name: `Icon for ${role}` }).click();
   const saved = page.waitForResponse((r) => r.url().includes("/rest/v1/area_roles") && r.request().method() === "PATCH");
-  await roles.getByRole("group", { name: `Icons for ${role}` }).getByRole("button", { name: "shield" }).click();
+  await roles.getByRole("group", { name: `Icons for ${role}` }).getByRole("button", { name: "Shield", exact: true }).click();
   expect((await saved).ok()).toBe(true);
   await page.reload();
   await page.getByRole("region", { name: "Roles" }).getByRole("button", { name: `Icon for ${role}` }).click();
-  await expect(page.getByRole("group", { name: `Icons for ${role}` }).getByRole("button", { name: "shield" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: `Icons for ${role}` }).getByRole("button", { name: "Shield", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   await page.goto("/actions");
   await rowButton(page, task).click();
@@ -43,6 +43,56 @@ test("a role gets an icon on its area page, and a task can be given that role", 
   await taskPanel(page).getByRole("button", { name: "Area: Family" }).click();
   await taskPanel(page).getByRole("group", { name: "Area" }).getByRole("button", { name: "Faith" }).click();
   await expect(taskPanel(page).getByRole("button", { name: `Role: ${role}` })).toHaveCount(0);
+});
+
+test("role and area icons can be searched by keyword or set to any emoji", async ({ page, context }, info) => {
+  const call = await rest(context);
+  const [faith] = await call<{ id: string }>("areas?name=eq.Faith&select=id");
+  const husband = uid("Husband");
+  const elder = uid("Elder");
+  await call("area_roles", [{ area_id: faith.id, name: husband }, { area_id: faith.id, name: elder }]);
+
+  await page.goto(`/areas/${faith.id}`);
+  const roles = page.getByRole("region", { name: "Roles" });
+  await roles.getByRole("button", { name: `Icon for ${husband}` }).click();
+  const picker = roles.getByRole("group", { name: `Icons for ${husband}` });
+  // Browsing shows the topic groups; the search narrows them by keyword.
+  await expect(picker.getByRole("heading", { name: "Family and people" })).toBeVisible();
+  if (info.project.name === "mac") await page.screenshot({ path: "test-results/screens/mac-icon-picker.png" });
+  await picker.getByRole("textbox", { name: "Search icons" }).fill("husband");
+  await expect(picker.getByRole("button", { name: "Gem", exact: true })).toBeVisible();
+  await expect(picker.getByRole("button", { name: "Church", exact: true })).toHaveCount(0);
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-icon-search.png` });
+  let saved = page.waitForResponse((r) => r.url().includes("/rest/v1/area_roles") && r.request().method() === "PATCH");
+  await picker.getByRole("button", { name: "Gem", exact: true }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(picker).toHaveCount(0);
+
+  // Any emoji typed or pasted into the search can be used.
+  await roles.getByRole("button", { name: `Icon for ${elder}` }).click();
+  const elderPicker = roles.getByRole("group", { name: `Icons for ${elder}` });
+  await elderPicker.getByRole("textbox", { name: "Search icons" }).fill("⛪");
+  saved = page.waitForResponse((r) => r.url().includes("/rest/v1/area_roles") && r.request().method() === "PATCH");
+  await elderPicker.getByRole("button", { name: "Use ⛪" }).click();
+  expect((await saved).ok()).toBe(true);
+
+  const stored = await call<{ name: string; icon: string }>(`area_roles?area_id=eq.${faith.id}&select=name,icon`);
+  expect(stored.find((r) => r.name === husband)?.icon).toBe("gem");
+  expect(stored.find((r) => r.name === elder)?.icon).toBe("⛪");
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Roles" }).getByRole("button", { name: `Icon for ${elder}` }).locator("text")).toHaveText("⛪");
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-role-emoji.png` });
+
+  // The area's own icon uses the same picker.
+  await page.getByRole("button", { name: "Change icon and color" }).click();
+  const areaPicker = page.getByRole("group", { name: "Icons for Faith" });
+  await areaPicker.getByRole("textbox", { name: "Search icons" }).fill("bible");
+  saved = page.waitForResponse((r) => r.url().includes("/rest/v1/areas") && r.request().method() === "PATCH");
+  await areaPicker.getByRole("button", { name: "Bible", exact: true }).click();
+  expect((await saved).ok()).toBe(true);
+  const [area] = await call<{ icon: string }>(`areas?id=eq.${faith.id}&select=icon`);
+  expect(area.icon).toBe("book-open");
+  await call(`areas?id=eq.${faith.id}`, { icon: "cross" }, "PATCH");
 });
 
 test("a project goal's role carries to new tasks in the project", async ({ page, context }) => {
