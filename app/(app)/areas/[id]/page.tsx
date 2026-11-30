@@ -2,10 +2,11 @@
 
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AreaIcon, ICON_CHOICES } from "@/lib/icons";
+import { AreaIcon } from "@/lib/icons";
+import { IconPicker } from "@/components/icon-picker";
 import { db, mutate, useAreaRoles, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
 import { GoalCard, ProjectCard } from "@/components/plan-ui";
-import { RoleChip } from "@/components/role-ui";
+import { RoleChip, RoleIconPicker } from "@/components/role-ui";
 import { AREA_COLORS, type Area, type Item } from "@/lib/types";
 import { QuickAdd } from "@/components/quick-add";
 import { ItemList } from "@/components/item-row";
@@ -28,6 +29,7 @@ export default function AreaPage() {
   const [name, setName] = useState("");
   const [newRole, setNewRole] = useState("");
   const [picker, setPicker] = useState(false);
+  const [pickingRole, setPickingRole] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [moveTo, setMoveTo] = useState<string>("");
   const [open, setOpen] = useState<Item | null>(null);
@@ -80,8 +82,15 @@ export default function AreaPage() {
         </div>
         {areaRoles.length === 0 && <p className="text-xs text-muted">The hats you wear in {area.name}.</p>}
         <div className="flex flex-wrap gap-2">
-          {areaRoles.map((r) => <RoleChip key={r.id} role={r} area={area} onRemove={() => void removeRole(r.id)} />)}
+          {areaRoles.map((r) => (
+            <RoleChip key={r.id} role={r} area={area} picking={pickingRole === r.id}
+              onTogglePick={() => setPickingRole(pickingRole === r.id ? null : r.id)} onRemove={() => void removeRole(r.id)} />
+          ))}
         </div>
+        {(() => {
+          const r = areaRoles.find((x) => x.id === pickingRole);
+          return r ? <RoleIconPicker key={r.id} role={r} area={area} onDone={() => setPickingRole(null)} /> : null;
+        })()}
         <form onSubmit={addRole} className="flex gap-2 pt-1">
           <input
             value={newRole}
@@ -134,18 +143,7 @@ export default function AreaPage() {
               />
             ))}
           </div>
-          <div className="grid grid-cols-9 gap-1">
-            {ICON_CHOICES.map((k) => (
-              <button
-                key={k}
-                onClick={() => update({ icon: k })}
-                aria-label={k}
-                className={`grid aspect-square place-items-center rounded-lg ${area.icon === k ? "bg-bg" : "hover:bg-bg/60"}`}
-              >
-                <AreaIcon icon={k} color={area.color} />
-              </button>
-            ))}
-          </div>
+          <IconPicker value={area.icon} color={area.color} label={`Icons for ${area.name}`} onPick={(icon) => void update({ icon })} />
         </div>
       )}
 

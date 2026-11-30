@@ -1,3 +1,5 @@
+import { LUCIDE, isEmoji } from "./icon-catalog";
+
 // Line icons for areas (from the prototype). "people" and "house" are the names the
 // step 1 seed uses; they map to the same drawings as "users" and "home".
 const P: Record<string, string> = {
@@ -25,9 +27,20 @@ const P: Record<string, string> = {
 P.users = P.people;
 P.home = P.house;
 
-export const ICON_CHOICES = Object.keys(P).filter((k) => k !== "users" && k !== "home");
-
+// An area or role icon: a built-in drawing, a lucide icon, or one emoji (rendered as text, so never as HTML).
+// Only the built-in drawings, which are constants above, go through dangerouslySetInnerHTML.
 export function AreaIcon({ icon, color, className = "size-5" }: { icon: string; color?: string; className?: string }) {
+  const style = color ? { color: `var(--area-${color})` } : undefined;
+  const builtIn = Object.hasOwn(P, icon);
+  const Lucide = !builtIn && Object.hasOwn(LUCIDE, icon) ? LUCIDE[icon] : null;
+  if (Lucide) return <Lucide className={className} strokeWidth={1.6} style={style} aria-hidden="true" />;
+  if (!builtIn && isEmoji(icon)) {
+    return (
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+        <text x="12" y="13" fontSize="19" textAnchor="middle" dominantBaseline="central">{icon}</text>
+      </svg>
+    );
+  }
   return (
     <svg
       viewBox="0 0 24 24"
@@ -37,9 +50,9 @@ export function AreaIcon({ icon, color, className = "size-5" }: { icon: string; 
       strokeWidth={1.6}
       strokeLinecap="round"
       strokeLinejoin="round"
-      style={color ? { color: `var(--area-${color})` } : undefined}
+      style={style}
       aria-hidden="true"
-      dangerouslySetInnerHTML={{ __html: P[icon] ?? P.house }}
+      dangerouslySetInnerHTML={{ __html: builtIn ? P[icon] : P.house }}
     />
   );
 }
