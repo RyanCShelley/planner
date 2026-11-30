@@ -1,5 +1,6 @@
 "use client";
 
+import { stripHtml } from "@/lib/text";
 import { useEffect, useMemo, useState } from "react";
 import { RichText } from "@/components/rich-text";
 import { db, mutate, openAskHelm, useAreas, useNotes } from "@/lib/data";
@@ -12,9 +13,6 @@ const KINDS: { id: "all" | NoteKind; label: string }[] = [
   { id: "reflection", label: "Reflection" },
 ];
 
-function stripHtml(html: string) {
-  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-}
 
 export default function NotesPage() {
   const { areas } = useAreas();
