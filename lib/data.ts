@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, Milestone, WeekFreeze, Item, LifePlanDoc, Note, Project, ScheduleRule } from "./types";
+import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, Milestone, WeekFreeze, Item, LifePlanDoc, Note, Project, ScheduleRule, UserSettings } from "./types";
 
 export const db = () => createClient();
 
@@ -87,6 +87,35 @@ export function useItems(f: ItemFilter = {}) {
   const hidden = usePendingDeletes();
   const items = useMemo(() => (rows ?? []).filter((item) => !hidden.has(item.id)), [rows, hidden]);
   return { items, loading: rows === null, reload };
+}
+
+/** Today's three for a day: the picked tasks, done or not, in their order. */
+export function useDayPicks(day: string) {
+  const { rows } = useTable<Item>("items", () => db().from("items").select("*").eq("picked_for", day).order("pick_rank"), [day]);
+  const hidden = usePendingDeletes();
+  return useMemo(() => (rows ?? []).filter((item) => !hidden.has(item.id)), [rows, hidden]);
+}
+
+export const MAX_PICKS = 3;
+
+/** Picks a task as one of the day's three, in the first free place; it moves to that day if it was elsewhere. */
+export async function pickForDay(item: Item, day: string, picks: Item[]) {
+  const taken = new Set(picks.filter((p) => p.id !== item.id).map((p) => p.pick_rank));
+  const rank = [1, 2, 3].find((n) => !taken.has(n));
+  if (!rank) return showError(`Today's three already has ${MAX_PICKS}. Remove one first.`), false;
+  const move = item.due_date === day ? {} : { due_date: day, block_id: null };
+  return mutate(db().from("items").update({ picked_for: day, pick_rank: rank, ...move }).eq("id", item.id));
+}
+
+export const unpick = (item: Item) => mutate(db().from("items").update({ picked_for: null, pick_rank: null }).eq("id", item.id));
+
+export function useUserSettings() {
+  const { rows } = useTable<UserSettings>("user_settings", () => db().from("user_settings").select("*"));
+  return rows?.[0] ?? null;
+}
+
+export async function saveUserSettings(patch: Partial<Omit<UserSettings, "user_id">>) {
+  return mutate(db().from("user_settings").upsert(patch, { onConflict: "user_id" }));
 }
 
 export function useCompletedItems(todayOnly: boolean) {

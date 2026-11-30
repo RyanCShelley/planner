@@ -24,9 +24,15 @@ export type Item = {
   priority: number | null;
   must: boolean;
   est_min?: number | null;
+  /** The day this task was picked as one of Today's three, and its place (1-3). */
+  picked_for?: string | null;
+  pick_rank?: number | null;
   done_at: string | null;
   created_at: string;
 };
+
+/** When the morning and evening prompts arrive (local time, HH:MM[:SS]) and whether they are on. */
+export type UserSettings = { user_id: string; daily_prompts: boolean; morning_time: string; evening_time: string };
 
 export type Part = "morning" | "afternoon" | "evening";
 

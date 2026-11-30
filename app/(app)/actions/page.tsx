@@ -7,8 +7,9 @@ import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { TodaySummary } from "@/components/today-summary";
 import { Segmented } from "@/components/ui/segmented";
-import { Plus, Sparkles } from "lucide-react";
-import { db, mutate, openAskHelm, useAreas, useItems } from "@/lib/data";
+import { Moon, Plus, Sparkles } from "lucide-react";
+import { CloseDay, TodayThree } from "@/components/today-three";
+import { db, mutate, openAskHelm, useAreas, useDayPicks, useItems } from "@/lib/data";
 import { nextMonday, today } from "@/lib/dates";
 import { moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
@@ -19,6 +20,12 @@ export default function TodayPage() {
   const [quickText, setQuickText] = useState("");
   const [openItem, setOpenItem] = useState<Item | null>(null);
   const [groupMode, setGroupMode] = useGroupMode("today");
+  const [closing, setClosing] = useState(false);
+
+  // The evening prompt links here with ?close=1.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("close") === "1") setClosing(true);
+  }, []);
 
   useEffect(() => {
     const saved = window.sessionStorage.getItem("helm:today:mobileTab");
@@ -35,14 +42,20 @@ export default function TodayPage() {
   // A task dragged onto the list (say, from the calendar) becomes "today, any time".
   const todayDrop = useTaskDrop((item) => void moveTask(item, onDay(t), "Moved to Today"), { ignoreOwn: true });
 
-  const overdue = useMemo(
+  // Today's three sit at the top and nowhere else on the page.
+  const picks = useDayPicks(t);
+  const pickIds = useMemo(() => new Set(picks.map((p) => p.id)), [picks]);
+  const overdueAll = useMemo(
     () => items.filter((i) => !i.done_at && i.due_date && i.due_date < t),
     [items, t],
   );
-  const todayItems = useMemo(
+  const todayAll = useMemo(
     () => items.filter((i) => !i.done_at && i.due_date === t),
     [items, t],
   );
+  const overdue = overdueAll.filter((i) => !pickIds.has(i.id));
+  const todayItems = todayAll.filter((i) => !pickIds.has(i.id));
+  const openPicks = picks.filter((p) => !p.done_at);
 
   const inboxCount = useMemo(() => items.filter((i) => !i.done_at && !i.due_date && !i.block_id).length, [items]);
   const timed = todayItems.filter((item) => item.due_time).sort((a, b) => a.due_time!.localeCompare(b.due_time!));
@@ -60,7 +73,7 @@ export default function TodayPage() {
       {/* Left pane: greeting, counts, and today's tasks */}
       <section className="flex min-h-0 flex-col lg:border-r lg:border-line">
         <div className="space-y-4 px-4 pb-2 pt-5 md:px-6 lg:pt-6">
-          <TodaySummary inboxCount={inboxCount} openToday={todayItems.length} overdue={overdue.length} dateLabel={fmtFullDate(t)} />
+          <TodaySummary inboxCount={inboxCount} openToday={todayAll.length} overdue={overdueAll.length} dateLabel={fmtFullDate(t)} />
           <div className="lg:hidden">
             <Segmented full label="Today view" value={mobileTab} onChange={switchMobileTab}
               options={[["tasks", "Tasks"], ["calendar", "Calendar"]] as const} />
@@ -84,12 +97,19 @@ export default function TodayPage() {
 
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {overdue.length + todayItems.length > 0 ? (
+              {overdueAll.length + todayAll.length > 0 ? (
                 <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-sm font-medium text-primary hover:bg-primary-soft lg:invisible"
                   onClick={() => openAskHelm("Help me plan my tasks for today.")}><Sparkles className="size-4" aria-hidden="true" />Plan today with Helm</button>
               ) : <span />}
-              <GroupToggle mode={groupMode} onChange={setGroupMode} />
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setClosing(true)}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-sm font-medium text-primary hover:bg-primary-soft">
+                  <Moon className="size-4" aria-hidden="true" />Close the day
+                </button>
+                <GroupToggle mode={groupMode} onChange={setGroupMode} />
+              </div>
             </div>
+            <TodayThree day={t} picks={picks} candidates={[...overdue, ...todayItems]} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} />
             {/* Grouped by area, today's tasks stay in time order (timed first) so the day can still be planned. */}
             {(groupMode === "area" ? [
               { label: "Overdue", tasks: overdue },
@@ -111,7 +131,7 @@ export default function TodayPage() {
                   }).eq("id", item.id))} />
               </section>
             ))}
-            {!overdue.length && !todayItems.length && <p className="text-sm text-muted">No tasks planned for today.</p>}
+            {!overdueAll.length && !todayAll.length && !picks.length && <p className="text-sm text-muted">No tasks planned for today.</p>}
             <div id="completed-today"><CompletedTasks areas={areas} onOpen={setOpenItem} activeId={openItem?.id} todayOnly /></div>
           </div>
         </div>
@@ -121,6 +141,10 @@ export default function TodayPage() {
         className={`${mobileTab === "calendar" ? "flex" : "hidden"} h-[calc(100dvh-330px)] min-h-[460px] bg-white lg:flex lg:h-full lg:min-h-0`} />
 
       <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
+      <CloseDay day={t} open={closing} items={[...openPicks, ...overdue, ...todayItems]} onClose={() => {
+        setClosing(false);
+        if (window.location.search.includes("close=1")) window.history.replaceState(null, "", "/actions");
+      }} />
     </div>
   );
 }
