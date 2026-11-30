@@ -12,7 +12,7 @@ test("a project can be created, given a title, and run through the 3-step Brain 
 
   await page.goto("/projects");
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
-  await page.getByRole("button", { name: "+ Project" }).first().click();
+  await page.getByRole("button", { name: /^New project in/ }).first().click();
   await page.waitForURL("**/projects/*");
 
   const titleInput = page.getByLabel("Project title");

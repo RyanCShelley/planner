@@ -16,7 +16,7 @@ test("Today quick-add creates a task and completing removes it", async ({ page }
     await page.getByRole("button", { name: "Today", exact: true }).click();
     await page.getByRole("button", { name: "Schedule", exact: true }).click();
   } else {
-    const input = page.getByPlaceholder("Add new task...");
+    const input = page.getByPlaceholder("Add a task for today");
     await input.fill(title);
     await input.press("Enter");
   }
@@ -29,7 +29,7 @@ test("Today quick-add creates a task and completing removes it", async ({ page }
 test("Calendar toggles between 24 Hour and Slots views", async ({ page }, info) => {
   await page.goto("/actions");
   if (info.project.name === "iphone") {
-    await page.getByRole("tab", { name: "Calendar" }).click();
+    await page.getByRole("group", { name: "Today view" }).getByRole("button", { name: "Calendar" }).click();
     await expect(page.getByRole("button", { name: "Agenda", exact: true })).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "24 Hour" }).click();
   }

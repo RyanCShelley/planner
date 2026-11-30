@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Area, Item } from "@/lib/types";
 import { AreaIcon } from "@/lib/icons";
+import { Segmented } from "./ui/segmented";
 
 /** The one visual identity for an area: its icon, its color and its name. Used on rows, headings and pickers. */
 export function AreaBadge({ area, size = "sm" }: { area: Area; size?: "sm" | "md" }) {
@@ -19,8 +20,8 @@ export function AreaBadge({ area, size = "sm" }: { area: Area; size?: "sm" | "md
 export function AreaPill({ area, id }: { area: Area; id?: string }) {
   return (
     <span id={id} title={area.name}
-      className="inline-block max-w-[9rem] shrink-0 truncate rounded-md px-2 py-0.5 text-xs font-medium leading-5 text-text"
-      style={{ backgroundColor: `color-mix(in srgb, var(--area-${area.color}) 28%, transparent)` }}>
+      className="inline-block max-w-[9rem] shrink-0 truncate rounded-md px-2 py-0.5 text-xs font-medium leading-5 text-navy"
+      style={{ backgroundColor: `color-mix(in srgb, var(--area-${area.color}) 16%, white)` }}>
       {area.name}
     </span>
   );
@@ -61,14 +62,5 @@ export function useGroupMode(view: string): [GroupMode, (mode: GroupMode) => voi
 }
 
 export function GroupToggle({ mode, onChange }: { mode: GroupMode; onChange: (mode: GroupMode) => void }) {
-  return (
-    <div role="group" aria-label="Group tasks" className="inline-flex shrink-0 rounded-lg border border-line bg-surface p-0.5">
-      {([["flat", "List"], ["area", "By area"]] as const).map(([value, label]) => (
-        <button key={value} type="button" aria-pressed={mode === value} onClick={() => onChange(value)}
-          className="min-h-10 rounded-md px-3 text-sm text-muted aria-pressed:bg-bg aria-pressed:font-semibold aria-pressed:text-text">
-          {label}
-        </button>
-      ))}
-    </div>
-  );
+  return <Segmented label="Group tasks" value={mode} onChange={onChange} options={[["flat", "List"], ["area", "By area"]] as const} />;
 }

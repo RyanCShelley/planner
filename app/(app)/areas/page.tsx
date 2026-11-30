@@ -68,14 +68,14 @@ export default function LifePlanPage() {
 
   return (
     <div className="mx-auto max-w-[880px] space-y-6 pb-12">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E7E5] pb-4">
-        <h1 className="font-serif text-[28px] font-semibold tracking-tight text-[#0B2436]">Life Plan</h1>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
+        <h1 className="text-[28px] font-semibold tracking-tight text-[var(--navy)]">Life Plan</h1>
         <div className="flex items-center gap-2">
-          {savedToast && <span className="text-xs font-medium text-[#1F4D45]">✓ {savedToast}</span>}
+          {savedToast && <span className="text-xs font-medium text-[var(--primary)]">✓ {savedToast}</span>}
           {tab === "resolutions" && (
             <button
               onClick={() => saveDoc("resolutions", "Mission & Resolutions", resBody)}
-              className="rounded-full bg-[#1F4D45] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#286459]"
+              className="rounded-full bg-[var(--primary)] px-4 py-1.5 text-xs font-medium text-white hover:bg-[var(--primary-hover)]"
             >
               Save Changes
             </button>
@@ -83,7 +83,7 @@ export default function LifePlanPage() {
           {tab === "think_and_grow_rich" && (
             <button
               onClick={() => saveDoc("think_and_grow_rich", "Think & Grow Rich — Financial Focus", tgrBody)}
-              className="rounded-full bg-[#1F4D45] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#286459]"
+              className="rounded-full bg-[var(--primary)] px-4 py-1.5 text-xs font-medium text-white hover:bg-[var(--primary-hover)]"
             >
               Save Changes
             </button>
@@ -92,7 +92,7 @@ export default function LifePlanPage() {
       </header>
 
       {/* 3 Editorial Sub-Tabs with Gold Underline */}
-      <div className="-mx-4 flex gap-5 overflow-x-auto border-b border-[#E4E7E5] px-4 md:mx-0 md:gap-6 md:px-0">
+      <div className="-mx-4 flex gap-5 overflow-x-auto border-b border-[var(--line)] px-4 md:mx-0 md:gap-6 md:px-0">
         {(
           [
             ["resolutions", "Mission & Resolutions"],
@@ -105,8 +105,8 @@ export default function LifePlanPage() {
             onClick={() => setTab(id)}
             className={`shrink-0 whitespace-nowrap border-b-2 pb-3 text-sm font-medium transition ${
               tab === id
-                ? "border-[#B69B6C] font-semibold text-[#0B2436]"
-                : "border-transparent text-[#64716D] hover:text-[#0B2436]"
+                ? "border-[var(--sun-strong)] font-semibold text-[var(--navy)]"
+                : "border-transparent text-[var(--muted)] hover:text-[var(--navy)]"
             }`}
           >
             {label}
@@ -116,10 +116,10 @@ export default function LifePlanPage() {
 
       {/* Tab 1: Mission & Resolutions (Chief Aim) */}
       {tab === "resolutions" && (
-        <section className="overflow-hidden rounded-2xl border border-[#E4E7E5] bg-white">
-          <div className="flex items-center justify-between border-b border-[#E4E7E5] bg-[#FAFAF8] px-6 py-3.5">
-            <span className="font-serif text-base font-semibold text-[#0B2436]">Mission &amp; Resolutions (Chief Aim)</span>
-            <span className="text-xs text-[#64716D]">Personal Document</span>
+        <section className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white">
+          <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface)] px-6 py-3.5">
+            <span className="text-base font-semibold text-[var(--navy)]">Mission &amp; Resolutions (Chief Aim)</span>
+            <span className="text-xs text-[var(--muted)]">Personal Document</span>
           </div>
           <div className="p-6">
             <RichText
@@ -135,9 +135,9 @@ export default function LifePlanPage() {
 
       {/* Tab 2: Financial Focus (Think & Grow Rich) */}
       {tab === "think_and_grow_rich" && (
-        <section className="overflow-hidden rounded-2xl border border-[#E4E7E5] border-l-4 border-l-[#1F4D45] bg-white">
-          <div className="flex items-center justify-between border-b border-[#E4E7E5] bg-[#F3F6F5]/60 px-6 py-3.5">
-            <span className="font-serif text-base font-semibold text-[#0B2436]">
+        <section className="overflow-hidden rounded-2xl border border-[var(--line)] border-l-4 border-l-[var(--primary)] bg-white">
+          <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--primary-soft)]/60 px-6 py-3.5">
+            <span className="text-base font-semibold text-[var(--navy)]">
               Think &amp; Grow Rich — Financial Focus &amp; Vision
             </span>
           </div>
@@ -160,32 +160,32 @@ export default function LifePlanPage() {
             {areas.map((a) => {
               const areaRoles = roles.filter((r) => r.area_id === a.id);
               return (
-                <div key={a.id} className="flex flex-col justify-between rounded-2xl border border-[#E4E7E5] bg-white p-5">
+                <div key={a.id} className="flex flex-col justify-between rounded-2xl border border-[var(--line)] bg-white p-5">
                   <div>
                     <div className="mb-3 flex items-center justify-between">
-                      <Link href={`/areas/${a.id}`} className="flex items-center gap-2 font-serif text-lg font-semibold text-[#0B2436] hover:text-[#1F4D45]">
+                      <Link href={`/areas/${a.id}`} className="flex items-center gap-2 text-lg font-semibold text-[var(--navy)] hover:text-[var(--primary)]">
                         <AreaIcon icon={a.icon} color={a.color} className="size-4" />
                         <span>{a.name}</span>
                       </Link>
-                      <Link href={`/areas/${a.id}`} className="text-xs font-medium text-[#64716D] hover:text-[#0B2436]">
+                      <Link href={`/areas/${a.id}`} className="text-xs font-medium text-[var(--muted)] hover:text-[var(--navy)]">
                         Open →
                       </Link>
                     </div>
 
                     <div className="mb-4 flex flex-wrap gap-1.5">
                       {areaRoles.length === 0 ? (
-                        <span className="text-xs text-[#64716D]">No roles added yet.</span>
+                        <span className="text-xs text-[var(--muted)]">No roles added yet.</span>
                       ) : (
                         areaRoles.map((r) => (
                           <span
                             key={r.id}
-                            className="inline-flex items-center gap-1 rounded-full border border-[#E4E7E5] bg-[#FAFAF8] px-2.5 py-1 text-xs font-medium text-[#0B2436]"
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--navy)]"
                           >
                             {r.name}
                             <button
                               type="button"
                               onClick={() => removeRole(r.id)}
-                              className="text-[#64716D] hover:text-[#B4422D]"
+                              className="text-[var(--muted)] hover:text-[var(--danger)]"
                               aria-label={`Remove ${r.name}`}
                             >
                               ×
@@ -201,12 +201,12 @@ export default function LifePlanPage() {
                       value={roleDrafts[a.id] ?? ""}
                       onChange={(e) => setRoleDrafts((prev) => ({ ...prev, [a.id]: e.target.value }))}
                       placeholder={`Add role under ${a.name}…`}
-                      className="flex-1 rounded-lg border border-[#E4E7E5] bg-[#FAFAF8] px-3 py-1.5 text-xs text-[#252825] outline-none focus:border-[#1F4D45] focus:bg-white"
+                      className="flex-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--text)] outline-none focus:border-[var(--primary)] focus:bg-white"
                     />
                     <button
                       type="submit"
                       disabled={!(roleDrafts[a.id] ?? "").trim()}
-                      className="rounded-lg bg-[#1F4D45] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+                      className="rounded-lg bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                     >
                       + Role
                     </button>
@@ -221,12 +221,12 @@ export default function LifePlanPage() {
               value={newAreaName}
               onChange={(e) => setNewAreaName(e.target.value)}
               placeholder="Add new Focus Area…"
-              className="flex-1 rounded-xl border border-[#E4E7E5] bg-white px-3.5 py-2 text-sm text-[#252825] outline-none focus:border-[#1F4D45]"
+              className="flex-1 rounded-xl border border-[var(--line)] bg-white px-3.5 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
             />
             <button
               type="submit"
               disabled={!newAreaName.trim()}
-              className="rounded-xl bg-[#0B2436] px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
+              className="rounded-xl bg-[var(--navy)] px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
             >
               + Add Area
             </button>

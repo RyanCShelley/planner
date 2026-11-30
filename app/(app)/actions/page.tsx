@@ -5,6 +5,9 @@ import { DayCalendar, fmtFullDate, fmtTotalMin } from "@/components/day-calendar
 import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
+import { TodaySummary } from "@/components/today-summary";
+import { Segmented } from "@/components/ui/segmented";
+import { Plus, Sparkles } from "lucide-react";
 import { db, mutate, openAskHelm, useAreas, useItems } from "@/lib/data";
 import { nextMonday, today } from "@/lib/dates";
 import type { Item } from "@/lib/types";
@@ -38,6 +41,7 @@ export default function TodayPage() {
     [items, t],
   );
 
+  const inboxCount = useMemo(() => items.filter((i) => !i.done_at && !i.due_date && !i.block_id).length, [items]);
   const timed = todayItems.filter((item) => item.due_time).sort((a, b) => a.due_time!.localeCompare(b.due_time!));
   const anytime = todayItems.filter((item) => !item.due_time);
 
@@ -49,69 +53,37 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="-mx-4 -mt-4 flex flex-col bg-white md:-m-8 lg:grid lg:h-[calc(100dvh-56px)] lg:grid-cols-[minmax(360px,1fr)_minmax(480px,1.35fr)] lg:overflow-hidden">
-      {/* Mobile Header + Segmented Control (Tasks | Calendar) */}
-      <div className="space-y-3 border-b border-[#E4E7E5] bg-white px-4 pb-3.5 pt-4 lg:hidden">
-        <div className="flex items-baseline justify-between">
-          <h1 className="text-[26px] font-bold tracking-[-0.8px] text-[#0B2436]">Today</h1>
-          <span className="text-[13px] font-medium text-[#64716D]">{fmtFullDate(t)}</span>
+    <div className="-mx-4 -mt-4 flex flex-col bg-bg md:-m-8 lg:grid lg:h-[calc(100dvh-64px)] lg:grid-cols-[minmax(380px,1fr)_minmax(480px,1.3fr)] lg:overflow-hidden">
+      {/* Left pane: greeting, counts, and today's tasks */}
+      <section className="flex min-h-0 flex-col lg:border-r lg:border-line">
+        <div className="space-y-4 px-4 pb-2 pt-5 md:px-6 lg:pt-6">
+          <TodaySummary inboxCount={inboxCount} openToday={todayItems.length} overdue={overdue.length} dateLabel={fmtFullDate(t)} />
+          <div className="lg:hidden">
+            <Segmented full label="Today view" value={mobileTab} onChange={switchMobileTab}
+              options={[["tasks", "Tasks"], ["calendar", "Calendar"]] as const} />
+          </div>
         </div>
-        <div role="tablist" aria-label="Today view" className="grid grid-cols-2 rounded-xl bg-[#F3F6F5] p-1">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === "tasks"}
-            onClick={() => switchMobileTab("tasks")}
-            className={`min-h-11 rounded-lg text-sm font-semibold transition ${
-              mobileTab === "tasks" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
-            }`}
-          >
-            Tasks
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === "calendar"}
-            onClick={() => switchMobileTab("calendar")}
-            className={`min-h-11 rounded-lg text-sm font-semibold transition ${
-              mobileTab === "calendar" ? "bg-white text-[#0B2436] shadow-xs" : "text-[#64716D]"
-            }`}
-          >
-            Calendar
-          </button>
-        </div>
-      </div>
 
-      {/* Left Pane: Today Action List */}
-      <section
-        className={`${
-          mobileTab === "tasks" ? "flex" : "hidden"
-        } min-h-0 flex-col lg:flex lg:border-r lg:border-[#E4E7E5]`}
-      >
-        <header className="hidden min-h-[72px] shrink-0 items-center justify-between border-b border-[#E4E7E5] px-6 py-4 lg:flex">
-          <h1 className="text-[26px] font-semibold tracking-[-0.8px] text-[#0B2436]">Today</h1>
-          <span className="text-[13px] text-[#64716D]">{fmtFullDate(t)}</span>
-        </header>
-
-        <div className="flex-1 overflow-y-auto px-4 py-4 md:px-5 md:py-6">
+        <div id="today-tasks" className={`${mobileTab === "tasks" ? "block" : "hidden"} flex-1 overflow-y-auto px-4 pb-6 pt-3 md:px-6 lg:block`}>
           <form
             onSubmit={addQuickTask}
-            className="mb-5 hidden min-h-[46px] lg:flex items-center gap-2.5 rounded-xl border border-[#D9DEDB] bg-[#F7F7F5] px-3.5 py-2.5 md:mb-6 md:rounded-[10px]"
+            className="mb-5 hidden h-11 items-center gap-2.5 rounded-[var(--radius-control)] border border-line bg-white px-3 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 lg:flex"
           >
-            <span className="text-base leading-none text-[#64716D]">+</span>
+            <Plus className="size-4 shrink-0 text-muted" aria-hidden="true" />
             <input
               value={quickText}
               onChange={(e) => setQuickText(e.target.value)}
-              placeholder="Add new task..."
-              className="w-full bg-transparent text-sm text-[#252825] outline-none placeholder:text-[#64716D]"
+              aria-label="Add a task for today"
+              placeholder="Add a task for today"
+              className="w-full bg-transparent text-sm text-navy outline-none placeholder:text-muted"
             />
           </form>
 
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               {overdue.length + todayItems.length > 0 ? (
-                <button type="button" className="min-h-11 rounded-lg px-2 text-sm font-medium text-button lg:invisible"
-                  onClick={() => openAskHelm("Help me plan my tasks for today.")}>Ask Helm to plan today</button>
+                <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-sm font-medium text-primary hover:bg-primary-soft lg:invisible"
+                  onClick={() => openAskHelm("Help me plan my tasks for today.")}><Sparkles className="size-4" aria-hidden="true" />Plan today with Helm</button>
               ) : <span />}
               <GroupToggle mode={groupMode} onChange={setGroupMode} />
             </div>
@@ -126,7 +98,7 @@ export default function TodayPage() {
             ]).filter(({ tasks }) => tasks.length > 0).map(({ label, tasks }) => (
               <section key={label} aria-label={label} className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className={`font-semibold ${label === "Overdue" ? "text-area-coral" : ""}`}>{label}</h2>
+                  <h2 className={`text-[15px] font-semibold ${label === "Overdue" ? "text-danger" : "text-navy"}`}>{label}</h2>
                   <span className="text-xs text-muted">{fmtTotalMin(tasks)}</span>
                 </div>
                 <ItemList items={tasks} areas={areas} onOpen={setOpenItem} showDate={label === "Overdue"}
@@ -137,13 +109,13 @@ export default function TodayPage() {
               </section>
             ))}
             {!overdue.length && !todayItems.length && <p className="text-sm text-muted">No tasks planned for today.</p>}
-            <CompletedTasks areas={areas} onOpen={setOpenItem} activeId={openItem?.id} todayOnly />
+            <div id="completed-today"><CompletedTasks areas={areas} onOpen={setOpenItem} activeId={openItem?.id} todayOnly /></div>
           </div>
         </div>
       </section>
 
       <DayCalendar onOpenItem={setOpenItem}
-        className={`${mobileTab === "calendar" ? "flex" : "hidden"} h-[calc(100dvh-215px)] min-h-[460px] lg:flex lg:h-full lg:min-h-0`} />
+        className={`${mobileTab === "calendar" ? "flex" : "hidden"} h-[calc(100dvh-330px)] min-h-[460px] bg-white lg:flex lg:h-full lg:min-h-0`} />
 
       <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
     </div>

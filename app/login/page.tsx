@@ -1,6 +1,8 @@
 "use client";
 
 import { createClient } from "@/lib/supabase/client";
+import { HelmLockup } from "@/components/brand/helm-logo";
+import { Lighthouse } from "@/components/brand/lighthouse";
 
 export default function LoginPage() {
   async function signInWithGoogle() {
@@ -27,38 +29,23 @@ export default function LoginPage() {
   }
 
   return (
-    <main
-      className="relative grid min-h-dvh place-items-center bg-[#0B2436] bg-cover bg-center p-5"
-      style={{ backgroundImage: "url('/brand/login-ocean.jpg')" }}
-    >
-      <div className="pointer-events-none absolute inset-0 bg-[#071826]/25" />
+    <main className="grid min-h-dvh bg-bg lg:grid-cols-[minmax(440px,1fr)_1.15fr]">
+      <section className="flex flex-col px-6 py-8 sm:px-12 lg:py-12">
+        <HelmLockup className="h-9 text-[19px]" />
 
-      <div className="relative z-10 w-full max-w-[400px] rounded-[24px] border border-[#B69B6C]/35 bg-[#0B2436]/88 px-8 py-10 text-center shadow-[0_24px_70px_rgba(4,14,24,0.65)] backdrop-blur-md sm:px-10 sm:py-12">
-        <div className="flex flex-col items-center">
-          <img
-            src="/brand/helm-logo.png"
-            alt="Helm"
-            className="h-36 w-auto object-contain"
-          />
-
-          <p className="mt-4 text-[12px] font-semibold uppercase tracking-[0.16em] leading-[1.65] text-[#EDF2F4]">
-            SMALL COURSE CORRECTIONS,
-            <br />
-            LIFE ON PURPOSE.
+        <div className="mx-auto flex w-full max-w-[380px] flex-1 flex-col justify-center py-10">
+          <Lighthouse className="mb-8 aspect-[4/3] w-full overflow-hidden rounded-[var(--radius-panel)] border border-line lg:hidden" />
+          <h1 className="text-[32px] font-bold leading-10 tracking-[-0.02em] text-navy">Set your course.</h1>
+          <p className="mt-3 text-[15px] leading-6 text-muted">
+            Capture what&rsquo;s on your mind, choose what matters, and make steady course corrections.
           </p>
 
-          <svg viewBox="0 0 180 14" className="mt-4 h-3.5 w-36" aria-hidden>
-            <path d="M6 9 Q46 1 90 7 T174 4 Q134 11 90 9 T6 9 Z" fill="#C8A258" />
-          </svg>
-        </div>
-
-        <div className="mt-8">
           <button
             type="button"
             onClick={signInWithGoogle}
-            className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#FAF6EF] px-4 py-3.5 text-sm font-semibold text-[#0B2436] shadow-sm transition hover:bg-white"
+            className="mt-8 flex h-12 w-full items-center justify-center gap-3 rounded-[var(--radius-control)] border border-line bg-white px-4 text-[15px] font-medium text-navy transition-colors hover:bg-surface-muted"
           >
-            <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
+              <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
               <path
                 fill="#4285F4"
                 d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z"
@@ -78,29 +65,25 @@ export default function LoginPage() {
             </svg>
             <span>Continue with Google</span>
           </button>
-        </div>
+          <p className="mt-3 text-center text-xs text-muted">Helm reads your Google Calendar so your plan sits beside your day.</p>
 
-        {process.env.NEXT_PUBLIC_E2E === "1" && (
-          <form onSubmit={testSignIn} className="mt-6 space-y-2 border-t border-white/15 pt-5">
-            <input
-              name="email"
-              aria-label="Email"
-              placeholder="Email"
-              className="w-full rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-white/50"
-            />
-            <input
-              name="password"
-              type="password"
-              aria-label="Password"
-              placeholder="Password"
-              className="w-full rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-white/50"
-            />
-            <button className="w-full rounded-lg border border-white/25 px-4 py-2 text-sm text-white">
-              Test sign-in
-            </button>
-          </form>
-        )}
-      </div>
+          {process.env.NEXT_PUBLIC_E2E === "1" && (
+            <form onSubmit={testSignIn} className="mt-8 space-y-2 border-t border-line pt-5">
+              <input name="email" aria-label="Email" placeholder="Email"
+                className="h-11 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm text-navy placeholder:text-muted" />
+              <input name="password" type="password" aria-label="Password" placeholder="Password"
+                className="h-11 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm text-navy placeholder:text-muted" />
+              <button className="h-11 w-full rounded-[var(--radius-control)] border border-line bg-white px-4 text-sm font-medium text-navy">
+                Test sign-in
+              </button>
+            </form>
+          )}
+        </div>
+      </section>
+
+      <aside className="hidden p-4 lg:block">
+        <Lighthouse fill className="h-full w-full overflow-hidden rounded-[var(--radius-panel)]" />
+      </aside>
     </main>
   );
 }

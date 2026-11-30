@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { askHelm, transcribeAudio } from "@/lib/integrations";
-import { HelmMark } from "./helm-mark";
+import { HelmMark } from "./brand/helm-logo";
 
 type Message = { role: "user" | "assistant"; text: string };
 
@@ -95,21 +95,21 @@ export function AskHelmDrawer({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#0B2436]/35" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-[var(--navy)]/35" onClick={onClose}>
       <aside
-        className="flex h-dvh w-full flex-col bg-white shadow-2xl md:max-w-md md:border-l md:border-[#E4E7E5]"
+        className="flex h-dvh w-full flex-col bg-white shadow-2xl md:max-w-md md:border-l md:border-[var(--line)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex shrink-0 items-center justify-between border-b border-[#E4E7E5] bg-[#F8F8F6] px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:px-5 md:pt-3.5">
-          <div className="flex items-center gap-2 font-semibold text-[#0B2436]">
-            <HelmMark className="h-5 w-7 text-[#0B2436]" />
+        <div className="flex shrink-0 items-center justify-between border-b border-[var(--line)] bg-[var(--surface-muted)] px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:px-5 md:pt-3.5">
+          <div className="flex items-center gap-2 font-semibold text-[var(--navy)]">
+            <HelmMark className="h-5 w-auto" />
             <span>Ask Helm</span>
-            <span className="rounded bg-[#B69B6C] px-1.5 py-0.5 text-[10px] font-bold italic text-[#0B2436]">AI</span>
+            <span className="rounded bg-[var(--sun-strong)] px-1.5 py-0.5 text-[10px] font-bold italic text-[var(--navy)]">AI</span>
           </div>
           <button
             onClick={onClose}
             aria-label="Close Ask Helm"
-            className="grid size-10 place-items-center rounded-full border border-[#E4E7E5] bg-white text-xs text-[#64716D] hover:text-[#0B2436] md:size-8 md:rounded-md"
+            className="grid size-10 place-items-center rounded-full border border-[var(--line)] bg-white text-xs text-[var(--muted)] hover:text-[var(--navy)] md:size-8 md:rounded-md"
           >
             ✕
           </button>
@@ -117,7 +117,7 @@ export function AskHelmDrawer({
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm">
           {messages.length === 0 && (
-            <div className="rounded-xl border border-[#E4E7E5] bg-[#FAFAF8] p-4 leading-relaxed text-[#64716D]">
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 leading-relaxed text-[var(--muted)]">
               Type or tap 🎤 to speak to Helm over your notes, quotes, projects, or schedule. Helm answers questions and suggests next steps without editing or scheduling anything without your approval.
             </div>
           )}
@@ -126,21 +126,21 @@ export function AskHelmDrawer({
               key={i}
               className={`whitespace-pre-wrap rounded-xl px-3.5 py-2.5 leading-relaxed ${
                 m.role === "user"
-                  ? "ml-8 bg-[#1F4D45] text-white"
-                  : "mr-6 border border-[#E4E7E5] bg-[#F8F8F6] text-[#252825]"
+                  ? "ml-8 bg-[var(--primary)] text-white"
+                  : "mr-6 border border-[var(--line)] bg-[var(--surface-muted)] text-[var(--text)]"
               }`}
             >
               {m.text}
             </div>
           ))}
-          {transcribing && <div className="text-xs text-[#64716D]">Transcribing voice…</div>}
-          {loading && <div className="text-xs text-[#64716D]">Thinking…</div>}
+          {transcribing && <div className="text-xs text-[var(--muted)]">Transcribing voice…</div>}
+          {loading && <div className="text-xs text-[var(--muted)]">Thinking…</div>}
           <div ref={endRef} />
         </div>
 
         <form
           onSubmit={onSubmit}
-          className="flex shrink-0 items-center gap-2 border-t border-[#E4E7E5] bg-[#FAFAF8] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+          className="flex shrink-0 items-center gap-2 border-t border-[var(--line)] bg-[var(--surface)] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
         >
           <button
             type="button"
@@ -150,8 +150,8 @@ export function AskHelmDrawer({
             aria-label={recording ? "Stop recording" : "Speak to Helm"}
             className={`grid size-11 shrink-0 place-items-center rounded-xl border text-base transition md:size-9 md:rounded-lg md:text-sm ${
               recording
-                ? "animate-pulse border-[#B4422D] bg-[#FCF2EF] text-[#B4422D]"
-                : "border-[#E4E7E5] bg-white text-[#0B2436] hover:bg-[#F3F6F5]"
+                ? "animate-pulse border-[var(--danger)] bg-[var(--danger-bg)] text-[var(--danger)]"
+                : "border-[var(--line)] bg-white text-[var(--navy)] hover:bg-[var(--primary-soft)]"
             }`}
           >
             {recording ? "■" : "🎤"}
@@ -160,12 +160,12 @@ export function AskHelmDrawer({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={recording ? "Listening… tap ■ to send" : "Ask or speak to Helm…"}
-            className="min-h-[44px] flex-1 rounded-xl border border-[#E4E7E5] bg-white px-3.5 py-2 text-sm text-[#252825] outline-none focus:border-[#1F4D45] md:min-h-0 md:rounded-lg"
+            className="min-h-[44px] flex-1 rounded-xl border border-[var(--line)] bg-white px-3.5 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)] md:min-h-0 md:rounded-lg"
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="min-h-[44px] rounded-xl bg-[#1F4D45] px-4 text-sm font-medium text-white disabled:opacity-40 md:min-h-0 md:rounded-lg md:py-2"
+            className="min-h-[44px] rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-white disabled:opacity-40 md:min-h-0 md:rounded-lg md:py-2"
           >
             Send
           </button>

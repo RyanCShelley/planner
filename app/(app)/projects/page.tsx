@@ -2,14 +2,24 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { db, showError, useAreas, useProjects } from "@/lib/data";
+import { useMemo } from "react";
+import { ArrowRight, CalendarClock, Plus, Target } from "lucide-react";
+import { db, showError, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
-import { AreaHeading, fmtDate } from "@/components/plan-ui";
+import { AreaIcon } from "@/lib/icons";
+import { fmtDate } from "@/components/plan-ui";
+import { buttonClass } from "@/components/ui/button";
+import { Chip } from "@/components/ui/card";
+import type { Area, Item, Project } from "@/lib/types";
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 export default function ProjectsPage() {
   const router = useRouter();
   const { areas } = useAreas();
   const { projects } = useProjects();
+  const { goals } = useGoals();
+  const { items } = useItems({ open: false });
 
   async function newProject(area_id: string) {
     const { data, error } = await db()
@@ -21,50 +31,107 @@ export default function ProjectsPage() {
     router.push(`/projects/${data.id}?new=1`);
   }
 
+  // A project's actions: items filed to it directly or through one of its goals.
+  const byProject = useMemo(() => {
+    const goalProject = new Map(goals.filter((g) => g.project_id).map((g) => [g.id, g.project_id!]));
+    const map = new Map<string, Item[]>();
+    for (const item of items) {
+      const pid = item.project_id ?? (item.goal_id ? goalProject.get(item.goal_id) : undefined);
+      if (!pid) continue;
+      map.set(pid, [...(map.get(pid) ?? []), item]);
+    }
+    return map;
+  }, [items, goals]);
+
+  const sorted = [...areas].sort((a, b) => a.sort - b.sort);
+  const areaById = new Map(sorted.map((a) => [a.id, a]));
+  const areaRank = new Map(sorted.map((a, i) => [a.id, i]));
+  const activeProjects = projects
+    .filter((p) => p.status !== "done" && areaById.has(p.area_id))
+    .sort((x, y) => (areaRank.get(x.area_id)! - areaRank.get(y.area_id)!) || (x.finish_date ?? "9999").localeCompare(y.finish_date ?? "9999"));
+  const areaCount = new Set(activeProjects.map((p) => p.area_id)).size;
+
   return (
-    <div className="max-w-3xl space-y-8">
-      <h1 className="font-serif text-2xl font-semibold tracking-tight text-heading">Projects</h1>
+    <div className="max-w-7xl space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold leading-8 text-navy">Projects</h1>
+          <p className="text-[13px] text-muted">{activeProjects.length ? `${activeProjects.length} active across ${areaCount} ${areaCount === 1 ? "area" : "areas"}` : "Group goals and actions toward a finish line."}</p>
+        </div>
+        <div role="group" aria-label="New project" className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-muted">New project in</span>
+          {sorted.map((a) => (
+            <button key={a.id} type="button" onClick={() => newProject(a.id)} aria-label={`New project in ${a.name}`}
+              className={buttonClass("secondary", "sm")}>
+              <AreaIcon icon={a.icon} color={a.color} className="size-4" />
+              {a.name}
+            </button>
+          ))}
+        </div>
+      </header>
 
-      {areas.map((a) => {
-        const ps = projects.filter((p) => p.area_id === a.id && p.status !== "done");
-        return (
-          <section key={a.id} aria-label={a.name} className="space-y-2.5">
-            <div className="flex items-center justify-between border-b border-line pb-2">
-              <AreaHeading area={a} />
-              <button
-                onClick={() => newProject(a.id)}
-                className="rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-heading hover:border-button"
-              >
-                + Project
-              </button>
-            </div>
-
-            {ps.length === 0 ? (
-              <p className="py-1 text-sm text-muted">No active projects.</p>
-            ) : (
-              <div className="divide-y divide-line rounded-xl border border-line bg-white">
-                {ps.map((p) => (
-                  <Link
-                    key={p.id}
-                    href={`/projects/${p.id}`}
-                    className="flex items-center justify-between px-4 py-3 transition hover:bg-surface"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-heading">{p.title}</div>
-                      {p.finish_date && (
-                        <div className="text-xs text-muted">Target: {fmtDate(p.finish_date)}</div>
-                      )}
-                    </div>
-                    <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium text-muted">
-                      {p.status}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
+      {activeProjects.length ? (
+        <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {activeProjects.map((p) => (
+            <li key={p.id}><ProjectCard project={p} area={areaById.get(p.area_id)!} items={byProject.get(p.id) ?? []} goalCount={goals.filter((g) => g.project_id === p.id).length} /></li>
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-6 text-sm text-muted">No active projects. Pick an area above to start one.</p>
+      )}
     </div>
+  );
+}
+
+function ProjectCard({ project: p, area, items, goalCount }: { project: Project; area: Area; items: Item[]; goalCount: number }) {
+  const t = today();
+  const done = items.filter((i) => i.done_at).length;
+  const pct = items.length ? Math.round((done / items.length) * 100) : 0;
+  const next = items
+    .filter((i) => !i.done_at)
+    .sort((x, y) => Number(y.must) - Number(x.must) || (x.due_date ?? "9999").localeCompare(y.due_date ?? "9999"))[0];
+  const left = p.finish_date ? daysBetween(t, p.finish_date) : null;
+
+  return (
+    <Link href={`/projects/${p.id}`}
+      className="group flex h-full flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-white p-4 transition-colors hover:border-line-strong"
+      style={{ boxShadow: `inset 3px 0 0 var(--area-${area.color})` }}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted">
+            <AreaIcon icon={area.icon} color={area.color} className="size-3.5" />{area.name}
+          </p>
+          <h3 className="break-words text-[15px] font-semibold leading-6 text-navy">{p.title}</h3>
+          {p.purpose && <p className="line-clamp-2 text-[13px] leading-5 text-muted">{p.purpose}</p>}
+        </div>
+        {p.status === "paused" && <Chip>Paused</Chip>}
+      </div>
+
+      <div>
+        <div className="mb-1 flex items-center justify-between text-xs text-muted">
+          <span>{items.length ? `${done} of ${items.length} actions done` : "No actions yet"}</span>
+          {items.length > 0 && <span className="font-medium text-navy">{pct}%</span>}
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-surface-muted" role="progressbar" aria-label={`${p.title} progress`} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full rounded-full bg-teal" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+
+      <div className="flex min-h-9 items-center gap-2 rounded-[var(--radius-control)] bg-surface-muted px-3 py-2 text-[13px]">
+        <ArrowRight className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <span className="shrink-0 text-muted">Next:</span>
+        <span className="truncate font-medium text-navy">{next ? next.title : "Add the next action"}</span>
+      </div>
+
+      <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+        <span className="inline-flex items-center gap-1"><Target className="size-3.5" aria-hidden="true" />{goalCount} {goalCount === 1 ? "goal" : "goals"}</span>
+        {p.finish_date && (
+          <span className={`inline-flex items-center gap-1 ${left !== null && left < 0 ? "font-medium text-danger" : ""}`}>
+            <CalendarClock className="size-3.5" aria-hidden="true" />
+            {fmtDate(p.finish_date)}{left !== null && (left < 0 ? ` · ${-left} days over` : ` · ${left} days left`)}
+          </span>
+        )}
+      </div>
+    </Link>
   );
 }

@@ -1,53 +1,65 @@
 @import "tailwindcss";
 
-/* Helm Brand & UI Design Tokens (Light default, Dark via data-theme="dark") */
+/* Helm design system v1.0 (HELM-DESIGN.md). Atlantic Navigator palette, light theme.
+   Old role names (bg, surface, card, line, text, muted, button, accent) are kept so existing
+   classes pick up the new palette; new semantic names follow the design doc. */
 :root {
   color-scheme: light;
-  --helm-navy: #0B2436;
-  --helm-forest: #1F4D45;
-  --helm-gold: #B69B6C;
-  --helm-limestone: #DCD5C3;
-  --helm-white: #FFFFFF;
-  --helm-charcoal: #252825;
+  /* Brand */
+  --brand-navy: #0B2436;
+  --brand-ocean: #2474C6;
+  --brand-teal: #009E91;
+  --brand-sunlight: #F2C744;
+  --brand-cloud: #F5F7FA;
+  --brand-indigo: #8063BC;
 
-  --bg: var(--helm-white);
-  --surface: #F7F6F2;
-  --card: var(--helm-white);
-  --line: #D8DBD6;
-  --text: var(--helm-charcoal);
-  --heading: var(--helm-navy);
-  --muted: #59645F;
-  --button: var(--helm-forest);
-  --on-primary: var(--helm-white);
-  --accent: var(--helm-gold);
-  --focus: var(--helm-forest);
+  /* Semantic */
+  --background: var(--brand-cloud);
+  --foreground: var(--brand-navy);
+  --muted-foreground: #526575;
+  --border: #DCE4EB;
+  --primary: var(--brand-ocean);
+  --primary-hover: #1B5FA8;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: #EAF2FC;
+  --focus-ring: var(--brand-ocean);
+  --success: #00786F;
+  --success-bg: #E4F5F2;
+  --idea: #755700;
+  --idea-bg: #FFF6D8;
+  --reflection: #6949A1;
+  --reflection-bg: #F1ECFA;
+  --info-bg: #EAF2FC;
+  --danger: #B42332;
+  --danger-bg: #FDECEF;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
 
-  --area-amber: #B69B6C;
-  --area-terra: #A5432F;
-  --area-coral: #E0606E; /* distinct from amber so every area reads at a glance */
-  --area-teal: #1F4D45;
-  --area-ink: #252825;
-}
+  /* Role names used across the app */
+  --navy: var(--brand-navy);
+  --navy-hover: #15354D;
+  --bg: var(--background);
+  --surface: #FFFFFF;
+  --surface-muted: #EEF2F6;
+  --card: #FFFFFF;
+  --line: var(--border);
+  --line-strong: #C5D1DC;
+  --text: var(--foreground);
+  --heading: var(--foreground);
+  --muted: var(--muted-foreground);
+  --button: var(--primary);
+  --on-primary: var(--primary-foreground);
+  --accent: var(--primary);
+  --focus: var(--focus-ring);
+  --sun-strong: #E0A800; /* Must star and other small sunlight marks on white */
 
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: var(--helm-navy);
-  --surface: #102E40;
-  --card: #153447;
-  --line: #48616F;
-  --text: var(--helm-white);
-  --heading: var(--helm-white);
-  --muted: #BAC8CE;
-  --button: var(--helm-forest);
-  --on-primary: var(--helm-white);
-  --accent: var(--helm-gold);
-  --focus: var(--helm-gold);
-
-  --area-amber: #B69B6C;
-  --area-terra: #E06D53;
-  --area-coral: #FF6B6B;
-  --area-teal: #4E9A8E;
-  --area-ink: #BAC8CE;
+  /* Area colors (stored keys stay the same; each maps to a brand color) */
+  --area-amber: #E0A800;  /* Faith: Sunlight */
+  --area-terra: #2474C6;  /* Fortitude: Ocean */
+  --area-coral: #8063BC;  /* Family: Indigo */
+  --area-teal: #009E91;   /* Field & Function: Teal */
+  --area-ink: #526575;    /* General: Slate */
 }
 
 @theme inline {
@@ -60,13 +72,30 @@
   --color-muted: var(--muted);
   --color-button: var(--button);
   --color-accent: var(--accent);
+  --color-navy: var(--navy);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-surface-muted: var(--surface-muted);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-idea: var(--idea);
+  --color-idea-bg: var(--idea-bg);
+  --color-reflection: var(--reflection);
+  --color-reflection-bg: var(--reflection-bg);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-sunlight: var(--brand-sunlight);
+  --color-teal: var(--brand-teal);
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
   --color-area-amber: var(--area-amber);
   --color-area-terra: var(--area-terra);
   --color-area-coral: var(--area-coral);
   --color-area-teal: var(--area-teal);
   --color-area-ink: var(--area-ink);
   --font-sans: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
-  --font-serif: var(--font-lora), Lora, Georgia, serif;
 }
 
 html,
@@ -91,3 +120,14 @@ body {
 @media (min-width: 768px) {
   body[data-panel="open"] main { padding-right: calc(25rem + 2rem); }
 }
+
+/* Visible focus for keyboard users everywhere */
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Lighthouse beam: slow decorative sweep, static under reduced motion */
+@keyframes helm-beam { from { transform: rotate(-9deg); } to { transform: rotate(7deg); } }
+.helm-beam { animation: helm-beam 5s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .helm-beam { animation: none; } }

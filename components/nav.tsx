@@ -3,81 +3,64 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo, useState } from "react";
+import { BarChart3, BookOpen, CalendarDays, ChevronDown, ChevronRight, Compass, FolderKanban, Inbox, MoreHorizontal, Plus, X, type LucideIcon } from "lucide-react";
 import { db, mutate, openCapture, useAreaRoles, useAreas, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { AreaIcon } from "@/lib/icons";
-import { HelmMark, SidebarWaves, WaveDivider } from "./helm-mark";
+import { HelmLockup } from "./brand/helm-logo";
 
-const ICON: Record<string, string> = {
-  inbox: "M3 13L6 5H18L21 13V20H3Z M3 13H8L10 16H14L16 13H21",
-  actions: "M3 5h18v16H3z M7 2v6 M17 2v6 M3 11h18",
-  bench: "M5 3h9l6 6v12H5z M14 3v6h6",
-  projects: "M3 5h7l3 3h8v12H3z",
-  review: "M12 4H4v17h17v-9 M8 12l4 4L22 5",
-  areas: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M16 8l-2 6-6 2 2-6z",
-};
+type NavItem = { href: string; label: string; icon: LucideIcon };
 
-export const NAV = [
-  { href: "/inbox", label: "Inbox", icon: "inbox" },
-  { href: "/actions", label: "Today", icon: "actions" },
-  { href: "/bench", label: "Notes", icon: "bench" },
-  { href: "/projects", label: "Projects", icon: "projects" },
-  { href: "/review", label: "Weekly Review", short: "Review", icon: "review" },
-  { href: "/areas", label: "Life Plan", icon: "areas" },
+export const NAV: NavItem[] = [
+  { href: "/inbox", label: "Inbox", icon: Inbox },
+  { href: "/actions", label: "Today", icon: CalendarDays },
+  { href: "/projects", label: "Projects", icon: FolderKanban },
+  { href: "/bench", label: "Notes", icon: BookOpen },
+  { href: "/review", label: "Weekly Review", icon: BarChart3 },
+  { href: "/areas", label: "Life Plan", icon: Compass },
 ];
 
-function Icon({ name, className = "size-[18px]" }: { name: string; className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={`${className} shrink-0`} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" strokeLinecap="round">
-      <path d={ICON[name]} />
-    </svg>
-  );
+function isActive(path: string, href: string) {
+  if (href === "/areas") return path === "/areas";
+  return path.startsWith(href) || (href === "/projects" && path.startsWith("/goals"));
+}
+
+function useCounts() {
+  const { items } = useItems();
+  const t = today();
+  return useMemo(() => ({
+    "/inbox": items.filter((i) => !i.done_at && !i.due_date && !i.block_id).length,
+    "/actions": items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t).length,
+  }) as Record<string, number>, [items, t]);
 }
 
 export function Sidebar() {
   const path = usePathname();
-  const { items } = useItems();
-  const t = today();
-
-  const counts = useMemo(() => {
-    const inbox = items.filter((i) => !i.done_at && !i.due_date && !i.block_id).length;
-    const todayCount = items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t).length;
-    return { "/inbox": inbox, "/actions": todayCount } as Record<string, number>;
-  }, [items, t]);
+  const counts = useCounts();
 
   return (
-    <aside
-      className="relative hidden w-[248px] shrink-0 flex-col overflow-hidden px-3.5 py-6 text-white md:sticky md:top-0 md:flex md:h-dvh"
-      style={{ background: "linear-gradient(160deg, #123445, #0B2436)" }}
-    >
-      <div className="relative z-10 flex flex-1 flex-col overflow-y-auto pb-12">
-        <Link href="/actions" className="flex h-[52px] items-center justify-center gap-2.5 text-white">
-          <HelmMark className="h-11 w-16 text-white" />
-          <span className="text-[30px] font-semibold tracking-[-1.2px]">Helm</span>
+    <aside className="hidden w-[248px] shrink-0 flex-col border-r border-line bg-white md:sticky md:top-0 md:flex md:h-dvh">
+      <div className="flex h-16 items-center px-5">
+        <Link href="/actions" aria-label="Helm, Today" className="text-[18px]">
+          <HelmLockup className="h-8" />
         </Link>
-        <WaveDivider className="my-2 h-6 w-full" />
+      </div>
 
-        <nav className="flex flex-col gap-1">
+      <div className="flex flex-1 flex-col overflow-y-auto px-3 pb-6">
+        <nav aria-label="Primary" className="flex flex-col gap-0.5">
           {NAV.map((n) => {
-            const active =
-              n.href === "/areas"
-                ? path === "/areas"
-                : path.startsWith(n.href) || (n.href === "/projects" && path.startsWith("/goals"));
+            const active = isActive(path, n.href);
             const count = counts[n.href];
+            const Icon = n.icon;
             return (
-              <Link
-                key={n.href}
-                href={n.href}
-                className={`flex items-center gap-3 rounded-[9px] border-l-4 px-4 py-2.5 text-sm transition ${
-                  active
-                    ? "border-[#B69B6C] bg-[#F8F5EF] font-semibold text-[#0B2436]"
-                    : "border-transparent font-medium text-[#EDF2F4] hover:bg-white/10"
-                }`}
-              >
-                <Icon name={n.icon} />
+              <Link key={n.href} href={n.href} aria-current={active ? "page" : undefined}
+                className={`group flex h-10 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm transition-colors ${
+                  active ? "bg-primary-soft font-semibold text-primary-hover" : "font-medium text-navy hover:bg-surface-muted"
+                }`}>
+                <Icon className={`size-[18px] shrink-0 ${active ? "text-primary" : "text-muted group-hover:text-navy"}`} strokeWidth={2} aria-hidden="true" />
                 <span>{n.label}</span>
                 {typeof count === "number" && count > 0 && (
-                  <span className={`ml-auto text-xs font-semibold ${active ? "text-[#0B2436]" : "text-[#DCD5C3]"}`}>
+                  <span className={`ml-auto min-w-6 rounded-full px-1.5 text-center text-xs font-semibold leading-5 ${active ? "bg-white text-primary-hover" : "bg-surface-muted text-muted"}`}>
                     {count}
                   </span>
                 )}
@@ -88,85 +71,77 @@ export function Sidebar() {
 
         <AreaLinks path={path} />
       </div>
-      <SidebarWaves />
     </aside>
   );
 }
 
+/** Mobile: Today, Inbox, a raised Capture button in the middle, Projects, More (HELM-DESIGN.md §6). */
 export function TabBar() {
   const path = usePathname();
   const { areas } = useAreas();
-  const { items } = useItems();
+  const counts = useCounts();
   const [moreOpen, setMoreOpen] = useState(false);
+  const inboxCount = counts["/inbox"];
+  const moreItems = NAV.filter((n) => ["/bench", "/review", "/areas"].includes(n.href));
+  const isMoreActive = moreItems.some((n) => isActive(path, n.href)) || path.startsWith("/areas/");
+  const tabs = NAV.filter((n) => ["/inbox", "/actions", "/projects"].includes(n.href));
 
-  const inboxCount = useMemo(() => items.filter((i) => !i.done_at && !i.due_date && !i.block_id).length, [items]);
-  const isMoreActive = path.startsWith("/review") || path.startsWith("/areas");
+  const tab = (n: NavItem) => {
+    const active = isActive(path, n.href);
+    const Icon = n.icon;
+    const badge = n.href === "/inbox" ? inboxCount : 0;
+    return (
+      <Link key={n.href} href={n.href} onClick={() => setMoreOpen(false)} aria-current={active ? "page" : undefined}
+        className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 ${active ? "text-primary" : "text-muted"}`}>
+        <span className="relative">
+          <Icon className="size-6" strokeWidth={2} aria-hidden="true" />
+          {badge > 0 && (
+            <span className="absolute -right-2.5 -top-1.5 grid min-w-[18px] place-items-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-[18px] text-white">
+              {badge > 99 ? "99+" : badge}
+            </span>
+          )}
+        </span>
+        <span className={`text-[11px] leading-tight ${active ? "font-semibold" : "font-medium"}`}>{n.label}</span>
+      </Link>
+    );
+  };
 
   return (
     <>
-      {/* Mobile More Sheet */}
       {moreOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end bg-[#0B2436]/35 md:hidden"
-          onClick={() => setMoreOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-2xl bg-white px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 shadow-2xl"
-          >
-            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-[#DCD5C3]" />
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-[#64716D]">More</span>
-              <button
-                type="button"
-                onClick={() => setMoreOpen(false)}
-                aria-label="Close menu"
-                className="grid size-9 place-items-center rounded-full text-sm text-[#64716D] hover:bg-[#F3F6F5]"
-              >
-                ✕
+        <div className="fixed inset-0 z-50 flex items-end bg-[var(--navy)]/40 md:hidden" onClick={() => setMoreOpen(false)}>
+          <div role="dialog" aria-label="More" onClick={(e) => e.stopPropagation()}
+            className="w-full rounded-t-[var(--radius-panel)] bg-white px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 shadow-2xl">
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" />
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-sm font-semibold text-navy">More</span>
+              <button type="button" onClick={() => setMoreOpen(false)} aria-label="Close menu"
+                className="grid size-11 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-surface-muted">
+                <X className="size-5" aria-hidden="true" />
               </button>
             </div>
-
             <div className="space-y-1">
-              <Link
-                href="/review"
-                onClick={() => setMoreOpen(false)}
-                className={`flex min-h-[46px] items-center gap-3 rounded-xl px-3.5 text-sm font-medium ${
-                  path.startsWith("/review") ? "bg-[#EAF1EF] font-semibold text-[#0B2436]" : "text-[#252825] hover:bg-[#F8F8F6]"
-                }`}
-              >
-                <Icon name="review" className="size-5" />
-                <span>Weekly Review</span>
-              </Link>
-              <Link
-                href="/areas"
-                onClick={() => setMoreOpen(false)}
-                className={`flex min-h-[46px] items-center gap-3 rounded-xl px-3.5 text-sm font-medium ${
-                  path === "/areas" ? "bg-[#EAF1EF] font-semibold text-[#0B2436]" : "text-[#252825] hover:bg-[#F8F8F6]"
-                }`}
-              >
-                <Icon name="areas" className="size-5" />
-                <span>Life Plan &amp; Areas</span>
-              </Link>
+              {moreItems.map((n) => {
+                const active = isActive(path, n.href);
+                const Icon = n.icon;
+                return (
+                  <Link key={n.href} href={n.href} onClick={() => setMoreOpen(false)} aria-current={active ? "page" : undefined}
+                    className={`flex min-h-12 items-center gap-3 rounded-[var(--radius-control)] px-3 text-[15px] ${active ? "bg-primary-soft font-semibold text-primary-hover" : "font-medium text-navy hover:bg-surface-muted"}`}>
+                    <Icon className={`size-5 ${active ? "text-primary" : "text-muted"}`} aria-hidden="true" />
+                    <span>{n.href === "/areas" ? "Life Plan & Areas" : n.label}</span>
+                  </Link>
+                );
+              })}
             </div>
-
             {areas.length > 0 && (
-              <div className="mt-4 border-t border-[#E4E7E5] pt-4">
-                <div className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-[#64716D]">
-                  Areas &amp; Roles
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
+              <div className="mt-3 border-t border-line pt-3">
+                <div className="mb-2 px-1 text-xs font-medium text-muted">Areas</div>
+                <div className="grid grid-cols-2 gap-2">
                   {areas.map((a) => (
-                    <Link
-                      key={a.id}
-                      href={`/areas/${a.id}`}
-                      onClick={() => setMoreOpen(false)}
-                      className={`flex min-h-[44px] items-center gap-2 rounded-xl border px-3 text-sm font-medium ${
-                        path === `/areas/${a.id}`
-                          ? "border-[#1F4D45] bg-[#EAF1EF] text-[#0B2436]"
-                          : "border-[#E4E7E5] bg-[#FAFAF8] text-[#252825]"
-                      }`}
-                    >
+                    <Link key={a.id} href={`/areas/${a.id}`} onClick={() => setMoreOpen(false)}
+                      className={`flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] border px-3 text-sm font-medium ${
+                        path === `/areas/${a.id}` ? "border-primary bg-primary-soft text-navy" : "border-line bg-white text-navy"
+                      }`}>
                       <AreaIcon icon={a.icon} color={a.color} className="size-4 shrink-0" />
                       <span className="truncate">{a.name}</span>
                     </Link>
@@ -178,76 +153,21 @@ export function TabBar() {
         </div>
       )}
 
-      {/* Floating 56px Forest Green Capture FAB */}
-      <button
-        type="button"
-        onClick={() => openCapture("text")}
-        aria-label="Quick Capture"
-        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-40 grid size-14 place-items-center rounded-full bg-[#1F4D45] text-[28px] font-light leading-none text-white shadow-[0_8px_24px_rgba(11,36,54,0.28)] transition active:scale-95 md:hidden"
-      >
-        +
-      </button>
-
-      {/* Persistent 64px Bottom Navigation Bar with 5 Destinations */}
-      <nav
-        aria-label="Primary"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E4E7E5] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
-      >
+      <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         <div className="grid h-16 grid-cols-5 items-center px-1">
-          {NAV.slice(0, 4).map((n) => {
-            const active = path.startsWith(n.href) || (n.href === "/projects" && path.startsWith("/goals"));
-            const badge = n.href === "/inbox" && inboxCount > 0 ? inboxCount : 0;
-            return (
-              <Link
-                key={n.href}
-                href={n.href}
-                onClick={() => setMoreOpen(false)}
-                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition ${
-                  active ? "text-[#0B2436]" : "text-[#64716D]"
-                }`}
-              >
-                <span
-                  className={`relative grid h-8 w-12 place-items-center rounded-full transition ${
-                    active ? "bg-[#EAF1EF]" : ""
-                  }`}
-                >
-                  <Icon name={n.icon} className="size-5" />
-                  {badge > 0 && (
-                    <span className="absolute right-1.5 top-0.5 grid min-w-[15px] place-items-center rounded-full bg-[#B69B6C] px-1 text-[9px] font-bold leading-[15px] text-[#0B2436]">
-                      {badge > 9 ? "9+" : badge}
-                    </span>
-                  )}
-                </span>
-                <span className={`text-[11px] leading-tight ${active ? "font-semibold text-[#0B2436]" : "font-medium"}`}>
-                  {n.label}
-                </span>
-              </Link>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={() => setMoreOpen((v) => !v)}
-            aria-label="More"
-            aria-expanded={moreOpen}
-            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition ${
-              isMoreActive || moreOpen ? "text-[#0B2436]" : "text-[#64716D]"
-            }`}
-          >
-            <span
-              className={`grid h-8 w-12 place-items-center rounded-full transition ${
-                isMoreActive || moreOpen ? "bg-[#EAF1EF]" : ""
-              }`}
-            >
-              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.2}>
-                <circle cx="5" cy="12" r="1.2" fill="currentColor" />
-                <circle cx="12" cy="12" r="1.2" fill="currentColor" />
-                <circle cx="19" cy="12" r="1.2" fill="currentColor" />
-              </svg>
-            </span>
-            <span className={`text-[11px] leading-tight ${isMoreActive || moreOpen ? "font-semibold text-[#0B2436]" : "font-medium"}`}>
-              More
-            </span>
+          {tab(tabs[0])}
+          {tab(tabs[1])}
+          <div className="grid place-items-center">
+            <button type="button" onClick={() => openCapture("text")} aria-label="Quick Capture"
+              className="-mt-6 grid size-14 place-items-center rounded-full bg-primary text-white shadow-[0_6px_18px_rgba(36,116,198,0.35)] ring-4 ring-white transition active:scale-95">
+              <Plus className="size-7" strokeWidth={2.25} aria-hidden="true" />
+            </button>
+          </div>
+          {tab(tabs[2])}
+          <button type="button" onClick={() => setMoreOpen((v) => !v)} aria-label="More" aria-expanded={moreOpen}
+            className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 ${isMoreActive || moreOpen ? "text-primary" : "text-muted"}`}>
+            <MoreHorizontal className="size-6" strokeWidth={2} aria-hidden="true" />
+            <span className={`text-[11px] leading-tight ${isMoreActive || moreOpen ? "font-semibold" : "font-medium"}`}>More</span>
           </button>
         </div>
       </nav>
@@ -277,36 +197,35 @@ function AreaLinks({ path }: { path: string }) {
   }
 
   return (
-    <div className="mx-2 mt-6 border-t border-[#B69B6C]/45 pt-5">
-      <div className="mb-4 flex items-center justify-between px-1">
-        <Link href="/areas" className="text-[11px] font-semibold uppercase tracking-[1.5px] text-[#DCD5C3] hover:text-white">
-          Areas &amp; Roles
+    <div className="mt-6 border-t border-line pt-4">
+      <div className="mb-2 flex items-center justify-between px-3">
+        <Link href="/areas" className="text-xs font-medium text-muted hover:text-navy">
+          Areas
         </Link>
         <Link
           href="/areas"
           title="Manage Areas"
-          className="grid size-5 place-items-center rounded bg-white/10 text-xs text-white hover:bg-white/20"
+          aria-label="Manage areas"
+          className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface-muted hover:text-navy"
         >
-          +
+          <Plus className="size-4" aria-hidden="true" />
         </Link>
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-0.5">
         {areas.map((a) => {
           const areaRoles = roles.filter((r) => r.area_id === a.id);
           const isAdding = addingAreaId === a.id;
           const isOpen = openIds[a.id] ?? areaRoles.length > 0;
           return (
             <div key={a.id}>
-              <div className="group flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10">
+              <div className={`group flex h-9 items-center justify-between rounded-[var(--radius-control)] px-3 ${path === `/areas/${a.id}` ? "bg-primary-soft" : "hover:bg-surface-muted"}`}>
                 <Link
                   href={`/areas/${a.id}`}
                   className={`flex flex-1 items-center gap-2.5 text-sm font-medium ${
-                    path === `/areas/${a.id}` ? "text-white" : "text-[#EDF2F4]"
+                    path === `/areas/${a.id}` ? "text-primary-hover" : "text-navy"
                   }`}
                 >
-                  <span className={a.color === "ink" ? "text-[#DCD5C3]" : ""}>
-                    <AreaIcon icon={a.icon} color={a.color === "ink" ? undefined : a.color} className="size-4" />
-                  </span>
+                  <AreaIcon icon={a.icon} color={a.color} className="size-4 shrink-0" />
                   {a.name}
                 </Link>
                 <div className="flex items-center gap-1">
@@ -317,30 +236,30 @@ function AreaLinks({ path }: { path: string }) {
                       setOpenIds((prev) => ({ ...prev, [a.id]: true }));
                     }}
                     title={`Add role under ${a.name}`}
-                    className="rounded px-1 text-xs text-[#DCD5C3] opacity-70 hover:bg-white/10 hover:text-white hover:opacity-100"
+                    className="grid size-6 place-items-center rounded text-muted opacity-0 hover:bg-white hover:text-navy focus-visible:opacity-100 group-hover:opacity-100"
                   >
-                    +
+                    <Plus className="size-3.5" aria-hidden="true" />
                   </button>
                   {areaRoles.length > 0 && (
                     <button
                       onClick={() => toggle(a.id)}
                       aria-label={`Toggle ${a.name} roles`}
-                      className="px-1 text-xs text-[#DCD5C3] hover:text-white"
+                      className="grid size-6 place-items-center rounded text-muted hover:text-navy"
                     >
-                      {isOpen ? "⌄" : "›"}
+                      {isOpen ? <ChevronDown className="size-3.5" aria-hidden="true" /> : <ChevronRight className="size-3.5" aria-hidden="true" />}
                     </button>
                   )}
                 </div>
               </div>
 
               {(isOpen && areaRoles.length > 0) || isAdding ? (
-                <div className="ml-6 mt-1 flex flex-col gap-1 border-l border-white/15 pl-2.5">
+                <div className="mb-1 ml-5 mt-0.5 flex flex-col gap-0.5 border-l border-line pl-3">
                   {isOpen &&
                     areaRoles.map((r) => (
                       <Link
                         key={r.id}
                         href={`/areas/${a.id}`}
-                        className="truncate rounded py-0.5 text-[13px] text-[#D1DDE1] transition hover:text-white"
+                        className="truncate rounded py-1 text-[13px] text-muted transition hover:text-navy"
                       >
                         {r.name}
                       </Link>
@@ -353,7 +272,7 @@ function AreaLinks({ path }: { path: string }) {
                         onKeyDown={(e) => e.key === "Escape" && setAddingAreaId(null)}
                         placeholder="Role name…"
                         autoFocus
-                        className="w-full rounded bg-white/10 px-2 py-1 text-xs text-white outline-none placeholder:text-white/50 focus:bg-white/15"
+                        className="w-full rounded-md border border-line bg-white px-2 py-1 text-xs text-navy outline-none placeholder:text-muted focus:border-primary"
                       />
                     </form>
                   )}

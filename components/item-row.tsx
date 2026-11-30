@@ -47,43 +47,45 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
 
   return (
     <li aria-current={active ? "true" : undefined}
-      className={`flex min-h-14 items-center gap-1 px-1 py-1 sm:px-2 ${active ? "bg-accent/15 shadow-[inset_3px_0_0_var(--accent)]" : ""}`}>
-      <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
+      className={`flex min-h-11 items-center gap-1 px-1 sm:px-2 md:min-h-10 ${active ? "bg-primary-soft shadow-[inset_3px_0_0_var(--primary)]" : "hover:bg-surface-muted/60"}`}>
+      <label className="grid size-11 shrink-0 cursor-pointer place-items-center md:size-9">
         <input
           type="checkbox"
           checked={select ? select.selected.has(item.id) : busy === "complete" || !!item.done_at}
           disabled={!select && !!busy}
           onChange={() => select ? select.toggle(item.id) : void act("complete", () => item.done_at ? undoItemCompletion(item.id) : completeItem(item.id))}
           aria-label={select ? `Select ${item.title}` : item.done_at ? `Reopen ${item.title}` : `Mark ${item.title} complete`}
-          className="size-5 cursor-pointer accent-accent"
+          className="size-[18px] cursor-pointer accent-[var(--primary)]"
         />
       </label>
       <button type="button" onClick={() => onOpen(item)} aria-label={item.title} aria-describedby={[area && `${metadataId}-area`, goal && `${metadataId}-goal`, hasMetadata && metadataId].filter(Boolean).join(" ") || undefined}
-        className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 py-1 text-left">
-        <span className="flex items-start justify-between gap-2">
-          <span className={`min-w-0 break-words text-sm font-medium ${item.done_at ? "text-muted line-through" : ""}`}>
-            {item.title}{item.must && <span aria-hidden="true" className="ml-1 text-area-amber">★</span>}
-          </span>
-          {area && <AreaPill area={area} id={`${metadataId}-area`} />}
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-1 text-left md:min-h-10">
+        <span className={`line-clamp-2 min-w-0 flex-1 break-words text-sm md:line-clamp-1 ${item.done_at ? "text-muted line-through" : "text-text"}`}>
+          {item.title}{item.must && <span aria-hidden="true" className="ml-1 text-area-amber">★</span>}
         </span>
-        {goal && (
-          <span id={`${metadataId}-goal`} className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full"
-              style={{ backgroundColor: goalArea ? `var(--area-${goalArea.color})` : "var(--muted)" }} />
-            <span className="sr-only">Toward goal:</span>
-            <span className="truncate">{goal.goal}</span>
+        {(hasMetadata || goal) && (
+          <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
+            {goal && (
+              <span id={`${metadataId}-goal`} title={goal.goal} className="hidden max-w-40 items-center gap-1 lg:inline-flex">
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: goalArea ? `var(--area-${goalArea.color})` : "var(--muted)" }} />
+                <span className="sr-only">Toward goal:</span>
+                <span className="truncate">{goal.goal}</span>
+              </span>
+            )}
+            {hasMetadata && (
+              <span id={metadataId} className="flex items-center gap-2 whitespace-nowrap">
+                {item.must && <span className="sr-only">Must do</span>}
+                {item.done_at && <span>Completed · {dayLabel(toISO(new Date(item.done_at)))}</span>}
+                {showDate && !item.done_at && item.due_date && <span className={overdue ? "font-medium text-danger" : ""}>{dayLabel(item.due_date)}</span>}
+                {!item.done_at && item.due_time && <span className="font-semibold text-primary">{fmtTime(toHours(item.due_time))}</span>}
+                {item.est_min ? <span>{fmtLen(item.est_min)}</span> : null}
+                {item.repeat !== "never" && <span title="Repeats"><span aria-hidden="true">↻</span><span className="sr-only">Repeats</span></span>}
+              </span>
+            )}
           </span>
         )}
-        {hasMetadata && (
-          <span id={metadataId} className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
-            {item.must && <span className="sr-only">Must do</span>}
-            {item.done_at && <span>Completed · {dayLabel(toISO(new Date(item.done_at)))}</span>}
-            {showDate && !item.done_at && item.due_date && <span className={overdue ? "text-area-coral" : ""}>{dayLabel(item.due_date)}</span>}
-            {!item.done_at && item.due_time && <span className="font-semibold text-button">{fmtTime(toHours(item.due_time))}</span>}
-            {item.est_min ? <span>{fmtLen(item.est_min)}</span> : null}
-            {item.repeat !== "never" && <span>Repeats</span>}
-          </span>
-        )}
+        {area && <AreaPill area={area} id={`${metadataId}-area`} />}
       </button>
       {onSchedule && (
         <button type="button" disabled={!!busy} onClick={() => void act("schedule", () => onSchedule(item))}
