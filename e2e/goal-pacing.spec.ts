@@ -1,19 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
-import { localToday, makeGoal, mondayOf, rest, shiftDays, uid } from "./helpers";
+import { localToday, makeGoal, makeProject, mondayOf, shiftDays, uid } from "./helpers";
 
-// B4 + B5: milestones against time used, and the opt-in weekly rhythm with freezes.
+// B4 + B5: milestones against time used, and the opt-in weekly rhythm with freezes. They live on the
+// project page (where Ryan plans) and on goal pages.
 const pace = (page: Page) => page.getByRole("status", { name: "Pace" });
 
 async function addMilestone(page: Page, title: string) {
   await page.getByRole("textbox", { name: "New milestone" }).fill(title);
-  await page.getByRole("button", { name: "Add", exact: true }).first().click();
+  await page.getByRole("textbox", { name: "New milestone" }).locator("xpath=..").getByRole("button", { name: "Add" }).click();
   await expect(page.getByRole("listitem", { name: title })).toBeVisible();
 }
 
-test("milestones read against time used from start to target date", async ({ page, context }, info) => {
+test("project milestones read against time used from start to finish date", async ({ page, context }, info) => {
   const today = localToday();
-  const { goal } = await makeGoal(context, uid("Finish the manuscript"), { start_date: shiftDays(today, -50), target_date: shiftDays(today, 50) });
-  await page.goto(`/goals/${goal.id}`);
+  const { project } = await makeProject(context, uid("Finish the manuscript"), { start_date: shiftDays(today, -50), finish_date: shiftDays(today, 50) });
+  await page.goto(`/projects/${project.id}`);
   await expect(pace(page)).toContainText("No milestones yet · 50% of the time used");
 
   const names = ["Outline", "Draft part one", "Draft part two", "Edit"].map((n) => uid(n));
@@ -43,7 +44,7 @@ test("milestones read against time used from start to target date", async ({ pag
   await expect(pace(page)).toContainText("3 of 3 milestones");
 });
 
-test("without a target date the pace reads plainly, and the start date is editable", async ({ page, context }) => {
+test("on a goal page without a target date the pace reads plainly, and the start date is editable", async ({ page, context }) => {
   const today = localToday();
   const { goal } = await makeGoal(context, uid("Learn Greek"));
   await page.goto(`/goals/${goal.id}`);
@@ -60,18 +61,18 @@ test("without a target date the pace reads plainly, and the start date is editab
   await expect(page.getByLabel("Start")).toHaveValue(shiftDays(today, -30));
 });
 
-test("weekly rhythm is off until switched on, then shows five weeks with a freeze", async ({ page, context }, info) => {
+test("a project weekly rhythm is off until switched on, then shows five weeks with a freeze", async ({ page, context }, info) => {
   const today = localToday();
   const thisWeek = mondayOf(today);
   const lastWeek = shiftDays(thisWeek, -7);
   const twoAgo = shiftDays(thisWeek, -14);
-  const { call, goal } = await makeGoal(context, uid("Strength training"), {}, "Fortitude");
+  const { call, project } = await makeProject(context, uid("Strength training"), {}, "Fortitude");
   // Two completions last week (on target for 2), one so far this week. Noon in New York either side of DST.
   for (const day of [lastWeek, shiftDays(lastWeek, 2), thisWeek]) {
-    await call("item_completions", { goal_id: goal.id, area_id: goal.area_id, completed_at: `${day}T17:00:00Z` });
+    await call("item_completions", { project_id: project.id, area_id: project.area_id, completed_at: `${day}T17:00:00Z` });
   }
 
-  await page.goto(`/goals/${goal.id}`);
+  await page.goto(`/projects/${project.id}`);
   const rhythm = page.getByRole("region", { name: "Weekly rhythm" });
   await expect(rhythm).toContainText("Off.");
   await expect(rhythm.getByRole("list", { name: "Last five weeks" })).toHaveCount(0);
@@ -104,16 +105,13 @@ test("weekly rhythm is off until switched on, then shows five weeks with a freez
   await expect(rhythm).toContainText("Off.");
 });
 
-test("the weekly review counts a project's progress by milestones when its goals have them", async ({ page, context }) => {
-  const call = await rest(context);
-  const [area] = await call<{ id: string }>("areas?name=eq.Family&select=id");
+test("the weekly review counts a project's progress by milestones when it has them", async ({ page, context }) => {
   const projectTitle = uid("Build the treehouse");
-  const [project] = await call<{ id: string }>("projects", { area_id: area.id, title: projectTitle });
-  const [goal] = await call<{ id: string }>("goals", { area_id: area.id, project_id: project.id, goal: uid("Treehouse done") });
+  const { call, project } = await makeProject(context, projectTitle, {}, "Family");
   await call("milestones", [
-    { goal_id: goal.id, title: "Plans", sort: 0, done_at: new Date().toISOString() },
-    { goal_id: goal.id, title: "Platform", sort: 1, done_at: null },
-    { goal_id: goal.id, title: "Roof", sort: 2, done_at: null },
+    { project_id: project.id, title: "Plans", sort: 0, done_at: new Date().toISOString() },
+    { project_id: project.id, title: "Platform", sort: 1, done_at: null },
+    { project_id: project.id, title: "Roof", sort: 2, done_at: null },
   ]);
   await page.goto("/review");
   await page.getByRole("button", { name: /Review Projects/ }).click();

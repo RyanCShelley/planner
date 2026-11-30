@@ -41,3 +41,10 @@ export function mondayOf(iso: string) {
   const dow = new Date(`${iso}T12:00:00Z`).getUTCDay();
   return shiftDays(iso, dow === 0 ? -6 : 1 - dow);
 }
+
+export async function makeProject(context: BrowserContext, title: string, fields: Record<string, unknown> = {}, area = "Faith") {
+  const call = await rest(context);
+  const [row] = await call<{ id: string }>(`areas?name=eq.${encodeURIComponent(area)}&select=id`);
+  const [created] = await call<{ id: string; area_id: string }>("projects", { area_id: row.id, title, ...fields });
+  return { call, project: created };
+}

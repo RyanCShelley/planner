@@ -194,22 +194,29 @@ begin
   if n <> 2 then raise exception 'deleting a task dropped its history (% left)', n; end if;
 end $$;
 
--- 2e. Goal pacing: start date defaults in, milestones and week freezes belong to the goal's owner.
+-- 2e. Pacing: goals get a start date; milestones and week freezes belong to one project or goal.
 do $$
-declare g public.goals;
+declare g public.goals; p uuid;
 begin
   insert into public.goals (area_id, goal) select id, 'Write the book' from public.areas where name = 'Field & Function' returning * into g;
   if g.start_date is null then raise exception 'goal has no start date'; end if;
   if g.weekly_target is not null then raise exception 'weekly target should start off'; end if;
-  insert into public.milestones (goal_id, title, sort) values (g.id, 'Outline done', 0);
-  insert into public.goal_week_freezes (goal_id, week_start) values (g.id, '2026-11-23');
+  insert into public.projects (area_id, title) select id, 'Book launch' from public.areas where name = 'Field & Function' returning id into p;
+  insert into public.milestones (project_id, title, sort) values (p, 'Outline done', 0);
+  insert into public.milestones (goal_id, title, sort) values (g.id, 'Chapter one', 0);
   begin
-    insert into public.goal_week_freezes (goal_id, week_start) values (g.id, '2026-11-24');
+    insert into public.milestones (project_id, goal_id, title) values (p, g.id, 'both');
+    raise exception 'a milestone belonged to a project and a goal at once';
+  exception when check_violation then null;
+  end;
+  insert into public.week_freezes (project_id, week_start) values (p, '2026-11-23');
+  begin
+    insert into public.week_freezes (project_id, week_start) values (p, '2026-11-24');
     raise exception 'a freeze was accepted on a Tuesday';
   exception when check_violation then null; -- expected: weeks start on Monday
   end;
   begin
-    insert into public.goal_week_freezes (goal_id, week_start) values (g.id, '2026-11-23');
+    insert into public.week_freezes (project_id, week_start) values (p, '2026-11-23');
     raise exception 'the same week was frozen twice';
   exception when unique_violation then null;
   end;
@@ -236,7 +243,7 @@ begin
   if n <> 0 then raise exception 'user B can see user A''s completions'; end if;
   select count(*) into n from public.milestones;
   if n <> 0 then raise exception 'user B can see user A''s milestones'; end if;
-  select count(*) into n from public.goal_week_freezes;
+  select count(*) into n from public.week_freezes;
   if n <> 0 then raise exception 'user B can see user A''s week freezes'; end if;
   update public.areas set name = 'hacked' where user_id = '00000000-0000-0000-0000-0000000000a0';
   select count(*) into n from public.areas where name = 'hacked';

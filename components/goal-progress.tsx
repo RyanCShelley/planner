@@ -1,25 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Goal } from "@/lib/types";
-import { db, mutate, useGoalCompletions, useMilestones, useWeekFreezes } from "@/lib/data";
+import type { PaceOwner } from "@/lib/types";
+import { db, mutate, ownerColumn, useCompletions, useMilestones, useWeekFreezes } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { canFreeze, freezesLeft, lastFiveWeeks, paceRead, timeUsed, weekStates, type WeekState } from "@/lib/pacing";
 import { EditText, field, fmtDate, ghost, small } from "./plan-ui";
 
 /** Milestones and a plain read of pace: milestones done against time used from start to target. */
-export function Milestones({ goal }: { goal: Goal }) {
-  const { milestones } = useMilestones(goal.id);
+export function Milestones({ owner }: { owner: PaceOwner }) {
+  const { milestones } = useMilestones(owner);
   const [title, setTitle] = useState("");
   const done = milestones.filter((m) => m.done_at).length;
-  const used = timeUsed(goal.start_date, goal.target_date, today());
+  const used = timeUsed(owner.start, owner.target, today());
   const read = paceRead(done, milestones.length, used);
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
     const sort = milestones.reduce((max, m) => Math.max(max, m.sort), -1) + 1;
-    if (await mutate(db().from("milestones").insert({ goal_id: goal.id, title: title.trim(), sort }))) setTitle("");
+    if (await mutate(db().from("milestones").insert({ [ownerColumn(owner)]: owner.id, title: title.trim(), sort }))) setTitle("");
   }
   const save = (id: string, patch: Record<string, unknown>) => mutate(db().from("milestones").update(patch).eq("id", id));
   async function move(index: number, by: -1 | 1) {
@@ -87,20 +87,22 @@ const STATE_STYLE: Record<WeekState, string> = {
 };
 
 /** Opt-in weekly target: the last five weeks with room for an honest off week (a freeze). */
-export function WeeklyRhythm({ goal }: { goal: Goal }) {
+export function WeeklyRhythm({ owner }: { owner: PaceOwner }) {
   const now = today();
   const weeks = lastFiveWeeks(now);
-  const completions = useGoalCompletions(goal.id, weeks[0]);
-  const freezes = useWeekFreezes(goal.id);
+  const completions = useCompletions(owner, weeks[0]);
+  const freezes = useWeekFreezes(owner);
   const [draft, setDraft] = useState<string | null>(null);
-  const setTarget = (weekly_target: number | null) => mutate(db().from("goals").update({ weekly_target }).eq("id", goal.id));
+  const target = owner.weeklyTarget;
+  const setTarget = (weekly_target: number | null) =>
+    mutate(db().from(owner.kind === "project" ? "projects" : "goals").update({ weekly_target }).eq("id", owner.id));
 
-  if (!goal.weekly_target) return (
+  if (!target) return (
     <section aria-labelledby="rhythm-heading" className="space-y-2">
       <h2 id="rhythm-heading" className="text-base font-semibold tracking-tight">Weekly rhythm</h2>
       {draft === null ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm">
-          <span className="text-muted">Off. Turn it on if a weekly count helps this goal.</span>
+          <span className="text-muted">Off. Turn it on if a weekly count helps this {owner.kind}.</span>
           <button type="button" onClick={() => setDraft("3")} className={ghost}>Set a weekly target</button>
         </div>
       ) : <TargetForm value={draft} onChange={setDraft} onSave={async (n) => { if (await setTarget(n)) setDraft(null); }} onCancel={() => setDraft(null)} />}
@@ -108,7 +110,7 @@ export function WeeklyRhythm({ goal }: { goal: Goal }) {
   );
 
   const frozenWeeks = freezes.map((f) => f.week_start);
-  const states = weekStates(weeks, completions.map((c) => c.completed_at), goal.weekly_target, new Set(frozenWeeks), now);
+  const states = weekStates(weeks, completions.map((c) => c.completed_at), target, new Set(frozenWeeks), now);
   const onTarget = states.filter((w) => w.state === "on target").length;
   const frozen = states.filter((w) => w.state === "frozen").length;
   const left = freezesLeft(frozenWeeks, now);
@@ -119,8 +121,8 @@ export function WeeklyRhythm({ goal }: { goal: Goal }) {
         <h2 id="rhythm-heading" className="text-base font-semibold tracking-tight">Weekly rhythm</h2>
         {draft === null ? (
           <span className="flex items-center gap-2 text-sm">
-            <span>{goal.weekly_target} actions a week</span>
-            <button type="button" onClick={() => setDraft(String(goal.weekly_target))} className="min-h-11 px-2 font-semibold text-button">Change</button>
+            <span>{target} actions a week</span>
+            <button type="button" onClick={() => setDraft(String(target))} className="min-h-11 px-2 font-semibold text-button">Change</button>
             <button type="button" onClick={() => void setTarget(null)} className="min-h-11 px-2 text-muted">Turn off</button>
           </span>
         ) : <TargetForm value={draft} onChange={setDraft} onSave={async (n) => { if (await setTarget(n)) setDraft(null); }} onCancel={() => setDraft(null)} />}
@@ -134,16 +136,16 @@ export function WeeklyRhythm({ goal }: { goal: Goal }) {
           const freeze = freezes.find((f) => f.week_start === week.start);
           const label = `Week of ${fmtDate(week.start)}`;
           return (
-            <li key={week.start} aria-label={`${label}: ${week.state}, ${week.count} of ${goal.weekly_target}`}
+            <li key={week.start} aria-label={`${label}: ${week.state}, ${week.count} of ${target}`}
               className={`flex min-h-24 flex-col justify-between rounded-xl border p-2 text-xs ${STATE_STYLE[week.state]}`}>
               <span className="text-muted">{fmtDate(week.start)}</span>
-              <span className="text-base font-semibold">{week.count}/{goal.weekly_target}</span>
+              <span className="text-base font-semibold">{week.count}/{target}</span>
               <span className="capitalize">{week.state}</span>
               {freeze ? (
-                <button type="button" onClick={() => void mutate(db().from("goal_week_freezes").delete().eq("id", freeze.id))}
+                <button type="button" onClick={() => void mutate(db().from("week_freezes").delete().eq("id", freeze.id))}
                   aria-label={`Unfreeze week of ${fmtDate(week.start)}`} className="min-h-8 text-left font-semibold text-button">Unfreeze</button>
               ) : week.state !== "on target" && canFreeze(week.start, frozenWeeks) && (
-                <button type="button" onClick={() => void mutate(db().from("goal_week_freezes").insert({ goal_id: goal.id, week_start: week.start }))}
+                <button type="button" onClick={() => void mutate(db().from("week_freezes").insert({ [ownerColumn(owner)]: owner.id, week_start: week.start }))}
                   aria-label={`Freeze week of ${fmtDate(week.start)}`} className="min-h-8 text-left font-semibold text-button">Freeze</button>
               )}
             </li>

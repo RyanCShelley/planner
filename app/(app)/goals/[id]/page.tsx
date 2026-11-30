@@ -108,8 +108,8 @@ export default function GoalPage() {
         </label>
       </div>
 
-      <Milestones goal={g} />
-      <WeeklyRhythm goal={g} />
+      <Milestones owner={{ kind: "goal", id: g.id, start: g.start_date, target: g.target_date, weeklyTarget: g.weekly_target }} />
+      <WeeklyRhythm owner={{ kind: "goal", id: g.id, start: g.start_date, target: g.target_date, weeklyTarget: g.weekly_target }} />
 
       <section className="space-y-3">
         <h2 className="text-base font-semibold tracking-tight">Action plan</h2>

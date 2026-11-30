@@ -416,9 +416,9 @@ export default function ReviewPage() {
             <div className="space-y-3">
               <h2 className="text-xl font-semibold text-[var(--navy)]">6. Review Projects</h2>
               {activeProjects.map((p) => {
-                // Milestones are fixed goalposts; use them where this project's goals have any, else done/total actions.
+                // Milestones are fixed goalposts; use them where the project (or its goals) has any, else done/total actions.
                 const goalIds = new Set(goals.filter((g) => g.project_id === p.id).map((g) => g.id));
-                const pMilestones = milestones.filter((m) => goalIds.has(m.goal_id));
+                const pMilestones = milestones.filter((m) => m.project_id === p.id || (m.goal_id !== null && goalIds.has(m.goal_id)));
                 const pItems = items.filter((i) => i.project_id === p.id);
                 const byMilestones = pMilestones.length > 0;
                 const total = byMilestones ? pMilestones.length : pItems.length;
