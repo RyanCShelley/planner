@@ -280,7 +280,7 @@ export default function ProjectPage() {
         </div>
       </div>
 
-      {/* Single Brand-Gradient Goal Progress Card */}
+      {/* Goal Progress card */}
       <div className="rounded-xl border border-[var(--line)] bg-white p-5">
         <div className="mb-2.5 flex items-center justify-between text-sm">
           <span className="font-semibold text-[var(--navy)]">Goal Progress</span>
@@ -293,7 +293,7 @@ export default function ProjectPage() {
             className="h-full rounded-full transition-all duration-300"
             style={{
               width: `${pct}%`,
-              background: "linear-gradient(90deg, var(--line-strong) 0%, var(--sun-strong) 50%, var(--primary) 100%)",
+              background: "var(--primary)",
             }}
           />
         </div>

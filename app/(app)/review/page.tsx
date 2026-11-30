@@ -441,7 +441,7 @@ export default function ReviewPage() {
                         className="h-full rounded-full"
                         style={{
                           width: `${pct}%`,
-                          background: "linear-gradient(90deg, var(--line-strong) 0%, var(--sun-strong) 50%, var(--primary) 100%)",
+                          background: "var(--primary)",
                         }}
                       />
                     </div>
