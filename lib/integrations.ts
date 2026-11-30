@@ -102,13 +102,20 @@ export async function triageBatch(items: { id: string; title: string }[]): Promi
   return data.suggestions ?? [];
 }
 
-export async function chunkProject(projectTitle: string, lines: string[]): Promise<{ chunks: { title: string; items: string[] }[] }> {
+/** Max brain-dump length the chunk endpoint accepts (matches MAX_TEXT in api/index.py). */
+export const CHUNK_MAX_CHARS = 4000;
+
+export async function chunkProject(projectTitle: string, text: string): Promise<{ chunks: { title: string; items: string[] }[] }> {
   const res = await fetch("/api/ai/chunk", {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-    body: JSON.stringify({ project_title: projectTitle, lines }),
+    body: JSON.stringify({ project_title: projectTitle, text }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    const detail = typeof body?.detail === "string" ? body.detail : null;
+    throw new Error(detail ?? "Helm couldn't chunk that. Try again.");
+  }
   return res.json();
 }
 

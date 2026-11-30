@@ -9,7 +9,7 @@ import { addDays, today } from "@/lib/dates";
 import { Milestones, WeeklyRhythm } from "@/components/goal-progress";
 import { EditText } from "@/components/plan-ui";
 import { RoleSelect } from "@/components/role-ui";
-import { chunkProject, transcribeAudio } from "@/lib/integrations";
+import { CHUNK_MAX_CHARS, chunkProject, transcribeAudio } from "@/lib/integrations";
 import type { Project } from "@/lib/types";
 
 type ChunkGroup = { title: string; items: string[] };
@@ -32,6 +32,7 @@ export default function ProjectPage() {
   const [dumpText, setDumpText] = useState("");
   const [chunks, setChunks] = useState<ChunkGroup[]>([]);
   const [chunking, setChunking] = useState(false);
+  const [chunkError, setChunkError] = useState<string | null>(null);
   const [dates, setDates] = useState<Record<string, string>>({});
   const [scheduling, setScheduling] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -127,23 +128,19 @@ export default function ProjectPage() {
   }
 
   async function runChunking() {
-    const lines = dumpText
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (!lines.length) return;
+    const text = dumpText.trim();
+    if (!text || text.length > CHUNK_MAX_CHARS) return;
     setChunking(true);
+    setChunkError(null);
     try {
-      const res = await chunkProject(project!.title, lines);
-      const resultChunks =
-        res.chunks?.length > 0
-          ? res.chunks
-          : [{ title: "Phase 1 · Core Actions", items: lines }];
-      setChunks(resultChunks);
+      // Send the dump as written (list or paragraph); Helm pulls the actions out and groups them.
+      const res = await chunkProject(project!.title, text);
+      if (!res.chunks?.length) throw new Error("Helm didn't find any actions in that. Add a bit more and try again.");
+      setChunks(res.chunks);
       const t = today();
       const nextDates: Record<string, string> = {};
       let idx = 0;
-      for (const c of resultChunks) {
+      for (const c of res.chunks) {
         for (const item of c.items) {
           nextDates[item] = addDays(t, Math.floor(idx / 2));
           idx++;
@@ -151,23 +148,9 @@ export default function ProjectPage() {
       }
       setDates(nextDates);
       setStep(2);
-    } catch {
-      const half = Math.ceil(lines.length / 2);
-      const fallback: ChunkGroup[] =
-        lines.length > 2
-          ? [
-              { title: "Chunk 1 · Foundations", items: lines.slice(0, half) },
-              { title: "Chunk 2 · Execution", items: lines.slice(half) },
-            ]
-          : [{ title: "Chunk 1 · Actions", items: lines }];
-      setChunks(fallback);
-      const t = today();
-      const nextDates: Record<string, string> = {};
-      lines.forEach((l, i) => {
-        nextDates[l] = addDays(t, Math.floor(i / 2));
-      });
-      setDates(nextDates);
-      setStep(2);
+    } catch (e) {
+      // Stay on the dump so nothing is lost; no silent fallback that lumps everything together.
+      setChunkError(e instanceof Error ? e.message : "Helm couldn't chunk that. Try again.");
     } finally {
       setChunking(false);
     }
@@ -206,6 +189,7 @@ export default function ProjectPage() {
   }
 
   const flatScheduled = chunks.flatMap((c) => c.items);
+  const tooLong = dumpText.trim().length > CHUNK_MAX_CHARS;
 
   return (
     <div className="mx-auto max-w-[880px] space-y-6 pb-10">
@@ -383,15 +367,24 @@ export default function ProjectPage() {
                 value={dumpText}
                 onChange={(e) => setDumpText(e.target.value)}
                 rows={5}
-                placeholder="One action or thought per line. Type or speak them in."
+                placeholder="Type or speak it in. A list or a ramble both work; Helm pulls out the actions."
                 className="w-full resize-none rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3.5 text-sm leading-relaxed text-[var(--text)] outline-none focus:border-[var(--primary)] focus:bg-white"
               />
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-[var(--muted)]">Nothing is scheduled yet.</span>
+              {chunkError && (
+                <p role="alert" className="rounded-lg bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger)]">
+                  {chunkError}
+                </p>
+              )}
+              <div className="flex items-center justify-between gap-3">
+                <span className={`text-xs ${tooLong ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}>
+                  {tooLong
+                    ? `Too long for one pass (${dumpText.trim().length.toLocaleString()} / ${CHUNK_MAX_CHARS.toLocaleString()} characters). Split it up.`
+                    : "Nothing is scheduled yet."}
+                </span>
                 <button
                   type="button"
                   onClick={runChunking}
-                  disabled={chunking || !dumpText.trim()}
+                  disabled={chunking || !dumpText.trim() || tooLong}
                   className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40"
                 >
                   {chunking ? "Chunking…" : "Next: Chunk with Helm →"}
