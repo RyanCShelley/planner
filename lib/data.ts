@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, Milestone, WeekFreeze, Item, LifePlanDoc, Note, Project, ScheduleRule, UserSettings } from "./types";
+import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, Project, ScheduleRule, UserSettings } from "./types";
 
 export const db = () => createClient();
 
@@ -216,6 +216,31 @@ export function useCompletions(goalId: string, since: string) {
     return db().from("item_completions").select("*").eq("goal_id", goalId).gte("completed_at", new Date(y, m - 1, d).toISOString());
   }, [goalId, since]);
   return rows ?? [];
+}
+
+/** Every completion from a day on (local midnight), for the review's scorecard. */
+export function useCompletionsSince(since: string) {
+  const { rows } = useTable<Completion>("item_completions", () => {
+    const [y, m, d] = since.split("-").map(Number);
+    return db().from("item_completions").select("*").gte("completed_at", new Date(y, m - 1, d).toISOString());
+  }, [since]);
+  return rows;
+}
+
+/** When each goal last had a completed action (goals with none are absent). */
+export function useGoalActivity() {
+  const { rows } = useTable<GoalActivity>("item_completions", () => db().from("goal_last_activity").select("*"));
+  return rows;
+}
+
+/** The saved review for a week, if any. */
+export function useReview(weekStart: string) {
+  const { rows } = useTable<Review>("reviews", () => db().from("reviews").select("*").eq("week_start", weekStart), [weekStart]);
+  return rows?.[0] ?? null;
+}
+
+export async function saveReviewSummary(weekStart: string, summary: string) {
+  return mutate(db().from("reviews").upsert({ week_start: weekStart, summary }, { onConflict: "user_id,week_start" }));
 }
 
 /** Where a goal lives: its project's page for a project goal, else its own page. */

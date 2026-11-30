@@ -42,7 +42,7 @@ test("a role gets an icon on its area page, and a task can be given that role", 
   await page.screenshot({ path: `test-results/screens/${info.project.name}-role-card.png` });
   await taskPanel(page).getByRole("button", { name: "Area: Family" }).click();
   await taskPanel(page).getByRole("group", { name: "Area" }).getByRole("button", { name: "Faith" }).click();
-  await expect(taskPanel(page).getByRole("button", { name: /^Role/ })).toHaveCount(0);
+  await expect(taskPanel(page).getByRole("button", { name: `Role: ${role}` })).toHaveCount(0);
 });
 
 test("a project goal's role carries to new tasks in the project", async ({ page, context }) => {

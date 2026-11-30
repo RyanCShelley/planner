@@ -5,8 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useGoals, useItems, useLifePlanDocs, useMilestones, useNotes, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
 import { askHelm, fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
+import { Scorecard } from "@/components/review-scorecard";
 
 const STEPS = [
+  "Last Week's Scorecard",
   "Life Plan & Resolutions",
   "Gather Loose Ends",
   "Process Notes",
@@ -33,7 +35,9 @@ function stripHtml(html: string) {
 
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const HOURS = ["6 AM", "7 AM", "8 AM", "9 AM", "10 AM", "11 AM", "12 PM", "1 PM", "2 PM", "3 PM", "4 PM", "5 PM"];
-const STORAGE_KEY = "helm:review:step";
+const STORAGE_KEY = "helm:review:step:v2";
+// Reviews paused before the scorecard became step 1 (B8) stored the old numbering.
+const OLD_STORAGE_KEY = "helm:review:step";
 
 export default function ReviewPage() {
   const [step, setStep] = useState(1);
@@ -60,11 +64,13 @@ export default function ReviewPage() {
   const { blocks } = useBlocks(nextMon, nextSun);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const n = Number(saved);
-      if (n >= 1 && n <= 9) setStep(n);
+    const old = window.localStorage.getItem(OLD_STORAGE_KEY);
+    if (old) {
+      window.localStorage.removeItem(OLD_STORAGE_KEY);
+      if (!window.localStorage.getItem(STORAGE_KEY)) window.localStorage.setItem(STORAGE_KEY, String(Number(old) + 1));
     }
+    const n = Number(window.localStorage.getItem(STORAGE_KEY));
+    if (n >= 1 && n <= STEPS.length) setStep(n);
   }, []);
 
   useEffect(() => {
@@ -247,9 +253,11 @@ export default function ReviewPage() {
         </nav>
 
         <section className="rounded-2xl border border-[var(--line)] bg-white p-6">
-          {step === 1 && (
+          {step === 1 && <Scorecard areas={areas} goals={goals} projects={projects} />}
+
+          {step === 2 && (
             <div className="space-y-4">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">1. Life Plan, Resolutions &amp; Vision</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">2. Life Plan, Resolutions &amp; Vision</h2>
               <div className="rounded-xl border border-[var(--line)] border-l-4 border-l-[var(--primary)] bg-white p-4">
                 <div className="mb-1 flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Mission &amp; Resolutions</span>
@@ -278,10 +286,10 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 2 && (
+          {step === 3 && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xl font-semibold text-[var(--navy)]">2. Gather All Loose Ends</h2>
+                <h2 className="text-xl font-semibold text-[var(--navy)]">3. Gather All Loose Ends</h2>
                 <div className="flex gap-1.5">
                   <button
                     onClick={() => openCapture("voice")}
@@ -320,10 +328,10 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 3 && (
+          {step === 4 && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xl font-semibold text-[var(--navy)]">3. Process Notes for Missed Actions</h2>
+                <h2 className="text-xl font-semibold text-[var(--navy)]">4. Process Notes for Missed Actions</h2>
                 <button
                   onClick={scanNotes}
                   disabled={scanning}
@@ -370,9 +378,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 4 && (
+          {step === 5 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">4. Past Week’s Meetings</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">5. Past Week’s Meetings</h2>
               {pastEvents.length === 0 ? (
                 <p className="text-sm text-[var(--muted)]">No past Google Calendar meetings loaded.</p>
               ) : (
@@ -391,9 +399,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 5 && (
+          {step === 6 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">5. Upcoming Meetings</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">6. Upcoming Meetings</h2>
               {nextEvents.length === 0 ? (
                 <p className="text-sm text-[var(--muted)]">No upcoming Google Calendar meetings loaded.</p>
               ) : (
@@ -412,9 +420,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 6 && (
+          {step === 7 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">6. Review Projects</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">7. Review Projects</h2>
               {activeProjects.map((p) => {
                 // Milestones are fixed goalposts; use the project goal's where it has any, else done/total actions.
                 const goalId = goals.find((g) => g.project_id === p.id)?.id;
@@ -452,9 +460,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 7 && (
+          {step === 8 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">7. Someday / Maybe</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">8. Someday / Maybe</h2>
               {unscheduledItems.length === 0 ? (
                 <p className="text-sm text-[var(--muted)]">No parked items.</p>
               ) : (
@@ -487,10 +495,10 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 8 && (
+          {step === 9 && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xl font-semibold text-[var(--navy)]">8. Chunk &amp; Calendar (Mon–Sun)</h2>
+                <h2 className="text-xl font-semibold text-[var(--navy)]">9. Chunk &amp; Calendar (Mon–Sun)</h2>
                 <button
                   onClick={() =>
                     openAskHelm(
@@ -530,9 +538,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 9 && (
+          {step === 10 && (
             <div className="space-y-4">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">9. Full Week &amp; Launch (Mon–Sun)</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">10. Full Week &amp; Launch (Mon–Sun)</h2>
               {renderWeekGrid(false)}
               <div className="flex justify-end">
                 <Link
@@ -554,10 +562,10 @@ export default function ReviewPage() {
             >
               ← Back
             </button>
-            <span className="text-xs text-[var(--muted)]">Step {step} of 9</span>
+            <span className="text-xs text-[var(--muted)]">Step {step} of {STEPS.length}</span>
             <button
-              onClick={() => setStep((s) => Math.min(9, s + 1))}
-              disabled={step === 9}
+              onClick={() => setStep((s) => Math.min(STEPS.length, s + 1))}
+              disabled={step === STEPS.length}
               className="rounded-lg bg-[var(--primary)] px-4 py-1.5 text-xs font-medium text-white disabled:opacity-30"
             >
               Next →

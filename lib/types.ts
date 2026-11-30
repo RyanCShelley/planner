@@ -78,6 +78,8 @@ export type Goal = {
   /** Actions per week, or null when the weekly rhythm is off (the default). */
   weekly_target: number | null;
   status: "active" | "done" | "dropped";
+  /** When "Keep" was last pressed on it as an idle goal in the weekly review; restarts the idle clock. */
+  idle_kept_at?: string | null;
 };
 
 export type Milestone = {
@@ -143,3 +145,6 @@ export type LifePlanDoc = {
   body: string;
   updated_at: string;
 };
+
+export type GoalActivity = { goal_id: string; last_done_at: string };
+export type Review = { id: string; week_start: string; summary: string | null; notes: string | null };
