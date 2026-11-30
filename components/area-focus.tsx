@@ -21,7 +21,7 @@ type Mode = "view" | "edit" | "new";
  * Edit, or close by starting a New focus; closed pages stay in Past focuses with their notes.
  * Nothing saves until you press Save.
  */
-export function AreaFocusPanel({ area }: { area: Area }) {
+export function AreaFocusPanel({ area, showContext = true }: { area: Area; showContext?: boolean }) {
   const { focuses, loading } = useFocuses(area.id);
   const { notes } = useFocusNotes(focuses.map((f) => f.id));
   const current = focuses.find((f) => !f.ended_on);
@@ -128,13 +128,13 @@ export function AreaFocusPanel({ area }: { area: Area }) {
         </section>
       )}
 
-      <Context area={area} />
+      {showContext && <AreaContext area={area} />}
     </div>
   );
 }
 
 // "More about this area": a page that reads as finished, with Edit and Save.
-function Context({ area }: { area: Area }) {
+export function AreaContext({ area }: { area: Area }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -153,8 +153,9 @@ function Context({ area }: { area: Area }) {
 
   if (!area.context && !editing)
     return (
-      <button onClick={edit} className="text-xs text-muted/50 hover:text-text">
-        + Add context about this area
+      <button onClick={edit} className="w-full rounded-[var(--radius-card)] border border-dashed border-line-strong p-4 text-left hover:border-primary">
+        <span className="block text-sm font-semibold text-navy">About this area</span>
+        <span className="block text-xs text-muted">+ Add context: who and what it covers, what good looks like.</span>
       </button>
     );
 

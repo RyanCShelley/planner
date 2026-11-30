@@ -102,7 +102,7 @@ test("notes, new focus and past focuses", async ({ page }, info) => {
 
 test("an area can hold context about itself", async ({ page }) => {
   const name = await newArea(page);
-  await page.getByRole("button", { name: "+ Add context about this area" }).click();
+  await page.getByRole("button", { name: /Add context/ }).click();
   await page.getByRole("textbox", { name: `About ${name}` }).click();
   await page.keyboard.type("Who this covers and what good looks like");
   const saved = page.waitForResponse((r) => r.url().includes("/rest/v1/areas") && r.request().method() === "PATCH" && r.ok());
