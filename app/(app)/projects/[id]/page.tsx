@@ -183,12 +183,6 @@ export default function ProjectPage() {
   }
 
   const flatScheduled = chunks.flatMap((c) => c.items);
-  // Planned actions per day, so the badge counts what is already due plus what this plan adds.
-  const plannedByDate: Record<string, number> = {};
-  chunks.forEach((c, ci) => c.items.forEach((_, j) => {
-    const d = dates[slot(ci, j)] || today();
-    plannedByDate[d] = (plannedByDate[d] ?? 0) + 1;
-  }));
   // Open project actions grouped by chunk; ones without a chunk go last under "Other".
   const actionGroups = (() => {
     const groups = new Map<string, typeof projectItems>();
@@ -450,7 +444,17 @@ export default function ProjectPage() {
                 {chunks.map((c, ci) => (
                   <section key={ci} aria-label={c.title} className="rounded-xl border border-[var(--line)]">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2.5">
-                      <h3 className="text-xs font-semibold text-[var(--navy)]">{c.title}</h3>
+                      <div>
+                        <h3 className="text-xs font-semibold text-[var(--navy)]">{c.title}</h3>
+                        {(() => {
+                          const already = loadByDate[dates[slot(ci, 0)] || today()] ?? 0;
+                          return already > 0 ? (
+                            <p className="text-[11px] text-[var(--muted)]">
+                              You already have {already} other {already === 1 ? "task" : "tasks"} that day
+                            </p>
+                          ) : null;
+                        })()}
+                      </div>
                       <label className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
                         Whole chunk
                         <input
@@ -472,28 +476,16 @@ export default function ProjectPage() {
                     <div className="divide-y divide-[var(--line)]">
                       {c.items.map((item, j) => {
                         const chosenDate = dates[slot(ci, j)] || today();
-                        const dayLoad = (loadByDate[chosenDate] ?? 0) + (plannedByDate[chosenDate] ?? 0);
-                        const heavy = dayLoad >= 6;
                         return (
                           <div key={j} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                             <span className="text-sm font-medium text-[var(--navy)]">{item}</span>
-                            <div className="flex items-center gap-2">
-                              <span
-                                title="Open actions due that day, including this plan"
-                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                                  heavy ? "bg-[var(--danger-bg)] text-[var(--danger)]" : "bg-[var(--primary-soft)] text-[var(--primary)]"
-                                }`}
-                              >
-                                {dayLoad} that day{heavy ? " (heavy)" : ""}
-                              </span>
-                              <input
-                                type="date"
-                                aria-label={`Date for ${item}`}
-                                value={chosenDate}
-                                onChange={(e) => setDates((prev) => ({ ...prev, [slot(ci, j)]: e.target.value }))}
-                                className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
-                              />
-                            </div>
+                            <input
+                              type="date"
+                              aria-label={`Date for ${item}`}
+                              value={chosenDate}
+                              onChange={(e) => setDates((prev) => ({ ...prev, [slot(ci, j)]: e.target.value }))}
+                              className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
+                            />
                           </div>
                         );
                       })}

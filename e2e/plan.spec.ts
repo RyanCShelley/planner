@@ -118,6 +118,8 @@ test("chunks stay visible on Review & Schedule and carry onto the scheduled task
   await page.getByPlaceholder(/Helm pulls out the actions/).fill(`${ride}, ${lift}, ${read}`);
   await page.getByRole("button", { name: /Next: Chunk with Helm/ }).click();
   await page.getByRole("button", { name: /Next: Review & Schedule/ }).click();
+  const call = await rest(context);
+  await call("items", { title: uid("Already due today"), due_date: localToday() });
 
   // Grouped by chunk; each chunk defaults to its own day, so related actions land together.
   const physical = page.getByRole("region", { name: "Physical activity" });
@@ -128,9 +130,13 @@ test("chunks stay visible on Review & Schedule and carry onto the scheduled task
   const today = localToday();
   await expect(page.getByLabel(`Date for ${ride}`)).toHaveValue(today);
   await expect(page.getByLabel(`Date for ${read}`)).toHaveValue(shiftDays(today, 1));
-  await expect(physical.getByText(/that day/).first()).toBeVisible();
+
 
   // Moving the whole chunk moves every action in it.
+  // How busy the chunk's day already is, in plain words, only when something is there.
+  await expect(physical.getByText(/You already have \d+ other tasks? that day/)).toBeVisible();
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-review-day-load.png`, fullPage: true });
+
   const later = shiftDays(today, 3);
   await page.getByLabel("Date for all of Physical activity").fill(later);
   await expect(page.getByLabel(`Date for ${lift}`)).toHaveValue(later);
@@ -139,7 +145,6 @@ test("chunks stay visible on Review & Schedule and carry onto the scheduled task
   await page.getByRole("button", { name: "Schedule actions" }).click();
   await expect(page.getByRole("heading", { name: "1. Brain Dump" })).toBeVisible();
 
-  const call = await rest(context);
   const saved = await call<{ title: string; chunk: string; due_date: string }>(
     `items?title=in.(${[ride, lift, read].map((t) => `"${t}"`).join(",")})&select=title,chunk,due_date`,
   );
