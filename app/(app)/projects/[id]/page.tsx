@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RichText } from "@/components/rich-text";
-import { completeItem, db, mutate, useAreas, useItems, useProjects } from "@/lib/data";
-import { addDays, toISO, today } from "@/lib/dates";
+import { completeItem, db, mutate, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
+import { addDays, today } from "@/lib/dates";
 import { Milestones, WeeklyRhythm } from "@/components/goal-progress";
+import { EditText } from "@/components/plan-ui";
 import { chunkProject, transcribeAudio } from "@/lib/integrations";
 import type { Project } from "@/lib/types";
 
@@ -17,13 +18,15 @@ export default function ProjectPage() {
   const router = useRouter();
   const { areas } = useAreas();
   const { projects, loading } = useProjects();
+  const { goals } = useGoals();
   const { items: allItems } = useItems({ open: false });
 
   const project = projects.find((x) => x.id === id);
+  // Every project has exactly one goal (made with the project); it is what the Goal box edits.
+  const goal = goals.find((g) => g.project_id === id);
 
   const [title, setTitle] = useState("");
   const [purpose, setPurpose] = useState("");
-  const [goal, setGoal] = useState("");
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [dumpText, setDumpText] = useState("");
   const [chunks, setChunks] = useState<ChunkGroup[]>([]);
@@ -41,16 +44,15 @@ export default function ProjectPage() {
     if (!project) return;
     setTitle(project.title);
     setPurpose(project.purpose ?? "");
-    setGoal(project.goal ?? "");
   }, [project?.id]);
 
-  const paceOwner = {
-    kind: "project" as const,
-    id,
-    // A project without a start date is paced from the day it was created.
-    start: project?.start_date ?? (project ? toISO(new Date(project.created_at)) : today()),
+  const paceOwner = goal && {
+    goalId: goal.id,
+    noun: "project" as const,
+    // The goal follows the project's dates; a project without a start date is paced from its creation.
+    start: project?.start_date ?? goal.start_date,
     target: project?.finish_date ?? null,
-    weeklyTarget: project?.weekly_target ?? null,
+    weeklyTarget: goal.weekly_target,
   };
 
   const projectItems = useMemo(() => allItems.filter((i) => i.project_id === id), [allItems, id]);
@@ -79,10 +81,20 @@ export default function ProjectPage() {
     );
   }
 
-  async function update(patch: Partial<Project>) {
-    await mutate(db().from("projects").update(patch).eq("id", id));
+  function saved() {
     setSavedMsg("Saved");
     setTimeout(() => setSavedMsg(null), 1600);
+  }
+  async function update(patch: Partial<Project>) {
+    if (await mutate(db().from("projects").update(patch).eq("id", id))) saved();
+  }
+  async function updateGoal(patch: { goal?: string; purpose?: string | null }) {
+    if (goal && (await mutate(db().from("goals").update(patch).eq("id", goal.id)))) saved();
+  }
+  // The goal carries the project's purpose as plain text, so a task card can show why it matters.
+  async function savePurpose() {
+    await update({ purpose });
+    await updateGoal({ purpose: plainText(purpose) });
   }
 
   async function toggleSpeakDump() {
@@ -254,7 +266,7 @@ export default function ProjectPage() {
             <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Purpose</span>
             <button
               type="button"
-              onClick={() => update({ purpose })}
+              onClick={() => void savePurpose()}
               className="text-[11px] font-medium text-[var(--primary)] hover:underline"
             >
               Save
@@ -269,25 +281,21 @@ export default function ProjectPage() {
           />
         </div>
 
-        <div className="rounded-xl border border-[var(--line)] bg-white p-4">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Goal</span>
-            <button
-              type="button"
-              onClick={() => update({ goal })}
-              className="text-[11px] font-medium text-[var(--primary)] hover:underline"
-            >
-              Save
-            </button>
-          </div>
-          <RichText
-            key={`${project.id}-goal`}
-            value={goal}
-            onChange={setGoal}
-            label="Goal"
-            placeholder="What is the finite outcome?"
-          />
-        </div>
+        <section aria-labelledby="project-goal" className="rounded-xl border border-[var(--line)] bg-white p-4">
+          <h2 id="project-goal" className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Goal</h2>
+          {goal && (
+            <EditText
+              key={goal.id}
+              value={goal.goal}
+              onSave={(v) => v.trim() && v.trim() !== goal.goal && void updateGoal({ goal: v.trim() })}
+              label="Project goal"
+              placeholder="What is the finite outcome?"
+              wrap
+              className="w-full bg-transparent text-[15px] font-medium leading-6 text-[var(--navy)] outline-none"
+            />
+          )}
+          <p className="mt-2 text-xs text-[var(--muted)]">Tasks in this project count toward this goal.</p>
+        </section>
       </div>
 
       {/* Goal Progress card */}
@@ -310,8 +318,8 @@ export default function ProjectPage() {
       </div>
 
       <div className="space-y-6 rounded-xl border border-[var(--line)] bg-white p-5">
-        <Milestones owner={paceOwner} />
-        <WeeklyRhythm owner={paceOwner} />
+        {paceOwner && <Milestones owner={paceOwner} />}
+        {paceOwner && <WeeklyRhythm owner={paceOwner} />}
       </div>
 
       {/* Deliberate 3-Step Planning Stepper */}
@@ -525,4 +533,9 @@ export default function ProjectPage() {
       </div>
     </div>
   );
+}
+
+function plainText(html: string) {
+  const text = new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
+  return text.replace(/\s+/g, " ").trim() || null;
 }

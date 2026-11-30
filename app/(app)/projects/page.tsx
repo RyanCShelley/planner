@@ -10,7 +10,7 @@ import { AreaIcon } from "@/lib/icons";
 import { fmtDate } from "@/components/plan-ui";
 import { buttonClass } from "@/components/ui/button";
 import { Chip } from "@/components/ui/card";
-import type { Area, Item, Project } from "@/lib/types";
+import type { Area, Goal, Item, Project } from "@/lib/types";
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
@@ -31,7 +31,7 @@ export default function ProjectsPage() {
     router.push(`/projects/${data.id}?new=1`);
   }
 
-  // A project's actions: items filed to it directly or through one of its goals.
+  // A project's actions: items filed to it directly or through its goal.
   const byProject = useMemo(() => {
     const goalProject = new Map(goals.filter((g) => g.project_id).map((g) => [g.id, g.project_id!]));
     const map = new Map<string, Item[]>();
@@ -73,7 +73,7 @@ export default function ProjectsPage() {
       {activeProjects.length ? (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {activeProjects.map((p) => (
-            <li key={p.id}><ProjectCard project={p} area={areaById.get(p.area_id)!} items={byProject.get(p.id) ?? []} goalCount={goals.filter((g) => g.project_id === p.id).length} /></li>
+            <li key={p.id}><ProjectCard project={p} area={areaById.get(p.area_id)!} items={byProject.get(p.id) ?? []} goal={goals.find((g) => g.project_id === p.id)} /></li>
           ))}
         </ul>
       ) : (
@@ -83,7 +83,7 @@ export default function ProjectsPage() {
   );
 }
 
-function ProjectCard({ project: p, area, items, goalCount }: { project: Project; area: Area; items: Item[]; goalCount: number }) {
+function ProjectCard({ project: p, area, items, goal }: { project: Project; area: Area; items: Item[]; goal?: Goal }) {
   const t = today();
   const done = items.filter((i) => i.done_at).length;
   const pct = items.length ? Math.round((done / items.length) * 100) : 0;
@@ -124,7 +124,9 @@ function ProjectCard({ project: p, area, items, goalCount }: { project: Project;
       </div>
 
       <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-        <span className="inline-flex items-center gap-1"><Target className="size-3.5" aria-hidden="true" />{goalCount} {goalCount === 1 ? "goal" : "goals"}</span>
+        {goal && goal.goal !== p.title && (
+          <span className="inline-flex min-w-0 items-center gap-1"><Target className="size-3.5 shrink-0" aria-hidden="true" /><span className="sr-only">Goal: </span><span className="truncate">{goal.goal}</span></span>
+        )}
         {p.finish_date && (
           <span className={`inline-flex items-center gap-1 ${left !== null && left < 0 ? "font-medium text-danger" : ""}`}>
             <CalendarClock className="size-3.5" aria-hidden="true" />

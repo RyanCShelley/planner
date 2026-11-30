@@ -166,31 +166,31 @@ export function useProjects() {
   return { projects: rows ?? [], loading: rows === null, reload };
 }
 
-export const ownerColumn = (owner: { kind: "project" | "goal" }) => (owner.kind === "project" ? "project_id" : "goal_id");
-
-/** Milestones for one project or goal, or for every one when none is given (the review). */
-export function useMilestones(owner?: { kind: "project" | "goal"; id: string }) {
-  const key = owner ? `${owner.kind}:${owner.id}` : "all";
+/** Milestones for one goal, or for every goal when none is given (the review). */
+export function useMilestones(goalId?: string) {
   const { rows, reload } = useTable<Milestone>("milestones", () => {
     const q = db().from("milestones").select("*").order("sort").order("created_at");
-    return owner ? q.eq(ownerColumn(owner), owner.id) : q;
-  }, [key]);
+    return goalId ? q.eq("goal_id", goalId) : q;
+  }, [goalId ?? "all"]);
   return { milestones: rows ?? [], loading: rows === null, reload };
 }
 
-export function useWeekFreezes(owner: { kind: "project" | "goal"; id: string }) {
-  const { rows } = useTable<WeekFreeze>("week_freezes", () => db().from("week_freezes").select("*").eq(ownerColumn(owner), owner.id), [owner.kind, owner.id]);
+export function useWeekFreezes(goalId: string) {
+  const { rows } = useTable<WeekFreeze>("week_freezes", () => db().from("week_freezes").select("*").eq("goal_id", goalId), [goalId]);
   return rows ?? [];
 }
 
-/** Completions for a project or goal since a local date (YYYY-MM-DD), from the completions log. */
-export function useCompletions(owner: { kind: "project" | "goal"; id: string }, since: string) {
+/** A goal's completions since a local date (YYYY-MM-DD), from the completions log. */
+export function useCompletions(goalId: string, since: string) {
   const { rows } = useTable<Completion>("item_completions", () => {
     const [y, m, d] = since.split("-").map(Number);
-    return db().from("item_completions").select("*").eq(ownerColumn(owner), owner.id).gte("completed_at", new Date(y, m - 1, d).toISOString());
-  }, [owner.kind, owner.id, since]);
+    return db().from("item_completions").select("*").eq("goal_id", goalId).gte("completed_at", new Date(y, m - 1, d).toISOString());
+  }, [goalId, since]);
   return rows ?? [];
 }
+
+/** Where a goal lives: its project's page for a project goal, else its own page. */
+export const goalHref = (goal: { id: string; project_id: string | null }) => (goal.project_id ? `/projects/${goal.project_id}` : `/goals/${goal.id}`);
 
 export function useGoals() {
   const { rows, reload } = useTable<Goal>("goals", () => db().from("goals").select("*").order("created_at"));
