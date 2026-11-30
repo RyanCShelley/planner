@@ -34,6 +34,13 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000
 
 do $$
 begin
+  perform private.dispatch_reminders();
+  raise exception 'a signed-in user can trigger the reminder dispatcher';
+exception when insufficient_privilege then null;
+end $$;
+
+do $$
+begin
   perform 1 from private.signup_allowlist;
   raise exception 'a signed-in user can read the sign-up allowlist';
 exception when insufficient_privilege then null;

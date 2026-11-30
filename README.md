@@ -48,8 +48,15 @@ open Helm from your Home Screen and enable notifications under Sync & Alerts.
 
 For production, set `SUPABASE_SERVICE_ROLE_KEY` and a generated `CRON_SECRET` as
 server-only environment variables in Vercel, alongside the existing VAPID keys.
-Vercel Cron (`vercel.json`) calls `/api/push/reminders` every minute and sends
-`CRON_SECRET` as a Bearer token automatically. Cron runs on production deploys only.
+Supabase pg_cron (migration 0019) calls `/api/push/reminders` every minute with
+`CRON_SECRET` as a Bearer token. Store the same value in Supabase Vault once:
+
+```sql
+select vault.create_secret('<CRON_SECRET>', 'helm_cron_secret');
+```
+
+Until that secret exists the job does nothing. Check runs with
+`select * from cron.job_run_details order by start_time desc limit 5;`.
 
 ### Who can sign in
 
