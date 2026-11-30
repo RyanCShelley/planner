@@ -48,11 +48,10 @@ export type Project = {
   area_id: string;
   title: string;
   purpose: string | null;
+  /** The old Goal box text, kept as a record. The project's goal is its row in goals. */
   goal?: string | null;
   start_date: string | null;
   finish_date: string | null;
-  /** Actions per week, or null when the weekly rhythm is off (the default). */
-  weekly_target: number | null;
   created_at: string;
   status: ProjectStatus;
 };
@@ -73,20 +72,19 @@ export type Goal = {
 
 export type Milestone = {
   id: string;
-  project_id: string | null;
-  goal_id: string | null;
+  goal_id: string;
   title: string;
   sort: number;
   due_date: string | null;
   done_at: string | null;
 };
 
-export type WeekFreeze = { id: string; project_id: string | null; goal_id: string | null; week_start: string };
+export type WeekFreeze = { id: string; goal_id: string; week_start: string };
 
 export type Completion = { id: string; item_id: string | null; goal_id: string | null; project_id: string | null; area_id: string | null; completed_at: string };
 
-/** What milestones and a weekly rhythm hang off: a project (where Ryan plans) or a goal. */
-export type PaceOwner = { kind: "project" | "goal"; id: string; start: string; target: string | null; weeklyTarget: number | null };
+/** The goal milestones and a weekly rhythm hang off. `noun` is how the page talks about it. */
+export type PaceOwner = { goalId: string; noun: "project" | "goal"; start: string; target: string | null; weeklyTarget: number | null };
 
 export type Capture = {
   id: string;

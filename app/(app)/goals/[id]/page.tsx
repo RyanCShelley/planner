@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
-import { completeItem, db, mutate, useAreas, useBlocks, useGoals, useItems, useProjects, undoItemCompletion } from "@/lib/data";
+import { useEffect, useState } from "react";
+import { completeItem, db, mutate, useAreas, useBlocks, useGoals, useItems, undoItemCompletion } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
 import { PARTS } from "@/lib/blocks";
 import { REPEATS } from "@/lib/repeat";
@@ -17,7 +17,6 @@ export default function GoalPage() {
   const isNew = useSearchParams().get("new") === "1";
   const router = useRouter();
   const { areas } = useAreas();
-  const { projects } = useProjects();
   const { goals, loading } = useGoals();
   const { items } = useItems({ goalId: id, open: false });
   const { blocks } = useBlocks(addDays(today(), -60), addDays(today(), 60));
@@ -25,38 +24,39 @@ export default function GoalPage() {
   const [open, setOpen] = useState<Item | null>(null);
   const [deleting, setDeleting] = useState(false);
   const g = goals.find((x) => x.id === id);
+  // A project's goal lives on the project page.
+  const projectId = g?.project_id;
+  useEffect(() => {
+    if (projectId) router.replace(`/projects/${projectId}`);
+  }, [projectId, router]);
 
+  if (g?.project_id) return null;
   if (!g) return loading ? null : <p className="text-sm text-muted/60">That goal is gone. <Link href="/projects" className="underline">Projects</Link></p>;
 
   const update = (patch: Partial<Goal>) => mutate(db().from("goals").update(patch).eq("id", id));
   // Moving a goal to another area takes its actions along.
   async function setArea(area_id: string) {
-    await update({ area_id, project_id: null });
-    await mutate(db().from("items").update({ area_id, project_id: null }).eq("goal_id", id));
-  }
-  async function setProject(project_id: string | null) {
-    await update({ project_id });
-    await mutate(db().from("items").update({ project_id }).eq("goal_id", id));
+    await update({ area_id });
+    await mutate(db().from("items").update({ area_id }).eq("goal_id", id));
   }
   async function addAction(e: React.FormEvent) {
     e.preventDefault();
     if (!text.trim()) return;
-    const ok = await mutate(db().from("items").insert({ title: text.trim(), goal_id: id, area_id: g!.area_id, project_id: g!.project_id }));
+    const ok = await mutate(db().from("items").insert({ title: text.trim(), goal_id: id, area_id: g!.area_id }));
     if (ok) setText("");
   }
   async function remove() {
-    if (await mutate(db().from("goals").delete().eq("id", id))) router.push(project ? `/projects/${project.id}` : "/projects");
+    if (await mutate(db().from("goals").delete().eq("id", id))) router.push(`/areas/${g!.area_id}`);
   }
 
-  const project = projects.find((p) => p.id === g.project_id);
   const acts = [...items].sort((a, b) => Number(!!a.done_at) - Number(!!b.done_at) || (a.priority ?? 99) - (b.priority ?? 99));
   const openActs = acts.filter((i) => !i.done_at);
   const left = daysLeft(g.target_date);
 
   return (
     <div className="max-w-4xl space-y-8">
-      <Link href={project ? `/projects/${project.id}` : "/projects"} className="text-sm text-muted/60 hover:text-text">
-        ← {project ? project.title : "Projects"}
+      <Link href={`/areas/${g.area_id}`} className="text-sm text-muted/60 hover:text-text">
+        ← {areas.find((a) => a.id === g.area_id)?.name ?? "Area"}
       </Link>
 
       <div className="space-y-3">
@@ -67,16 +67,6 @@ export default function GoalPage() {
                 {a.name}
               </option>
             ))}
-          </select>
-          <select value={g.project_id ?? ""} onChange={(e) => setProject(e.target.value || null)} aria-label="Project" className={small}>
-            <option value="">No project</option>
-            {projects
-              .filter((p) => p.area_id === g.area_id)
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  Project: {p.title}
-                </option>
-              ))}
           </select>
           <label className="flex items-center gap-1">
             Start
@@ -108,8 +98,8 @@ export default function GoalPage() {
         </label>
       </div>
 
-      <Milestones owner={{ kind: "goal", id: g.id, start: g.start_date, target: g.target_date, weeklyTarget: g.weekly_target }} />
-      <WeeklyRhythm owner={{ kind: "goal", id: g.id, start: g.start_date, target: g.target_date, weeklyTarget: g.weekly_target }} />
+      <Milestones owner={{ goalId: g.id, noun: "goal", start: g.start_date, target: g.target_date, weeklyTarget: g.weekly_target }} />
+      <WeeklyRhythm owner={{ goalId: g.id, noun: "goal", start: g.start_date, target: g.target_date, weeklyTarget: g.weekly_target }} />
 
       <section className="space-y-3">
         <h2 className="text-base font-semibold tracking-tight">Action plan</h2>

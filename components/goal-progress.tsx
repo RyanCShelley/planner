@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from "react";
 import type { PaceOwner } from "@/lib/types";
-import { db, mutate, ownerColumn, useCompletions, useMilestones, useWeekFreezes } from "@/lib/data";
+import { db, mutate, useCompletions, useMilestones, useWeekFreezes } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { canFreeze, freezesLeft, lastFiveWeeks, paceRead, timeUsed, weekStates, type WeekState } from "@/lib/pacing";
 import { EditText, field, fmtDate, ghost, small } from "./plan-ui";
 
 /** Milestones and a plain read of pace: milestones done against time used from start to target. */
 export function Milestones({ owner }: { owner: PaceOwner }) {
-  const { milestones } = useMilestones(owner);
+  const { milestones } = useMilestones(owner.goalId);
   const [title, setTitle] = useState("");
   const done = milestones.filter((m) => m.done_at).length;
   const used = timeUsed(owner.start, owner.target, today());
@@ -19,7 +19,7 @@ export function Milestones({ owner }: { owner: PaceOwner }) {
     e.preventDefault();
     if (!title.trim()) return;
     const sort = milestones.reduce((max, m) => Math.max(max, m.sort), -1) + 1;
-    if (await mutate(db().from("milestones").insert({ [ownerColumn(owner)]: owner.id, title: title.trim(), sort }))) setTitle("");
+    if (await mutate(db().from("milestones").insert({ goal_id: owner.goalId, title: title.trim(), sort }))) setTitle("");
   }
   const save = (id: string, patch: Record<string, unknown>) => mutate(db().from("milestones").update(patch).eq("id", id));
   async function move(index: number, by: -1 | 1) {
@@ -90,19 +90,19 @@ const STATE_STYLE: Record<WeekState, string> = {
 export function WeeklyRhythm({ owner }: { owner: PaceOwner }) {
   const now = today();
   const weeks = lastFiveWeeks(now);
-  const completions = useCompletions(owner, weeks[0]);
-  const freezes = useWeekFreezes(owner);
+  const completions = useCompletions(owner.goalId, weeks[0]);
+  const freezes = useWeekFreezes(owner.goalId);
   const [draft, setDraft] = useState<string | null>(null);
   const target = owner.weeklyTarget;
   const setTarget = (weekly_target: number | null) =>
-    mutate(db().from(owner.kind === "project" ? "projects" : "goals").update({ weekly_target }).eq("id", owner.id));
+    mutate(db().from("goals").update({ weekly_target }).eq("id", owner.goalId));
 
   if (!target) return (
     <section aria-labelledby="rhythm-heading" className="space-y-2">
       <h2 id="rhythm-heading" className="text-base font-semibold tracking-tight">Weekly rhythm</h2>
       {draft === null ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm">
-          <span className="text-muted">Off. Turn it on if a weekly count helps this {owner.kind}.</span>
+          <span className="text-muted">Off. Turn it on if a weekly count helps this {owner.noun}.</span>
           <button type="button" onClick={() => setDraft("3")} className={ghost}>Set a weekly target</button>
         </div>
       ) : <TargetForm value={draft} onChange={setDraft} onSave={async (n) => { if (await setTarget(n)) setDraft(null); }} onCancel={() => setDraft(null)} />}
@@ -145,7 +145,7 @@ export function WeeklyRhythm({ owner }: { owner: PaceOwner }) {
                 <button type="button" onClick={() => void mutate(db().from("week_freezes").delete().eq("id", freeze.id))}
                   aria-label={`Unfreeze week of ${fmtDate(week.start)}`} className="min-h-8 text-left font-semibold text-button">Unfreeze</button>
               ) : week.state !== "on target" && canFreeze(week.start, frozenWeeks) && (
-                <button type="button" onClick={() => void mutate(db().from("week_freezes").insert({ [ownerColumn(owner)]: owner.id, week_start: week.start }))}
+                <button type="button" onClick={() => void mutate(db().from("week_freezes").insert({ goal_id: owner.goalId, week_start: week.start }))}
                   aria-label={`Freeze week of ${fmtDate(week.start)}`} className="min-h-8 text-left font-semibold text-button">Freeze</button>
               )}
             </li>

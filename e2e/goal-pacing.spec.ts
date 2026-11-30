@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { localToday, makeGoal, makeProject, mondayOf, shiftDays, uid } from "./helpers";
 
-// B4 + B5: milestones against time used, and the opt-in weekly rhythm with freezes. They live on the
-// project page (where Ryan plans) and on goal pages.
+// B4 + B5: milestones against time used, and the opt-in weekly rhythm with freezes. They hang off a goal
+// and show on the project page (for the project's goal, where Ryan plans) and on standalone goal pages.
 const pace = (page: Page) => page.getByRole("status", { name: "Pace" });
 
 async function addMilestone(page: Page, title: string) {
@@ -66,10 +66,10 @@ test("a project weekly rhythm is off until switched on, then shows five weeks wi
   const thisWeek = mondayOf(today);
   const lastWeek = shiftDays(thisWeek, -7);
   const twoAgo = shiftDays(thisWeek, -14);
-  const { call, project } = await makeProject(context, uid("Strength training"), {}, "Fortitude");
+  const { call, project, goal } = await makeProject(context, uid("Strength training"), {}, "Fortitude");
   // Two completions last week (on target for 2), one so far this week. Noon in New York either side of DST.
   for (const day of [lastWeek, shiftDays(lastWeek, 2), thisWeek]) {
-    await call("item_completions", { project_id: project.id, area_id: project.area_id, completed_at: `${day}T17:00:00Z` });
+    await call("item_completions", { project_id: project.id, goal_id: goal.id, area_id: project.area_id, completed_at: `${day}T17:00:00Z` });
   }
 
   await page.goto(`/projects/${project.id}`);
@@ -107,11 +107,11 @@ test("a project weekly rhythm is off until switched on, then shows five weeks wi
 
 test("the weekly review counts a project's progress by milestones when it has them", async ({ page, context }) => {
   const projectTitle = uid("Build the treehouse");
-  const { call, project } = await makeProject(context, projectTitle, {}, "Family");
+  const { call, goal } = await makeProject(context, projectTitle, {}, "Family");
   await call("milestones", [
-    { project_id: project.id, title: "Plans", sort: 0, done_at: new Date().toISOString() },
-    { project_id: project.id, title: "Platform", sort: 1, done_at: null },
-    { project_id: project.id, title: "Roof", sort: 2, done_at: null },
+    { goal_id: goal.id, title: "Plans", sort: 0, done_at: new Date().toISOString() },
+    { goal_id: goal.id, title: "Platform", sort: 1, done_at: null },
+    { goal_id: goal.id, title: "Roof", sort: 2, done_at: null },
   ]);
   await page.goto("/review");
   await page.getByRole("button", { name: /Review Projects/ }).click();

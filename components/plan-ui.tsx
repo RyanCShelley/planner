@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { Area, Goal, Item, Project } from "@/lib/types";
 import { AreaIcon } from "@/lib/icons";
 import { today } from "@/lib/dates";
+import { goalHref } from "@/lib/data";
 
 export const field = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent";
 export const small = "rounded-lg border border-line bg-bg px-2 py-1.5 text-sm outline-none focus:border-accent";
@@ -124,7 +125,7 @@ export function GoalCard({ goal, area, items }: { goal: Goal; area?: Area; items
   const s = goalStats(goal, items);
   const left = daysLeft(goal.target_date);
   return (
-    <Link href={`/goals/${goal.id}`} className={card} style={{ borderLeftColor: area ? `var(--area-${area.color})` : undefined }}>
+    <Link href={goalHref(goal)} className={card} style={{ borderLeftColor: area ? `var(--area-${area.color})` : undefined }}>
       <span className="text-[11px] uppercase tracking-wide text-muted/50">Goal{goal.status !== "active" ? ` · ${goal.status}` : ""}</span>
       <b className="font-medium">{goal.goal}</b>
       {goal.target_date && (
@@ -143,15 +144,13 @@ export function GoalCard({ goal, area, items }: { goal: Goal; area?: Area; items
 }
 
 export function ProjectCard({ project, area, goals, ruleCount }: { project: Project; area?: Area; goals: Goal[]; ruleCount?: number }) {
-  const n = goals.filter((g) => g.project_id === project.id).length;
+  const goal = goals.find((g) => g.project_id === project.id);
   return (
     <Link href={`/projects/${project.id}`} className={card} style={{ borderLeftColor: area ? `var(--area-${area.color})` : undefined }}>
       <span className="text-[11px] uppercase tracking-wide text-muted/50">Project{project.status !== "active" ? ` · ${project.status}` : ""}</span>
       <b className="font-medium">{project.title}</b>
-      <span className="text-xs text-muted/60">
-        {n} goal{n === 1 ? "" : "s"}
-        {project.finish_date ? ` · finish ${fmtDate(project.finish_date)}` : ""}
-      </span>
+      {goal && goal.goal !== project.title && <span className="line-clamp-2 text-xs text-muted/80"><span className="sr-only">Goal: </span>{goal.goal}</span>}
+      {project.finish_date && <span className="text-xs text-muted/60">finish {fmtDate(project.finish_date)}</span>}
       {ruleCount === 0 && <span className="mt-1 self-start rounded-full bg-area-amber/15 px-2 py-0.5 text-[11px] text-area-amber">No schedule yet</span>}
     </Link>
   );

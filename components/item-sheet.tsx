@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
-import { completeItem, convertItemToNote, db, mutate, undoItemCompletion, useBlocks, useGoals, useProjects } from "@/lib/data";
+import { completeItem, convertItemToNote, db, goalHref, mutate, undoItemCompletion, useBlocks, useGoals, useProjects } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
 import { fmtLen, fmtTime, PARTS, toHours } from "@/lib/blocks";
 import { TaskWhen } from "./task-when";
@@ -55,6 +55,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
   const { ref, error } = useMobileDialog(true, { panel: "card", onClose: () => { if (!busyClose.current) onClose(); } });
   const headingId = useId();
   const { projects } = useProjects();
+  const { goals } = useGoals();
 
   const set = <K extends keyof Item>(key: K, value: Item[K]) => setD((draft) => ({ ...draft, [key]: value }));
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
@@ -199,7 +200,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
                 <span className={label}>Project</span>
                 <select value={d.project_id ?? ""} onChange={(e) => {
                   const next = projects.find((candidate) => candidate.id === e.target.value);
-                  setD((draft) => ({ ...draft, project_id: next?.id ?? null, goal_id: null, area_id: next?.area_id ?? draft.area_id }));
+                  setD((draft) => ({ ...draft, project_id: next?.id ?? null, goal_id: next ? goals.find((g) => g.project_id === next.id)?.id ?? null : null, area_id: next?.area_id ?? draft.area_id }));
                   setPanel(null);
                 }} className={field}>
                   <option value="">No project</option>
@@ -319,7 +320,7 @@ function GoalSection({ item, areas, onChange }: { item: Item; areas: Area[]; onC
           <Target className="mt-0.5 size-4 shrink-0" style={{ color: goalArea ? `var(--area-${goalArea.color})` : "var(--muted)" }} aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <span className="sr-only">Toward goal </span>
-            <Link href={`/goals/${goal.id}`} className="break-words font-medium text-navy hover:underline">{goal.goal}</Link>
+            <Link href={goalHref(goal)} className="break-words font-medium text-navy hover:underline">{goal.goal}</Link>
             {goal.purpose && <p className="whitespace-pre-line break-words text-xs text-muted"><span className="sr-only">Purpose: </span>{goal.purpose}</p>}
           </div>
           {!picking && (

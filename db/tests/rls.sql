@@ -111,7 +111,8 @@ declare n int; fld uuid; pid uuid; rid uuid; gid uuid;
 begin
   select id into fld from public.areas where name = 'Field & Function';
   insert into public.projects (area_id, title) values (fld, 'Thesis') returning id into pid;
-  insert into public.goals (area_id, project_id, goal, target_date) values (fld, pid, 'Submit chapter 3', '2027-01-15') returning id into gid;
+  -- The project's goal is made with it.
+  update public.goals set goal = 'Submit chapter 3', target_date = '2027-01-15' where project_id = pid returning id into gid;
   insert into public.captures (project_id, kind, text) values (pid, 'communication', 'Email my advisor');
   -- Mon, Wed, Fri mornings. 2026-11-23 is a Monday, so 14 days hold 6 of them.
   insert into public.schedule_rules (project_id, name, days, part_of_day, length_min)
@@ -194,32 +195,76 @@ begin
   if n <> 2 then raise exception 'deleting a task dropped its history (% left)', n; end if;
 end $$;
 
--- 2e. Pacing: goals get a start date; milestones and week freezes belong to one project or goal.
+-- 2e. Pacing: goals get a start date; milestones and week freezes belong to a goal.
 do $$
-declare g public.goals; p uuid;
+declare g public.goals;
 begin
   insert into public.goals (area_id, goal) select id, 'Write the book' from public.areas where name = 'Field & Function' returning * into g;
   if g.start_date is null then raise exception 'goal has no start date'; end if;
   if g.weekly_target is not null then raise exception 'weekly target should start off'; end if;
-  insert into public.projects (area_id, title) select id, 'Book launch' from public.areas where name = 'Field & Function' returning id into p;
-  insert into public.milestones (project_id, title, sort) values (p, 'Outline done', 0);
   insert into public.milestones (goal_id, title, sort) values (g.id, 'Chapter one', 0);
   begin
-    insert into public.milestones (project_id, goal_id, title) values (p, g.id, 'both');
-    raise exception 'a milestone belonged to a project and a goal at once';
-  exception when check_violation then null;
+    insert into public.milestones (title) values ('no owner');
+    raise exception 'a milestone was saved without a goal';
+  exception when not_null_violation then null;
   end;
-  insert into public.week_freezes (project_id, week_start) values (p, '2026-11-23');
+  insert into public.week_freezes (goal_id, week_start) values (g.id, '2026-11-23');
   begin
-    insert into public.week_freezes (project_id, week_start) values (p, '2026-11-24');
+    insert into public.week_freezes (goal_id, week_start) values (g.id, '2026-11-24');
     raise exception 'a freeze was accepted on a Tuesday';
   exception when check_violation then null; -- expected: weeks start on Monday
   end;
   begin
-    insert into public.week_freezes (project_id, week_start) values (p, '2026-11-23');
+    insert into public.week_freezes (goal_id, week_start) values (g.id, '2026-11-23');
     raise exception 'the same week was frozen twice';
   exception when unique_violation then null;
   end;
+end $$;
+
+-- 2f. One goal per project: made with the project, follows it, and its tasks serve it.
+do $$
+declare p public.projects; g public.goals; standalone uuid; task public.items; n int; fam uuid;
+begin
+  select id into fam from public.areas where name = 'Family';
+  insert into public.projects (area_id, title, start_date, finish_date) values (fam, 'New project', '2026-11-01', '2027-01-31') returning * into p;
+  select * into g from public.goals where project_id = p.id;
+  if g.id is null then raise exception 'a new project got no goal'; end if;
+  if g.goal <> 'New project' or g.target_date <> '2027-01-31' or g.start_date <> '2026-11-01' then
+    raise exception 'project goal did not start from the project: % % %', g.goal, g.start_date, g.target_date;
+  end if;
+  begin
+    insert into public.goals (area_id, project_id, goal) values (fam, p.id, 'second');
+    raise exception 'a project got two goals';
+  exception when unique_violation then null;
+  end;
+
+  -- Renaming the project renames a goal still named after it; dates, area and status follow.
+  update public.projects set title = 'Build the treehouse', finish_date = '2027-03-01', status = 'done' where id = p.id;
+  select * into g from public.goals where project_id = p.id;
+  if g.goal <> 'Build the treehouse' or g.target_date <> '2027-03-01' or g.status <> 'done' then
+    raise exception 'project goal did not follow the project: % % %', g.goal, g.target_date, g.status;
+  end if;
+  update public.goals set goal = 'A treehouse the kids use all summer' where id = g.id;
+  update public.projects set title = 'Treehouse', status = 'active' where id = p.id;
+  select * into g from public.goals where project_id = p.id;
+  if g.goal <> 'A treehouse the kids use all summer' or g.status <> 'active' then raise exception 'a renamed goal was overwritten'; end if;
+
+  -- Tasks filed to the project serve its goal; a standalone goal is left alone.
+  insert into public.items (title, project_id, area_id) values ('Buy wood', p.id, fam) returning * into task;
+  if task.goal_id is distinct from g.id then raise exception 'a project task did not link to the project goal'; end if;
+  insert into public.goals (area_id, goal) values (fam, 'Teach the kids carpentry') returning id into standalone;
+  insert into public.items (title, project_id, area_id, goal_id) values ('Teach sawing', p.id, fam, standalone) returning * into task;
+  if task.goal_id <> standalone then raise exception 'a standalone goal link was replaced'; end if;
+  insert into public.items (title, area_id) values ('Sand boards', fam) returning * into task;
+  update public.items set project_id = p.id where id = task.id returning * into task;
+  if task.goal_id is distinct from g.id then raise exception 'moving a task into a project did not link its goal'; end if;
+
+  -- The goal goes with its project; its tasks stay.
+  delete from public.projects where id = p.id;
+  select count(*) into n from public.goals where id = g.id;
+  if n <> 0 then raise exception 'deleting a project left its goal'; end if;
+  select count(*) into n from public.items where title in ('Buy wood', 'Sand boards');
+  if n <> 2 then raise exception 'deleting a project removed its tasks'; end if;
 end $$;
 
 -- 3. Another user sees none of it and cannot write into it.

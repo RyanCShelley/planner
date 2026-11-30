@@ -2,7 +2,7 @@ import type { BrowserContext } from "@playwright/test";
 
 export const uid = (p: string) => `${p} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
-/** Calls Supabase REST as the signed-in test user, to set up goals the UI only creates through AI chunking. */
+/** Calls Supabase REST as the signed-in test user, to set up data (standalone goals have no create button). */
 export async function rest(context: BrowserContext) {
   const cookies = (await context.cookies()).filter((c) => /^sb-.*-auth-token(\.\d+)?$/.test(c.name)).sort((a, b) => a.name.localeCompare(b.name));
   const raw = cookies.map((c) => c.value).join("");
@@ -46,5 +46,7 @@ export async function makeProject(context: BrowserContext, title: string, fields
   const call = await rest(context);
   const [row] = await call<{ id: string }>(`areas?name=eq.${encodeURIComponent(area)}&select=id`);
   const [created] = await call<{ id: string; area_id: string }>("projects", { area_id: row.id, title, ...fields });
-  return { call, project: created };
+  // Every project gets its goal when it is made.
+  const [goal] = await call<{ id: string; area_id: string }>(`goals?project_id=eq.${created.id}&select=id,area_id`);
+  return { call, project: created, goal };
 }
