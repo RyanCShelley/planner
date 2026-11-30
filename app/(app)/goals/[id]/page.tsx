@@ -9,6 +9,7 @@ import { PARTS } from "@/lib/blocks";
 import { REPEATS } from "@/lib/repeat";
 import type { Block, Goal, Item, Repeat } from "@/lib/types";
 import { ItemSheet } from "@/components/item-sheet";
+import { Milestones, WeeklyRhythm } from "@/components/goal-progress";
 import { EditText, daysLeft, field, ghost, small } from "@/components/plan-ui";
 
 export default function GoalPage() {
@@ -78,6 +79,10 @@ export default function GoalPage() {
               ))}
           </select>
           <label className="flex items-center gap-1">
+            Start
+            <input type="date" value={g.start_date} onChange={(e) => e.target.value && update({ start_date: e.target.value })} className={small} />
+          </label>
+          <label className="flex items-center gap-1">
             Target
             <input type="date" value={g.target_date ?? ""} onChange={(e) => update({ target_date: e.target.value || null })} className={small} />
           </label>
@@ -102,6 +107,9 @@ export default function GoalPage() {
           <EditText value={g.purpose ?? ""} onSave={(v) => update({ purpose: v || null })} label="Purpose" multiline className={field} />
         </label>
       </div>
+
+      <Milestones goal={g} />
+      <WeeklyRhythm goal={g} />
 
       <section className="space-y-3">
         <h2 className="text-base font-semibold tracking-tight">Action plan</h2>

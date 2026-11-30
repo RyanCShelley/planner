@@ -61,8 +61,25 @@ export type Goal = {
   goal: string; // what do I want?
   purpose: string | null; // why do I want it?
   target_date: string | null;
+  /** When work on the goal began; pacing runs from here to target_date. */
+  start_date: string;
+  /** Actions per week, or null when the weekly rhythm is off (the default). */
+  weekly_target: number | null;
   status: "active" | "done" | "dropped";
 };
+
+export type Milestone = {
+  id: string;
+  goal_id: string;
+  title: string;
+  sort: number;
+  due_date: string | null;
+  done_at: string | null;
+};
+
+export type WeekFreeze = { id: string; goal_id: string; week_start: string };
+
+export type Completion = { id: string; item_id: string | null; goal_id: string | null; area_id: string | null; completed_at: string };
 
 export type Capture = {
   id: string;

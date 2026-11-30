@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, weekStart } from "./dates";
-import type { Area, AreaFocus, AreaRole, Block, Capture, FocusNote, Goal, Item, LifePlanDoc, Note, Project, ScheduleRule } from "./types";
+import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, Milestone, WeekFreeze, Item, LifePlanDoc, Note, Project, ScheduleRule } from "./types";
 
 export const db = () => createClient();
 
@@ -161,6 +161,29 @@ export async function goalWeekProgress(itemId: string): Promise<GoalProgress | n
 export function useProjects() {
   const { rows, reload } = useTable<Project>("projects", () => db().from("projects").select("*").order("created_at"));
   return { projects: rows ?? [], loading: rows === null, reload };
+}
+
+/** Milestones for one goal, or for every goal when none is given (the review). */
+export function useMilestones(goalId?: string) {
+  const { rows, reload } = useTable<Milestone>("milestones", () => {
+    const q = db().from("milestones").select("*").order("sort").order("created_at");
+    return goalId ? q.eq("goal_id", goalId) : q;
+  }, [goalId]);
+  return { milestones: rows ?? [], loading: rows === null, reload };
+}
+
+export function useWeekFreezes(goalId: string) {
+  const { rows } = useTable<WeekFreeze>("goal_week_freezes", () => db().from("goal_week_freezes").select("*").eq("goal_id", goalId), [goalId]);
+  return rows ?? [];
+}
+
+/** A goal's completions since a local date (YYYY-MM-DD), from the completions log. */
+export function useGoalCompletions(goalId: string, since: string) {
+  const { rows } = useTable<Completion>("item_completions", () => {
+    const [y, m, d] = since.split("-").map(Number);
+    return db().from("item_completions").select("*").eq("goal_id", goalId).gte("completed_at", new Date(y, m - 1, d).toISOString());
+  }, [goalId, since]);
+  return rows ?? [];
 }
 
 export function useGoals() {

@@ -1,0 +1,175 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { Goal } from "@/lib/types";
+import { db, mutate, useGoalCompletions, useMilestones, useWeekFreezes } from "@/lib/data";
+import { today } from "@/lib/dates";
+import { canFreeze, freezesLeft, lastFiveWeeks, paceRead, timeUsed, weekStates, type WeekState } from "@/lib/pacing";
+import { EditText, field, fmtDate, ghost, small } from "./plan-ui";
+
+/** Milestones and a plain read of pace: milestones done against time used from start to target. */
+export function Milestones({ goal }: { goal: Goal }) {
+  const { milestones } = useMilestones(goal.id);
+  const [title, setTitle] = useState("");
+  const done = milestones.filter((m) => m.done_at).length;
+  const used = timeUsed(goal.start_date, goal.target_date, today());
+  const read = paceRead(done, milestones.length, used);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim()) return;
+    const sort = milestones.reduce((max, m) => Math.max(max, m.sort), -1) + 1;
+    if (await mutate(db().from("milestones").insert({ goal_id: goal.id, title: title.trim(), sort }))) setTitle("");
+  }
+  const save = (id: string, patch: Record<string, unknown>) => mutate(db().from("milestones").update(patch).eq("id", id));
+  async function move(index: number, by: -1 | 1) {
+    const other = milestones[index + by];
+    const current = milestones[index];
+    if (!other) return;
+    await save(current.id, { sort: other.sort });
+    await save(other.id, { sort: current.sort === other.sort ? current.sort + by : current.sort });
+  }
+
+  return (
+    <section aria-labelledby="milestones-heading" className="space-y-3">
+      <h2 id="milestones-heading" className="text-base font-semibold tracking-tight">Milestones</h2>
+      <div role="status" aria-label="Pace" className="rounded-xl border border-line bg-surface px-3 py-2.5 text-sm">
+        <p>
+          {milestones.length ? `${done} of ${milestones.length} milestones` : "No milestones yet"}
+          {used !== null && <> · {Math.round(used * 100)}% of the time used</>}
+        </p>
+        {read && <p className="font-semibold">{read}</p>}
+        {!milestones.length && used !== null && <p className="text-xs text-muted">Add milestones to see whether you&apos;re on pace.</p>}
+      </div>
+      <ul className="space-y-2">
+        {milestones.map((m, index) => (
+          <li key={m.id} aria-label={m.title} className={`flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-2 ${m.done_at ? "opacity-60" : ""}`}>
+            <DoneBox title={m.title} done={!!m.done_at} onChange={(done) => save(m.id, { done_at: done ? new Date().toISOString() : null })} />
+            <EditText value={m.title} onSave={(v) => v.trim() && save(m.id, { title: v.trim() })} label="Milestone"
+              className={`min-w-0 flex-1 bg-transparent text-sm outline-none ${m.done_at ? "line-through" : ""}`} />
+            <input type="date" value={m.due_date ?? ""} onChange={(e) => save(m.id, { due_date: e.target.value || null })}
+              aria-label={`Due date for ${m.title}`} className={small} />
+            <span className="flex">
+              <button type="button" onClick={() => void move(index, -1)} disabled={index === 0} aria-label={`Move ${m.title} up`} className="min-h-11 min-w-9 rounded-lg text-muted hover:bg-bg disabled:opacity-30">↑</button>
+              <button type="button" onClick={() => void move(index, 1)} disabled={index === milestones.length - 1} aria-label={`Move ${m.title} down`} className="min-h-11 min-w-9 rounded-lg text-muted hover:bg-bg disabled:opacity-30">↓</button>
+              <button type="button" onClick={() => void mutate(db().from("milestones").delete().eq("id", m.id))} aria-label={`Delete ${m.title}`} className="min-h-11 min-w-9 rounded-lg text-muted hover:bg-bg hover:text-area-coral">×</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={add} className="flex gap-2">
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a milestone…" aria-label="New milestone" className={field + " min-w-0 flex-1"} />
+        <button className={ghost}>Add</button>
+      </form>
+    </section>
+  );
+}
+
+/** Ticks at once; the saved value takes over when it arrives (or puts it back if the save failed). */
+function DoneBox({ title, done, onChange }: { title: string; done: boolean; onChange: (done: boolean) => Promise<boolean> }) {
+  const [checked, setChecked] = useState(done);
+  useEffect(() => setChecked(done), [done]);
+  return (
+    <input type="checkbox" checked={checked} aria-label={done ? `Reopen ${title}` : `Mark ${title} done`} className="size-5 accent-accent"
+      onChange={async (e) => {
+        const next = e.target.checked;
+        setChecked(next);
+        if (!(await onChange(next))) setChecked(done);
+      }} />
+  );
+}
+
+const STATE_STYLE: Record<WeekState, string> = {
+  "on target": "border-accent bg-accent/20",
+  frozen: "border-line bg-bg [background-image:repeating-linear-gradient(45deg,transparent_0_4px,var(--line)_4px_6px)]",
+  "in progress": "border-dashed border-line",
+  "not reached": "border-line",
+};
+
+/** Opt-in weekly target: the last five weeks with room for an honest off week (a freeze). */
+export function WeeklyRhythm({ goal }: { goal: Goal }) {
+  const now = today();
+  const weeks = lastFiveWeeks(now);
+  const completions = useGoalCompletions(goal.id, weeks[0]);
+  const freezes = useWeekFreezes(goal.id);
+  const [draft, setDraft] = useState<string | null>(null);
+  const setTarget = (weekly_target: number | null) => mutate(db().from("goals").update({ weekly_target }).eq("id", goal.id));
+
+  if (!goal.weekly_target) return (
+    <section aria-labelledby="rhythm-heading" className="space-y-2">
+      <h2 id="rhythm-heading" className="text-base font-semibold tracking-tight">Weekly rhythm</h2>
+      {draft === null ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm">
+          <span className="text-muted">Off. Turn it on if a weekly count helps this goal.</span>
+          <button type="button" onClick={() => setDraft("3")} className={ghost}>Set a weekly target</button>
+        </div>
+      ) : <TargetForm value={draft} onChange={setDraft} onSave={async (n) => { if (await setTarget(n)) setDraft(null); }} onCancel={() => setDraft(null)} />}
+    </section>
+  );
+
+  const frozenWeeks = freezes.map((f) => f.week_start);
+  const states = weekStates(weeks, completions.map((c) => c.completed_at), goal.weekly_target, new Set(frozenWeeks), now);
+  const onTarget = states.filter((w) => w.state === "on target").length;
+  const frozen = states.filter((w) => w.state === "frozen").length;
+  const left = freezesLeft(frozenWeeks, now);
+
+  return (
+    <section aria-labelledby="rhythm-heading" className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="rhythm-heading" className="text-base font-semibold tracking-tight">Weekly rhythm</h2>
+        {draft === null ? (
+          <span className="flex items-center gap-2 text-sm">
+            <span>{goal.weekly_target} actions a week</span>
+            <button type="button" onClick={() => setDraft(String(goal.weekly_target))} className="min-h-11 px-2 font-semibold text-button">Change</button>
+            <button type="button" onClick={() => void setTarget(null)} className="min-h-11 px-2 text-muted">Turn off</button>
+          </span>
+        ) : <TargetForm value={draft} onChange={setDraft} onSave={async (n) => { if (await setTarget(n)) setDraft(null); }} onCancel={() => setDraft(null)} />}
+      </div>
+      <p className="text-sm">
+        {onTarget} {onTarget === 1 ? "week" : "weeks"} on target, {frozen} frozen
+        <span className="text-muted"> · {left} {left === 1 ? "freeze" : "freezes"} left this month</span>
+      </p>
+      <ol aria-label="Last five weeks" className="grid grid-cols-5 gap-2">
+        {states.map((week) => {
+          const freeze = freezes.find((f) => f.week_start === week.start);
+          const label = `Week of ${fmtDate(week.start)}`;
+          return (
+            <li key={week.start} aria-label={`${label}: ${week.state}, ${week.count} of ${goal.weekly_target}`}
+              className={`flex min-h-24 flex-col justify-between rounded-xl border p-2 text-xs ${STATE_STYLE[week.state]}`}>
+              <span className="text-muted">{fmtDate(week.start)}</span>
+              <span className="text-base font-semibold">{week.count}/{goal.weekly_target}</span>
+              <span className="capitalize">{week.state}</span>
+              {freeze ? (
+                <button type="button" onClick={() => void mutate(db().from("goal_week_freezes").delete().eq("id", freeze.id))}
+                  aria-label={`Unfreeze week of ${fmtDate(week.start)}`} className="min-h-8 text-left font-semibold text-button">Unfreeze</button>
+              ) : week.state !== "on target" && canFreeze(week.start, frozenWeeks) && (
+                <button type="button" onClick={() => void mutate(db().from("goal_week_freezes").insert({ goal_id: goal.id, week_start: week.start }))}
+                  aria-label={`Freeze week of ${fmtDate(week.start)}`} className="min-h-8 text-left font-semibold text-button">Freeze</button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function TargetForm({ value, onChange, onSave, onCancel }: {
+  value: string;
+  onChange: (value: string) => void;
+  onSave: (n: number) => void;
+  onCancel: () => void;
+}) {
+  const n = Number(value);
+  const valid = Number.isInteger(n) && n >= 1 && n <= 50;
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (valid) onSave(n); }} className="flex flex-wrap items-center gap-2 text-sm">
+      <label className="flex items-center gap-2">
+        Actions per week
+        <input type="number" min={1} max={50} value={value} onChange={(e) => onChange(e.target.value)} className={small + " w-20"} autoFocus />
+      </label>
+      <button disabled={!valid} className={ghost}>Save target</button>
+      <button type="button" onClick={onCancel} className="min-h-11 px-2 text-muted">Cancel</button>
+    </form>
+  );
+}

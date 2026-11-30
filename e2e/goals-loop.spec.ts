@@ -1,43 +1,15 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { localToday, makeGoal, rest, uid } from "./helpers";
 
 // B1 + B2: every task shows the goal it serves, and completing one shows how the goal's week is going.
-const uid = (p: string) => `${p} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 const taskPanel = (page: Page) => page.getByRole("dialog", { name: "Task", exact: true });
 const rowOf = (page: Page, title: string) => page.getByRole("listitem").filter({ has: page.getByRole("button", { name: title, exact: true }) });
-
-/** Calls Supabase REST as the signed-in test user, to set up goals the UI only creates through AI chunking. */
-async function rest(context: BrowserContext) {
-  const cookies = (await context.cookies()).filter((c) => /^sb-.*-auth-token(\.\d+)?$/.test(c.name)).sort((a, b) => a.name.localeCompare(b.name));
-  const raw = cookies.map((c) => c.value).join("");
-  const session = JSON.parse(raw.startsWith("base64-") ? Buffer.from(raw.slice(7), "base64url").toString() : decodeURIComponent(raw));
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const headers = {
-    apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    Authorization: `Bearer ${session.access_token}`,
-    "Content-Type": "application/json",
-    Prefer: "return=representation",
-  };
-  return async function call<T = Record<string, string>>(path: string, body?: unknown): Promise<T[]> {
-    const res = await fetch(`${url}/rest/v1/${path}`, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined });
-    if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
-    return res.json();
-  };
-}
-
-async function makeGoal(context: BrowserContext, goal: string, purpose: string) {
-  const call = await rest(context);
-  const [faith] = await call<{ id: string }>("areas?name=eq.Faith&select=id");
-  const [row] = await call<{ id: string; area_id: string }>("goals", { area_id: faith.id, goal, purpose });
-  return { call, goal: row };
-}
-
-const localToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 
 test("a task links to a goal from its details card, then shows the goal on its row and in the card", async ({ page, context }, info) => {
   const goalTitle = uid("Read the Bible in a year");
   const purpose = "To know God's word more deeply.";
   const task = uid("Read Genesis 1");
-  const { goal } = await makeGoal(context, goalTitle, purpose);
+  const { goal } = await makeGoal(context, goalTitle, { purpose });
 
   await page.goto("/inbox");
   await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
@@ -79,7 +51,7 @@ test("completing a linked task shows the goal's progress this week, and Undo tak
   const goalTitle = uid("Run a 10K");
   const first = uid("Easy 3 mile run");
   const second = uid("Interval session");
-  const { call, goal } = await makeGoal(context, goalTitle, "Health for the long haul.");
+  const { call, goal } = await makeGoal(context, goalTitle, { purpose: "Health for the long haul." });
   const due = localToday();
   for (const title of [first, second]) await call("items", { title, goal_id: goal.id, area_id: goal.area_id, due_date: due });
 
