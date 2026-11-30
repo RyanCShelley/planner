@@ -44,6 +44,8 @@ jobs:
         run: |
           sudo apt-get install -y -qq postgresql-client >/dev/null
           DATABASE_URL="$SB_DB_URL" scripts/test-db.sh
+          # Sign-up is invite only (migration 0018); let the browser tests create their throwaway users.
+          psql "$SB_DB_URL" -q -v ON_ERROR_STOP=1 -c "insert into private.signup_allowlist (entry) values ('@test.local') on conflict do nothing"
 
       - name: Build
         env:

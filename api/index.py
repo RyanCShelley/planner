@@ -14,6 +14,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
+from typing import Annotated
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -21,12 +22,19 @@ import httpx
 import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 TZ = ZoneInfo("America/New_York")
 
-app = FastAPI(title="Helm API", docs_url="/api/docs", openapi_url="/api/openapi.json")
+# Interactive API docs only outside production, so the public deploy doesn't advertise its endpoints.
+_docs = os.environ.get("VERCEL_ENV") != "production"
+app = FastAPI(
+    title="Helm API",
+    docs_url="/api/docs" if _docs else None,
+    openapi_url="/api/openapi.json" if _docs else None,
+)
 bearer = HTTPBearer(auto_error=False)
+logger = logging.getLogger(__name__)
 
 
 def _supabase_url() -> str:
@@ -36,6 +44,15 @@ def _supabase_url() -> str:
 @lru_cache
 def _jwks() -> jwt.PyJWKClient:
     return jwt.PyJWKClient(f"{_supabase_url()}/auth/v1/.well-known/jwks.json")
+
+
+def email_allowed(email: str | None, allowlist: str | None) -> bool:
+    """True when no allowlist is set, or the email matches an entry (`name@x.com` or a whole `@x.com`)."""
+    entries = [e.strip().lower() for e in (allowlist or "").split(",") if e.strip()]
+    if not entries:
+        return True
+    e = (email or "").strip().lower()
+    return bool(e) and any(e == entry or (entry.startswith("@") and e.endswith(entry)) for entry in entries)
 
 
 def current_token(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
@@ -49,12 +66,15 @@ def current_token(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) 
             secret = os.environ.get("SUPABASE_JWT_SECRET")
             if not secret:
                 raise jwt.InvalidTokenError("HS256 token but SUPABASE_JWT_SECRET is not set")
-            jwt.decode(token, secret, algorithms=["HS256"], audience="authenticated")
+            claims = jwt.decode(token, secret, algorithms=["HS256"], audience="authenticated")
         else:
             key = _jwks().get_signing_key_from_jwt(token)
-            jwt.decode(token, key.key, algorithms=["ES256", "RS256"], audience="authenticated")
+            claims = jwt.decode(token, key.key, algorithms=["ES256", "RS256"], audience="authenticated")
     except jwt.PyJWTError as e:
-        raise HTTPException(401, f"Invalid token: {e}") from e
+        raise HTTPException(401, "Invalid token") from e
+    # Second gate behind the database sign-up allowlist: only listed emails can use the API (and its AI budget).
+    if not email_allowed(claims.get("email"), os.environ.get("HELM_ALLOWED_EMAILS")):
+        raise HTTPException(403, "This account isn't invited to Helm")
     return creds.credentials
 
 
@@ -111,17 +131,26 @@ class CalendarConnectPayload(BaseModel):
     expires_in: int = 3600
 
 
+# Caps on what reaches the AI endpoints, so one request can't run up a large model bill.
+MAX_TEXT = 4000
+MAX_LINES = 100
+MAX_LINE = 500
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024
+ShortText = Annotated[str, Field(max_length=MAX_TEXT)]
+Line = Annotated[str, Field(max_length=MAX_LINE)]
+
+
 class AskPayload(BaseModel):
-    question: str
+    question: ShortText
 
 
 class TriagePayload(BaseModel):
-    text: str
+    text: ShortText
 
 
 class ChunkPayload(BaseModel):
-    project_title: str
-    lines: list[str]
+    project_title: Line
+    lines: Annotated[list[Line], Field(max_length=MAX_LINES)]
     start_date: str | None = None
     finish_date: str | None = None
 
@@ -455,12 +484,12 @@ def ai_triage_suggest(payload: TriagePayload, token: str = Depends(current_token
 
 
 class TriageBatchItem(BaseModel):
-    id: str
-    title: str
+    id: Annotated[str, Field(max_length=64)]
+    title: Line
 
 
 class TriageBatchPayload(BaseModel):
-    items: list[TriageBatchItem]
+    items: Annotated[list[TriageBatchItem], Field(max_length=MAX_LINES)]
 
 
 @app.post("/api/ai/triage-batch")
@@ -513,13 +542,25 @@ def ai_chunk(payload: ChunkPayload, token: str = Depends(current_token)) -> dict
         return {"chunks": [{"title": "Phase 1", "items": payload.lines}]}
 
 
+async def read_upload(file: UploadFile, kind: str) -> bytes:
+    """Read an upload only if it is the expected kind (audio/ or image/) and within MAX_UPLOAD_BYTES."""
+    ctype = (file.content_type or "").lower()
+    # Some recorders give no type, which arrives as application/octet-stream; let those through.
+    if ctype and ctype != "application/octet-stream" and not ctype.startswith(kind):
+        raise HTTPException(415, f"Expected an {kind.rstrip('/')} file")
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "File is too large (4 MB max)")
+    return data
+
+
 @app.post("/api/ai/transcribe")
 async def ai_transcribe(file: UploadFile = File(...), token: str = Depends(current_token)) -> dict:
     """Transcribe voice capture via OpenAI Whisper."""
     api_key = os.environ.get("OPENAI_API_KEY")
     if not api_key:
         raise HTTPException(503, "OPENAI_API_KEY is not configured in Vercel")
-    audio_bytes = await file.read()
+    audio_bytes = await read_upload(file, "audio/")
     r = httpx.post(
         "https://api.openai.com/v1/audio/transcriptions",
         headers={"Authorization": f"Bearer {api_key}"},
@@ -528,12 +569,13 @@ async def ai_transcribe(file: UploadFile = File(...), token: str = Depends(curre
         timeout=30,
     )
     if r.status_code >= 400:
-        raise HTTPException(502, f"OpenAI Whisper error: {r.text}")
+        logger.warning("Whisper error %s: %s", r.status_code, r.text[:300])
+        raise HTTPException(502, "Voice transcription failed. Try again.")
     return {"text": r.json().get("text", "").strip()}
 
 
 class DictationPayload(BaseModel):
-    text: str
+    text: Annotated[str, Field(max_length=20000)]  # long dictations are trimmed to MAX_TEXT below
 
 
 CLEANUP_SYSTEM = (
@@ -571,7 +613,7 @@ def ai_clean_dictation(payload: DictationPayload, token: str = Depends(current_t
 @app.post("/api/ai/extract-image")
 async def ai_extract_image(file: UploadFile = File(...), token: str = Depends(current_token)) -> dict:
     """Extract handwritten or photographed list items using Vision."""
-    raw_bytes = await file.read()
+    raw_bytes = await read_upload(file, "image/")
     b64 = base64.b64encode(raw_bytes).decode("ascii")
     media_type = file.content_type or "image/jpeg"
     if os.environ.get("AI_GATEWAY_API_KEY"):
@@ -596,7 +638,6 @@ async def ai_extract_image(file: UploadFile = File(...), token: str = Depends(cu
 # --- Web Push Notifications (Desktop & Mobile PWA) ---------------------------
 
 PUSH_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"}
-logger = logging.getLogger(__name__)
 
 
 def push_endpoint_allowed(endpoint: str) -> bool:

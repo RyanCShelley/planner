@@ -48,8 +48,18 @@ open Helm from your Home Screen and enable notifications under Sync & Alerts.
 
 For production, set `SUPABASE_SERVICE_ROLE_KEY` and a generated `CRON_SECRET` as
 server-only environment variables in Vercel, alongside the existing VAPID keys.
-Set the corresponding GitHub Actions secret `HELM_CRON_SECRET` and repository
-variable `HELM_REMINDER_URL` to the production app origin. Run **Send task
-reminders** manually to verify setup. Its five-minute schedule is subject to
-GitHub runner delays. If your Vercel plan supports minute-level Cron, you can
-instead schedule `/api/push/reminders` there using Vercel's `CRON_SECRET` header.
+Vercel Cron (`vercel.json`) calls `/api/push/reminders` every minute and sends
+`CRON_SECRET` as a Bearer token automatically. Cron runs on production deploys only.
+
+### Who can sign in
+
+Sign-up is invite only. A database trigger (migration 0018) refuses any new account
+whose email isn't in `private.signup_allowlist`; existing accounts are unaffected.
+Add someone in the Supabase SQL editor:
+
+```sql
+insert into private.signup_allowlist (entry) values ('name@example.com');  -- or '@example.com' for a domain
+```
+
+The API also accepts only the emails in `HELM_ALLOWED_EMAILS` (comma-separated, same
+format) when that Vercel variable is set. For local E2E runs, allow `@test.local`.

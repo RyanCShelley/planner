@@ -3,6 +3,18 @@
 \set ON_ERROR_STOP 1
 begin;
 
+-- Sign-up is invite only: an email that isn't on the list can't create an account.
+do $$
+begin
+  begin
+    insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000c0', 'stranger@elsewhere.com');
+    raise exception 'an uninvited email created an account';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+insert into private.signup_allowlist (entry) values ('new@test'), ('@invited.test');
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000c1', 'Anyone@Invited.test');
+
 -- A user who existed before migrations (like Ryan) and one created after.
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000b0', 'new@test') on conflict do nothing;
 
@@ -19,6 +31,13 @@ end $$;
 -- 2. As a signed-in user: can read, add, change and complete own items.
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+
+do $$
+begin
+  perform 1 from private.signup_allowlist;
+  raise exception 'a signed-in user can read the sign-up allowlist';
+exception when insufficient_privilege then null;
+end $$;
 
 do $$
 declare n int; fam uuid; iid uuid;
