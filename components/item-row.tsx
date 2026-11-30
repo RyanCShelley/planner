@@ -37,7 +37,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
   const active = activeId === item.id;
   const goalArea = goal && areas.find((candidate) => candidate.id === goal.area_id);
   const overdue = !item.done_at && item.due_date && item.due_date < today();
-  const hasMetadata = !!(item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must);
+  const hasMetadata = !!(item.chunk || item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must);
 
   async function act(kind: "complete" | "schedule", action: () => Promise<unknown>) {
     if (busy) return;
@@ -101,6 +101,11 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
             {hasMetadata && (
               <span id={metadataId} className="flex items-center gap-2 whitespace-nowrap">
                 {item.must && <span className="sr-only">Must do</span>}
+                {item.chunk && (
+                  <span title={`Chunk: ${item.chunk}`} className="max-w-28 truncate rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-navy">
+                    <span className="sr-only">Chunk: </span>{item.chunk}
+                  </span>
+                )}
                 {item.done_at && <span>Completed · {dayLabel(toISO(new Date(item.done_at)))}</span>}
                 {showDate && !item.done_at && item.due_date && <span className={overdue ? "font-medium text-danger" : ""}>{dayLabel(item.due_date)}</span>}
                 {!item.done_at && item.due_time && <span className="font-semibold text-primary">{fmtTime(toHours(item.due_time))}</span>}

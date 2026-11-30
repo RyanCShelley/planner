@@ -13,6 +13,8 @@ import { CHUNK_MAX_CHARS, chunkProject, transcribeAudio } from "@/lib/integratio
 import type { Project } from "@/lib/types";
 
 type ChunkGroup = { title: string; items: string[] };
+/** Key for one planned action: its chunk and place in it (titles can repeat across chunks). */
+const slot = (chunk: number, item: number) => `${chunk}:${item}`;
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -137,15 +139,10 @@ export default function ProjectPage() {
       const res = await chunkProject(project!.title, text);
       if (!res.chunks?.length) throw new Error("Helm didn't find any actions in that. Add a bit more and try again.");
       setChunks(res.chunks);
+      // Each chunk starts on its own day so related actions land together; every date stays editable.
       const t = today();
       const nextDates: Record<string, string> = {};
-      let idx = 0;
-      for (const c of res.chunks) {
-        for (const item of c.items) {
-          nextDates[item] = addDays(t, Math.floor(idx / 2));
-          idx++;
-        }
-      }
+      res.chunks.forEach((c, ci) => c.items.forEach((_, j) => (nextDates[slot(ci, j)] = addDays(t, ci))));
       setDates(nextDates);
       setStep(2);
     } catch (e) {
@@ -158,26 +155,23 @@ export default function ProjectPage() {
 
   async function scheduleAll() {
     if (scheduling) return;
-    const flat = chunks.flatMap((c) => c.items);
-    if (!flat.length) return;
+    const rows = chunks.flatMap((c, ci) =>
+      c.items.map((itemTitle, j) => ({
+        title: itemTitle,
+        chunk: c.title,
+        area_id: project!.area_id,
+        project_id: project!.id,
+        due_date: dates[slot(ci, j)] || today(),
+      })),
+    );
+    if (!rows.length) return;
     setScheduling(true);
     try {
-      await mutate(
-        db()
-          .from("items")
-          .insert(
-            flat.map((itemTitle) => ({
-              title: itemTitle,
-              area_id: project!.area_id,
-              project_id: project!.id,
-              due_date: dates[itemTitle] || today(),
-            })),
-          ),
-      );
+      await mutate(db().from("items").insert(rows));
       setDumpText("");
       setChunks([]);
       setStep(1);
-      setSavedMsg("Scheduled to Today");
+      setSavedMsg("Scheduled");
       setTimeout(() => setSavedMsg(null), 2000);
     } finally {
       setScheduling(false);
@@ -189,6 +183,21 @@ export default function ProjectPage() {
   }
 
   const flatScheduled = chunks.flatMap((c) => c.items);
+  // Planned actions per day, so the badge counts what is already due plus what this plan adds.
+  const plannedByDate: Record<string, number> = {};
+  chunks.forEach((c, ci) => c.items.forEach((_, j) => {
+    const d = dates[slot(ci, j)] || today();
+    plannedByDate[d] = (plannedByDate[d] ?? 0) + 1;
+  }));
+  // Open project actions grouped by chunk; ones without a chunk go last under "Other".
+  const actionGroups = (() => {
+    const groups = new Map<string, typeof projectItems>();
+    for (const item of projectItems) {
+      const key = item.chunk ?? "";
+      groups.set(key, [...(groups.get(key) ?? []), item]);
+    }
+    return [...groups.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : 0));
+  })();
   const tooLong = dumpText.trim().length > CHUNK_MAX_CHARS;
 
   return (
@@ -437,32 +446,60 @@ export default function ProjectPage() {
           {step === 3 && (
             <div className="space-y-4">
               <h2 className="text-sm font-semibold text-[var(--navy)]">3. Review &amp; Schedule</h2>
-              <div className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)]">
-                {flatScheduled.map((item, idx) => {
-                  const chosenDate = dates[item] || today();
-                  const existing = loadByDate[chosenDate] ?? 0;
-                  const heavy = existing >= 4;
-                  return (
-                    <div key={idx} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                      <span className="text-sm font-medium text-[var(--navy)]">{item}</span>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                            heavy ? "bg-[var(--danger-bg)] text-[var(--danger)]" : "bg-[var(--primary-soft)] text-[var(--primary)]"
-                          }`}
-                        >
-                          {existing} items{heavy ? " (heavy)" : ""}
-                        </span>
+              <div className="space-y-3">
+                {chunks.map((c, ci) => (
+                  <section key={ci} aria-label={c.title} className="rounded-xl border border-[var(--line)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2.5">
+                      <h3 className="text-xs font-semibold text-[var(--navy)]">{c.title}</h3>
+                      <label className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+                        Whole chunk
                         <input
                           type="date"
-                          value={chosenDate}
-                          onChange={(e) => setDates((prev) => ({ ...prev, [item]: e.target.value }))}
-                          className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
+                          aria-label={`Date for all of ${c.title}`}
+                          value={dates[slot(ci, 0)] || today()}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setDates((prev) => {
+                              const next = { ...prev };
+                              c.items.forEach((_, j) => (next[slot(ci, j)] = v));
+                              return next;
+                            });
+                          }}
+                          className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
                         />
-                      </div>
+                      </label>
                     </div>
-                  );
-                })}
+                    <div className="divide-y divide-[var(--line)]">
+                      {c.items.map((item, j) => {
+                        const chosenDate = dates[slot(ci, j)] || today();
+                        const dayLoad = (loadByDate[chosenDate] ?? 0) + (plannedByDate[chosenDate] ?? 0);
+                        const heavy = dayLoad >= 6;
+                        return (
+                          <div key={j} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                            <span className="text-sm font-medium text-[var(--navy)]">{item}</span>
+                            <div className="flex items-center gap-2">
+                              <span
+                                title="Open actions due that day, including this plan"
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                                  heavy ? "bg-[var(--danger-bg)] text-[var(--danger)]" : "bg-[var(--primary-soft)] text-[var(--primary)]"
+                                }`}
+                              >
+                                {dayLoad} that day{heavy ? " (heavy)" : ""}
+                              </span>
+                              <input
+                                type="date"
+                                aria-label={`Date for ${item}`}
+                                value={chosenDate}
+                                onChange={(e) => setDates((prev) => ({ ...prev, [slot(ci, j)]: e.target.value }))}
+                                className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
               </div>
               <div className="flex items-center justify-between pt-2">
                 <button
@@ -478,7 +515,7 @@ export default function ProjectPage() {
                   disabled={scheduling || flatScheduled.length === 0}
                   className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40"
                 >
-                  {scheduling ? "Scheduling…" : "Schedule to Today"}
+                  {scheduling ? "Scheduling…" : "Schedule actions"}
                 </button>
               </div>
             </div>
@@ -492,21 +529,31 @@ export default function ProjectPage() {
         {projectItems.length === 0 ? (
           <p className="text-xs text-[var(--muted)]">No actions yet. Use the Brain Dump above to add and schedule actions.</p>
         ) : (
-          <div className="divide-y divide-[var(--line)]">
-            {projectItems.map((item) => (
-              <div key={item.id} className="flex items-center gap-3 py-2.5">
-                <input
-                  type="checkbox"
-                  checked={!!item.done_at}
-                  onChange={() => !item.done_at && completeItem(item.id)}
-                  className="size-4 cursor-pointer accent-[var(--primary)]"
-                />
-                <span className={`flex-1 text-sm ${item.done_at ? "text-[var(--muted)] line-through" : "text-[var(--text)]"}`}>
-                  {item.title}
-                </span>
-                {item.due_date && (
-                  <span className="rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{item.due_date}</span>
+          <div className="space-y-4">
+            {actionGroups.map(([chunk, groupItems]) => (
+              <div key={chunk || "other"}>
+                {(chunk || actionGroups.length > 1) && (
+                  <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">{chunk || "Other"}</h3>
                 )}
+                <div className="divide-y divide-[var(--line)]">
+                  {groupItems.map((item) => (
+                    <div key={item.id} className="flex items-center gap-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={!!item.done_at}
+                        onChange={() => !item.done_at && completeItem(item.id)}
+                        aria-label={`Mark ${item.title} complete`}
+                        className="size-4 cursor-pointer accent-[var(--primary)]"
+                      />
+                      <span className={`flex-1 text-sm ${item.done_at ? "text-[var(--muted)] line-through" : "text-[var(--text)]"}`}>
+                        {item.title}
+                      </span>
+                      {item.due_date && (
+                        <span className="rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{item.due_date}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             ))}
           </div>

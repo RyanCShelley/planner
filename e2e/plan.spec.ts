@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { localToday, rest, shiftDays } from "./helpers";
 
 const uid = (p: string) => `${p} ${Date.now().toString(36)}`;
 const noErrors = async (page: Page) => expect(page.getByText("Something went wrong")).toHaveCount(0);
@@ -33,7 +34,7 @@ test("a project can be created, given a title, and run through the 3-step Brain 
   expect(sent.text).toBe(`${action1}\n${action2}`);
   await page.getByRole("button", { name: /Next: Review & Schedule/ }).click();
   await expect(page.getByRole("heading", { name: "3. Review & Schedule" })).toBeVisible();
-  await page.getByRole("button", { name: "Schedule to Today" }).click();
+  await page.getByRole("button", { name: "Schedule actions" }).click();
 
   await expect(page.getByText(action1)).toBeVisible();
   await expect(page.getByText(action2)).toBeVisible();
@@ -106,4 +107,56 @@ test("when Helm can't chunk, the error shows and the dump stays put", async ({ p
   await dump.fill("x".repeat(4001));
   await expect(page.getByText(/Too long for one pass/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Next: Chunk with Helm/ })).toBeDisabled();
+});
+
+test("chunks stay visible on Review & Schedule and carry onto the scheduled tasks", async ({ page, context }, info) => {
+  await newProject(page, uid("Get stronger"));
+  const [ride, lift, read] = [uid("Ride my bike"), uid("Lift weights"), uid("Read a book")];
+  await page.route("**/api/ai/chunk", (route) =>
+    route.fulfill({ json: { chunks: [{ title: "Physical activity", items: [ride, lift] }, { title: "Reading", items: [read] }] } }),
+  );
+  await page.getByPlaceholder(/Helm pulls out the actions/).fill(`${ride}, ${lift}, ${read}`);
+  await page.getByRole("button", { name: /Next: Chunk with Helm/ }).click();
+  await page.getByRole("button", { name: /Next: Review & Schedule/ }).click();
+
+  // Grouped by chunk; each chunk defaults to its own day, so related actions land together.
+  const physical = page.getByRole("region", { name: "Physical activity" });
+  const reading = page.getByRole("region", { name: "Reading" });
+  await expect(physical.getByText(ride)).toBeVisible();
+  await expect(physical.getByText(lift)).toBeVisible();
+  await expect(reading.getByText(read)).toBeVisible();
+  const today = localToday();
+  await expect(page.getByLabel(`Date for ${ride}`)).toHaveValue(today);
+  await expect(page.getByLabel(`Date for ${read}`)).toHaveValue(shiftDays(today, 1));
+  await expect(physical.getByText(/that day/).first()).toBeVisible();
+
+  // Moving the whole chunk moves every action in it.
+  const later = shiftDays(today, 3);
+  await page.getByLabel("Date for all of Physical activity").fill(later);
+  await expect(page.getByLabel(`Date for ${lift}`)).toHaveValue(later);
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-review-chunks.png`, fullPage: true });
+
+  await page.getByRole("button", { name: "Schedule actions" }).click();
+  await expect(page.getByRole("heading", { name: "1. Brain Dump" })).toBeVisible();
+
+  const call = await rest(context);
+  const saved = await call<{ title: string; chunk: string; due_date: string }>(
+    `items?title=in.(${[ride, lift, read].map((t) => `"${t}"`).join(",")})&select=title,chunk,due_date`,
+  );
+  const byTitle = Object.fromEntries(saved.map((r) => [r.title, r]));
+  expect(byTitle[ride]).toMatchObject({ chunk: "Physical activity", due_date: later });
+  expect(byTitle[lift]).toMatchObject({ chunk: "Physical activity", due_date: later });
+  expect(byTitle[read]).toMatchObject({ chunk: "Reading", due_date: shiftDays(today, 1) });
+
+  // The project's action list is grouped by chunk too.
+  await expect(page.getByRole("heading", { name: "Physical activity", level: 3 })).toBeVisible();
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-project-actions-chunks.png`, fullPage: true });
+
+  // And the chunk shows on the task's row elsewhere (Today, after moving the reading action to today).
+  await call(`items?title=eq.${encodeURIComponent(read)}`, { due_date: today }, "PATCH");
+  await page.goto("/actions");
+  const row = page.locator("li", { hasText: read });
+  await expect(row.getByTitle("Chunk: Reading")).toBeVisible();
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-today-chunk-pill.png`, fullPage: true });
+  await noErrors(page);
 });
