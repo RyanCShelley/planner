@@ -12,8 +12,8 @@ import { HelmLockup } from "./brand/helm-logo";
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
 export const NAV: NavItem[] = [
-  { href: "/actions", label: "Today", icon: CalendarDays },
   { href: "/inbox", label: "Inbox", icon: Inbox },
+  { href: "/actions", label: "Today", icon: CalendarDays },
   { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/bench", label: "Notes", icon: BookOpen },
   { href: "/review", label: "Weekly Review", icon: BarChart3 },
@@ -84,7 +84,7 @@ export function TabBar() {
   const inboxCount = counts["/inbox"];
   const moreItems = NAV.filter((n) => ["/bench", "/review", "/areas"].includes(n.href));
   const isMoreActive = moreItems.some((n) => isActive(path, n.href)) || path.startsWith("/areas/");
-  const tabs = NAV.filter((n) => ["/actions", "/inbox", "/projects"].includes(n.href));
+  const tabs = NAV.filter((n) => ["/inbox", "/actions", "/projects"].includes(n.href));
 
   const tab = (n: NavItem) => {
     const active = isActive(path, n.href);

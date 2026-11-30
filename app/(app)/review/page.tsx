@@ -248,15 +248,7 @@ export default function ReviewPage() {
           {step === 1 && (
             <div className="space-y-4">
               <h2 className="text-xl font-semibold text-[var(--navy)]">1. Life Plan, Resolutions &amp; Vision</h2>
-              <div className="rounded-xl border border-[var(--line)] border-l-4 border-l-[var(--sun-strong)] bg-[var(--surface)] p-4">
-                <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-                  Think &amp; Grow Rich — Financial Focus
-                </div>
-                <p className="text-sm leading-relaxed text-[var(--navy)]">
-                  {tgrDoc?.body ? stripHtml(tgrDoc.body).slice(0, 320) : "Define your Financial Focus in Life Plan."}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[var(--line)] bg-white p-4">
+              <div className="rounded-xl border border-[var(--line)] border-l-4 border-l-[var(--primary)] bg-white p-4">
                 <div className="mb-1 flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Mission &amp; Resolutions</span>
                   <span className="rounded-full bg-[var(--primary-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--primary)]">
@@ -265,6 +257,14 @@ export default function ReviewPage() {
                 </div>
                 <p className="text-sm leading-relaxed text-[var(--text)]">
                   {resDoc?.body ? stripHtml(resDoc.body).slice(0, 320) : "Add your Mission & Resolutions in Life Plan."}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--line)] bg-white p-4">
+                <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  Think &amp; Grow Rich — Financial Focus
+                </div>
+                <p className="text-sm leading-relaxed text-[var(--navy)]">
+                  {tgrDoc?.body ? stripHtml(tgrDoc.body).slice(0, 320) : "Define your Financial Focus in Life Plan."}
                 </p>
               </div>
               <Link

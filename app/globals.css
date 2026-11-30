@@ -126,3 +126,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Lighthouse beam: slow decorative sweep, static under reduced motion */
+@keyframes helm-beam { from { transform: rotate(-9deg); } to { transform: rotate(7deg); } }
+.helm-beam { animation: helm-beam 5s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .helm-beam { animation: none; } }
