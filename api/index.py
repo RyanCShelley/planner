@@ -150,7 +150,8 @@ class TriagePayload(BaseModel):
 
 class ChunkPayload(BaseModel):
     project_title: Line
-    lines: Annotated[list[Line], Field(max_length=MAX_LINES)]
+    # The raw brain dump as typed or spoken: a list, a paragraph, or both. The model pulls the actions out.
+    text: ShortText
     start_date: str | None = None
     finish_date: str | None = None
 
@@ -524,22 +525,51 @@ def ai_triage_batch(payload: TriageBatchPayload, token: str = Depends(current_to
     return {"suggestions": []}
 
 
+CHUNK_SYSTEM = (
+    "You help plan a project from a brain dump. The dump may be a list, a rambling paragraph, or both. "
+    "First pull out every distinct action the person intends to take: one short, clear line per action, "
+    "starting with a verb, keeping their names, titles and wording as close as possible. "
+    "Turn statements of what they have already done (\"I've been reading X\") into the next action only when they "
+    "imply one (\"Keep reading X\"); drop pure background. Never add actions, details or dates they did not say. "
+    "Then group related actions into chunks: 1 to 5 chunks, each with a short label (2 to 4 words) naming what "
+    "ties its actions together, ordered so earlier chunks come first. Every action appears in exactly one chunk. "
+    'Return ONLY valid JSON (no markdown): {"chunks": [{"title": string, "items": [string]}]}.'
+)
+
+
+def parse_chunks(raw: str) -> list[dict]:
+    """Parse the model's chunks; return [] when the answer is unusable so the caller can report it."""
+    try:
+        data = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
+    except json.JSONDecodeError:
+        return []
+    chunks = []
+    for c in data.get("chunks", []) if isinstance(data, dict) else []:
+        if not isinstance(c, dict):
+            continue
+        items = [str(i).strip() for i in c.get("items", []) if str(i).strip()][:MAX_LINES]
+        if items:
+            chunks.append({"title": str(c.get("title") or "Actions").strip()[:80], "items": items})
+    return chunks
+
+
 @app.post("/api/ai/chunk")
 def ai_chunk(payload: ChunkPayload, token: str = Depends(current_token)) -> dict:
-    """Group raw brain-dump lines into ordered phases for a project."""
+    """Pull actions out of a brain dump and group related ones into labeled chunks (advisory; user reviews before scheduling)."""
+    dump = payload.text.strip()
+    if not dump:
+        return {"chunks": []}
     raw = _call_llm(
         "chunk",
-        system=(
-            "Group the user's raw project action lines into 2-4 logical ordered phases. "
-            'Return ONLY valid JSON: {"chunks": [{"title": string, "items": [string]}]}.'
-        ),
-        user_content=f"Project: {payload.project_title}\nLines:\n" + "\n".join(payload.lines),
-        max_tokens=700,
+        system=CHUNK_SYSTEM,
+        user_content=f"Project: {payload.project_title}\nBrain dump:\n{dump}",
+        max_tokens=1500,
     )
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        return {"chunks": [{"title": "Phase 1", "items": payload.lines}]}
+    chunks = parse_chunks(raw)
+    if not chunks:
+        logger.warning("Chunk answer unusable: %s", raw[:300])
+        raise HTTPException(502, "Helm couldn't chunk that. Try again.")
+    return {"chunks": chunks}
 
 
 async def read_upload(file: UploadFile, kind: str) -> bytes:
