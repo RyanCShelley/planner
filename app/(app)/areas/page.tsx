@@ -181,6 +181,7 @@ export default function LifePlanPage() {
                             key={r.id}
                             className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--navy)]"
                           >
+                            <AreaIcon icon={r.icon} color={a.color} className="size-3.5" />
                             {r.name}
                             <button
                               type="button"

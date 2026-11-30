@@ -2,12 +2,12 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { CalendarClock, MoreHorizontal, Trash2 } from "lucide-react";
-import type { Area, Goal, Item } from "@/lib/types";
+import type { Area, AreaRole, Goal, Item } from "@/lib/types";
 import { deleteTask, moveTask, onDay, quickMoves, taskDragProps } from "@/lib/task-moves";
 import { useFinePointer, useTouch } from "@/lib/use-media-query";
 import { fmtLen, fmtTime, toHours } from "@/lib/blocks";
 import { dayLabel, today, toISO } from "@/lib/dates";
-import { completeItem, undoItemCompletion, useCompletedItems, useGoals } from "@/lib/data";
+import { completeItem, undoItemCompletion, useAreaRoles, useCompletedItems, useGoals } from "@/lib/data";
 import { AreaBadge, AreaPill, groupByArea } from "./area-badge";
 
 type Select = { selected: Set<string>; toggle: (id: string) => void };
@@ -25,12 +25,15 @@ type RowProps = {
   hideArea?: boolean;
   /** The goal this task serves, shown on a second line. */
   goal?: Goal;
+  /** The role within the area this task serves, shown in the area pill. */
+  role?: AreaRole;
 };
 
-export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", showDate = true, activeId, hideArea, goal }: RowProps) {
+export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", showDate = true, activeId, hideArea, goal, role }: RowProps) {
   const [busy, setBusy] = useState<"complete" | "schedule" | null>(null);
   const metadataId = useId();
-  const area = hideArea ? undefined : areas.find((candidate) => candidate.id === item.area_id);
+  const itemArea = areas.find((candidate) => candidate.id === item.area_id);
+  const area = hideArea && !role ? undefined : itemArea;
   const active = activeId === item.id;
   const goalArea = goal && areas.find((candidate) => candidate.id === goal.area_id);
   const overdue = !item.done_at && item.due_date && item.due_date < today();
@@ -107,7 +110,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
             )}
           </span>
         )}
-        {area && <AreaPill area={area} id={`${metadataId}-area`} />}
+        {area && <AreaPill area={area} role={role} roleOnly={hideArea} id={`${metadataId}-area`} />}
       </button>
       {onSchedule && (
         <button type="button" disabled={!!busy} onClick={() => void act("schedule", () => onSchedule(item))}
@@ -289,6 +292,8 @@ export function ItemList({ items, empty, grouped, ...row }: {
 } & Omit<RowProps, "item" | "hideArea" | "goal">) {
   const { goals } = useGoals();
   const goalOf = (item: Item) => (item.goal_id ? goals.find((goal) => goal.id === item.goal_id) : undefined);
+  const { roles } = useAreaRoles();
+  const roleOf = (item: Item) => (item.role_id ? roles.find((role) => role.id === item.role_id) : undefined);
   if (!items.length) return <p className="px-1 py-6 text-sm text-muted">{empty ?? "Nothing here."}</p>;
   if (grouped) return (
     <div className="space-y-4">
@@ -299,7 +304,7 @@ export function ItemList({ items, empty, grouped, ...row }: {
             <span className="text-xs text-muted">{groupItems.length}</span>
           </h3>
           <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-            {groupItems.map((item) => <ItemRow key={item.id} item={item} goal={goalOf(item)} {...row} hideArea />)}
+            {groupItems.map((item) => <ItemRow key={item.id} item={item} goal={goalOf(item)} role={roleOf(item)} {...row} hideArea />)}
           </ul>
         </section>
       ))}
@@ -307,7 +312,7 @@ export function ItemList({ items, empty, grouped, ...row }: {
   );
   return (
     <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-      {items.map((item) => <ItemRow key={item.id} item={item} goal={goalOf(item)} {...row} />)}
+      {items.map((item) => <ItemRow key={item.id} item={item} goal={goalOf(item)} role={roleOf(item)} {...row} />)}
     </ul>
   );
 }

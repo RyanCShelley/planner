@@ -266,9 +266,10 @@ function AreaLinks({ path }: { path: string }) {
                       <Link
                         key={r.id}
                         href={`/areas/${a.id}`}
-                        className="truncate rounded py-1 text-[13px] text-muted transition hover:text-navy"
+                        className="flex min-w-0 items-center gap-1.5 rounded py-1 text-[13px] text-muted transition hover:text-navy"
                       >
-                        {r.name}
+                        <AreaIcon icon={r.icon} color={a.color} className="size-3.5 shrink-0" />
+                        <span className="truncate">{r.name}</span>
                       </Link>
                     ))}
                   {isAdding && (

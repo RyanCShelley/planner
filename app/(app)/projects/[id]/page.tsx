@@ -8,6 +8,7 @@ import { completeItem, db, mutate, useAreas, useGoals, useItems, useProjects } f
 import { addDays, today } from "@/lib/dates";
 import { Milestones, WeeklyRhythm } from "@/components/goal-progress";
 import { EditText } from "@/components/plan-ui";
+import { RoleSelect } from "@/components/role-ui";
 import { chunkProject, transcribeAudio } from "@/lib/integrations";
 import type { Project } from "@/lib/types";
 
@@ -88,7 +89,7 @@ export default function ProjectPage() {
   async function update(patch: Partial<Project>) {
     if (await mutate(db().from("projects").update(patch).eq("id", id))) saved();
   }
-  async function updateGoal(patch: { goal?: string; purpose?: string | null }) {
+  async function updateGoal(patch: { goal?: string; purpose?: string | null; role_id?: string | null }) {
     if (goal && (await mutate(db().from("goals").update(patch).eq("id", goal.id)))) saved();
   }
   // The goal carries the project's purpose as plain text, so a task card can show why it matters.
@@ -294,7 +295,11 @@ export default function ProjectPage() {
               className="w-full bg-transparent text-[15px] font-medium leading-6 text-[var(--navy)] outline-none"
             />
           )}
-          <p className="mt-2 text-xs text-[var(--muted)]">Tasks in this project count toward this goal.</p>
+          {goal && (
+            <RoleSelect areaId={project.area_id} value={goal.role_id} onChange={(role_id) => void updateGoal({ role_id })}
+              className="mt-2 rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs text-[var(--navy)] outline-none" />
+          )}
+          <p className="mt-2 text-xs text-[var(--muted)]">Tasks in this project count toward this goal{goal?.role_id ? " and start with its role" : ""}.</p>
         </section>
       </div>
 

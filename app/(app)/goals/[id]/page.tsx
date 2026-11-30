@@ -10,6 +10,7 @@ import { REPEATS } from "@/lib/repeat";
 import type { Block, Goal, Item, Repeat } from "@/lib/types";
 import { ItemSheet } from "@/components/item-sheet";
 import { Milestones, WeeklyRhythm } from "@/components/goal-progress";
+import { RoleSelect } from "@/components/role-ui";
 import { EditText, daysLeft, field, ghost, small } from "@/components/plan-ui";
 
 export default function GoalPage() {
@@ -68,6 +69,7 @@ export default function GoalPage() {
               </option>
             ))}
           </select>
+          <RoleSelect areaId={g.area_id} value={g.role_id} onChange={(role_id) => update({ role_id })} className={small} />
           <label className="flex items-center gap-1">
             Start
             <input type="date" value={g.start_date} onChange={(e) => e.target.value && update({ start_date: e.target.value })} className={small} />

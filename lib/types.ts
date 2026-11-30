@@ -2,7 +2,7 @@ export type AreaColor = "amber" | "terra" | "coral" | "teal" | "ink";
 export const AREA_COLORS: AreaColor[] = ["amber", "terra", "coral", "teal", "ink"];
 
 export type Area = { id: string; name: string; icon: string; color: AreaColor; sort: number; context: string | null };
-export type AreaRole = { id: string; area_id: string; name: string; sort: number };
+export type AreaRole = { id: string; area_id: string; name: string; icon: string; sort: number };
 
 export type Repeat = "never" | "daily" | "weekdays" | "weekly" | "biweekly" | "monthly" | "days";
 
@@ -13,6 +13,8 @@ export type Item = {
   area_id: string | null;
   project_id: string | null;
   goal_id: string | null;
+  /** The role (within the task's area) this task serves, or null. */
+  role_id: string | null;
   block_id: string | null;
   due_date: string | null; // YYYY-MM-DD
   due_time: string | null; // Local clock time, HH:MM[:SS]
@@ -60,6 +62,8 @@ export type Goal = {
   id: string;
   area_id: string;
   project_id: string | null;
+  /** The role (within the goal's area) this goal serves; new tasks under it start with it. */
+  role_id: string | null;
   goal: string; // what do I want?
   purpose: string | null; // why do I want it?
   target_date: string | null;
@@ -81,7 +85,7 @@ export type Milestone = {
 
 export type WeekFreeze = { id: string; goal_id: string; week_start: string };
 
-export type Completion = { id: string; item_id: string | null; goal_id: string | null; project_id: string | null; area_id: string | null; completed_at: string };
+export type Completion = { id: string; item_id: string | null; goal_id: string | null; project_id: string | null; role_id: string | null; area_id: string | null; completed_at: string };
 
 /** The goal milestones and a weekly rhythm hang off. `noun` is how the page talks about it. */
 export type PaceOwner = { goalId: string; noun: "project" | "goal"; start: string; target: string | null; weeklyTarget: number | null };
