@@ -307,6 +307,37 @@ begin
   if exists (select 1 from public.items where role_id = dad) then raise exception 'a removed role stayed on tasks'; end if;
 end $$;
 
+-- 2h. Today's three: at most three picks a day, each in its own place.
+do $$
+declare d date := '2026-11-30'; a uuid; b uuid; c uuid; x uuid;
+begin
+  insert into public.items (title, due_date, picked_for, pick_rank) values ('First', d, d, 1) returning id into a;
+  insert into public.items (title, due_date, picked_for, pick_rank) values ('Second', d, d, 2) returning id into b;
+  insert into public.items (title, due_date, picked_for, pick_rank) values ('Third', d, d, 3) returning id into c;
+  begin
+    insert into public.items (title, due_date, picked_for, pick_rank) values ('Fourth', d, d, 4);
+    raise exception 'a fourth pick was accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    insert into public.items (title, due_date, picked_for, pick_rank) values ('Same place', d, d, 2);
+    raise exception 'two picks took the same place';
+  exception when unique_violation then null;
+  end;
+  begin
+    insert into public.items (title, picked_for) values ('Half a pick', d);
+    raise exception 'a pick without a place was accepted';
+  exception when check_violation then null;
+  end;
+  -- The same place is free again the next day, and settings start from the defaults.
+  insert into public.items (title, due_date, picked_for, pick_rank) values ('Tomorrow first', d + 1, d + 1, 1) returning id into x;
+  insert into public.user_settings default values;
+  if (select morning_time from public.user_settings) <> '07:30' or (select evening_time from public.user_settings) <> '20:30' then
+    raise exception 'prompt times did not default to 7:30 and 20:30';
+  end if;
+  delete from public.items where id in (a, b, c, x);
+end $$;
+
 -- 3. Another user sees none of it and cannot write into it.
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
 do $$
@@ -387,6 +418,43 @@ begin
   end if;
   if exists (select 1 from public.claim_task_reminders('2026-11-29 14:16')) then
     raise exception 'Scheduler claimed the same notification twice';
+  end if;
+end $$;
+reset role;
+
+-- Daily prompts: due once per device per day at the set time, service-only, with the pick counts.
+insert into public.items (user_id, title, due_date, picked_for, pick_rank, done_at) values
+  ('00000000-0000-0000-0000-0000000000a0', 'Pick one', '2026-11-29', '2026-11-29', 1, now()),
+  ('00000000-0000-0000-0000-0000000000a0', 'Pick two', '2026-11-29', '2026-11-29', 2, null);
+set local role authenticated;
+do $$
+begin
+  perform public.claim_daily_prompts('2026-11-29 20:35');
+  raise exception 'Authenticated users could claim daily prompts';
+exception when insufficient_privilege then null;
+end $$;
+set local role service_role;
+do $$
+declare p record;
+begin
+  if exists (select 1 from public.claim_daily_prompts('2026-11-29 20:00')) then
+    raise exception 'A prompt was claimed before its time';
+  end if;
+  select * into p from public.claim_daily_prompts('2026-11-29 20:35');
+  if p.kind is distinct from 'evening' or p.picks <> 2 or p.picks_done <> 1 then
+    raise exception 'Expected the evening prompt with 1 of 2 picks done, got % % %', p.kind, p.picks, p.picks_done;
+  end if;
+  if exists (select 1 from public.claim_daily_prompts('2026-11-29 20:40')) then
+    raise exception 'The evening prompt was claimed twice';
+  end if;
+end $$;
+reset role;
+update public.user_settings set daily_prompts = false where user_id = '00000000-0000-0000-0000-0000000000a0';
+set local role service_role;
+do $$
+begin
+  if exists (select 1 from public.claim_daily_prompts('2026-11-30 07:35')) then
+    raise exception 'A prompt went out with prompts switched off';
   end if;
 end $$;
 reset role;

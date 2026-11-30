@@ -1,0 +1,26 @@
+from api.index import prompt_message
+
+
+def test_morning_without_picks_asks_for_three():
+    title, body, url = prompt_message({"kind": "morning", "picks": 0, "picks_done": 0, "open_today": 5})
+    assert title == "Pick today's three"
+    assert body == "5 tasks on today. Which three matter most?"
+    assert url == "/actions"
+
+
+def test_morning_with_nothing_planned():
+    assert prompt_message({"kind": "morning", "picks": 0, "picks_done": 0, "open_today": 0})[1] == "Nothing planned yet. Which three matter most?"
+
+
+def test_morning_with_picks():
+    assert prompt_message({"kind": "morning", "picks": 3, "picks_done": 0, "open_today": 6})[0] == "Today's three"
+
+
+def test_evening_reports_picks_and_links_to_close():
+    title, body, url = prompt_message({"kind": "evening", "picks": 3, "picks_done": 2, "open_today": 4})
+    assert (title, url) == ("Close the day", "/actions?close=1")
+    assert body.startswith("2 of 3 of today's three done.")
+
+
+def test_evening_without_picks():
+    assert prompt_message({"kind": "evening", "picks": 0, "picks_done": 0, "open_today": 2})[1] == "Mark what got done and move the rest to tomorrow."

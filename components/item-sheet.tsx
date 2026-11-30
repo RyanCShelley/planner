@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
-import { completeItem, convertItemToNote, db, goalHref, mutate, undoItemCompletion, useAreaRoles, useBlocks, useGoals, useProjects } from "@/lib/data";
+import { completeItem, convertItemToNote, db, goalHref, mutate, pickForDay, undoItemCompletion, unpick, useAreaRoles, useBlocks, useDayPicks, useGoals, useProjects } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
 import { fmtLen, fmtTime, PARTS, toHours } from "@/lib/blocks";
 import { TaskWhen } from "./task-when";
 import { RichText } from "./rich-text";
 import { useMobileDialog } from "./use-mobile-dialog";
 import { AreaIcon } from "@/lib/icons";
-import { CalendarDays, Ellipsis, Flag, FolderKanban, NotebookPen, Repeat as RepeatIcon, Shapes, Sparkles, Target, Timer, Trash2, UserRound, X } from "lucide-react";
+import { CalendarDays, Ellipsis, Flag, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Shapes, Sparkles, Target, Timer, Trash2, UserRound, X } from "lucide-react";
 
 const field = "min-h-10 min-w-0 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 py-1.5 text-sm outline-none focus:border-primary";
 const label = "mb-1 block text-xs font-medium text-muted";
@@ -57,6 +57,9 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
   const { projects } = useProjects();
   const { goals } = useGoals();
   const { roles } = useAreaRoles();
+  const day = today();
+  const picks = useDayPicks(day);
+  const picked = picks.some((p) => p.id === d.id);
 
   // A role belongs to the task's area; linking a goal brings the goal's role when none is set.
   function fitRole(next: Item, prev: Item): Item {
@@ -272,6 +275,16 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
                 {area ? <AreaIcon icon={area.icon} color={area.color} className="size-3.5" /> : <Shapes className="size-3.5" aria-hidden="true" />}
                 <span className="max-w-28 truncate">{area ? area.name : "Area"}</span>
               </ChipButton>
+              {!d.done_at && (picked || picks.length < 3) && (
+                <ChipButton on={picked} onClick={async () => {
+                  if (picked) return void unpick(d);
+                  // Picking moves the task to today; the draft follows so Save doesn't move it back.
+                  if (await pickForDay(d, day, picks) && d.due_date !== day) setD((draft) => ({ ...draft, due_date: day, block_id: null }));
+                }} label={picked ? "Remove from Today's three" : "Add to Today's three"}>
+                  <Pin className="size-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Today&apos;s three</span>
+                </ChipButton>
+              )}
               {areaRoles.length > 0 && (
                 <ChipButton on={!!role} active={panel === "role"} onClick={() => toggle("role")} label={role ? `Role: ${role.name}` : "Role"}>
                   {role ? <AreaIcon icon={role.icon} color={area?.color} className="size-3.5" /> : <UserRound className="size-3.5" aria-hidden="true" />}

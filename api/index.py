@@ -619,6 +619,19 @@ def reminder_body(delivery: dict) -> str:
     return (f"{title} · toward {goal}" if goal else title)[:200]
 
 
+def prompt_message(prompt: dict) -> tuple[str, str, str]:
+    """Title, body and link for a morning or evening prompt (B6)."""
+    picks, done, open_today = prompt.get("picks", 0), prompt.get("picks_done", 0), prompt.get("open_today", 0)
+    if prompt["kind"] == "morning":
+        if picks:
+            return "Today's three", f"{picks} picked for today. Make them count.", "/actions"
+        tasks = f"{open_today} {'task' if open_today == 1 else 'tasks'} on today" if open_today else "Nothing planned yet"
+        return "Pick today's three", f"{tasks}. Which three matter most?", "/actions"
+    if picks:
+        return "Close the day", f"{done} of {picks} of today's three done. Mark the rest or move them to tomorrow.", "/actions?close=1"
+    return "Close the day", "Mark what got done and move the rest to tomorrow.", "/actions?close=1"
+
+
 def deliver_push(subscription: dict, title: str, body: str, url: str, private_key: str) -> str:
     from pywebpush import WebPushException, webpush
     from requests import Session
@@ -733,6 +746,28 @@ def push_reminders(request: Request) -> dict:
                         "item_id": f"eq.{delivery['item_id']}",
                         "subscription_id": f"eq.{delivery['subscription_id']}",
                         "scheduled_for": f"eq.{delivery['scheduled_for']}",
+                    }, json={"sent_at": datetime.now(timezone.utc).isoformat()}).raise_for_status()
+                    sent += 1
+                else:
+                    failed += 1
+
+        # Morning and evening prompts (Today's three, closing the day), claimed the same way.
+        response = c.post("/rpc/claim_daily_prompts", json={
+            "local_now": datetime.now(TZ).replace(tzinfo=None).isoformat(),
+        })
+        response.raise_for_status()
+        prompts = response.json()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = [pool.submit(deliver_push, p, *prompt_message(p), private_key) for p in prompts]
+            for prompt, future in zip(prompts, futures):
+                result = future.result()
+                if result == "expired":
+                    c.delete("/push_subscriptions", params={"id": f"eq.{prompt['subscription_id']}"}).raise_for_status()
+                elif result == "sent":
+                    c.patch("/daily_prompt_deliveries", params={
+                        "subscription_id": f"eq.{prompt['subscription_id']}",
+                        "kind": f"eq.{prompt['kind']}",
+                        "day": f"eq.{prompt['day']}",
                     }, json={"sent_at": datetime.now(timezone.utc).isoformat()}).raise_for_status()
                     sent += 1
                 else:
