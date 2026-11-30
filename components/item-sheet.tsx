@@ -6,14 +6,15 @@ import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
 import { completeItem, convertItemToNote, db, mutate, undoItemCompletion, useBlocks, useGoals, useProjects } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
-import { fmtLen, PARTS } from "@/lib/blocks";
+import { fmtLen, fmtTime, PARTS, toHours } from "@/lib/blocks";
 import { TaskWhen } from "./task-when";
 import { RichText } from "./rich-text";
 import { useMobileDialog } from "./use-mobile-dialog";
-import { AreaBadge } from "./area-badge";
+import { AreaIcon } from "@/lib/icons";
+import { CalendarDays, Ellipsis, Flag, FolderKanban, NotebookPen, Repeat as RepeatIcon, Shapes, Sparkles, Target, Timer, Trash2, X } from "lucide-react";
 
-const field = "min-h-11 min-w-0 w-full rounded-lg border border-line bg-bg px-3 py-2 text-base outline-none focus:border-accent";
-const label = "mb-1 block text-sm text-muted";
+const field = "min-h-10 min-w-0 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 py-1.5 text-sm outline-none focus:border-primary";
+const label = "mb-1 block text-xs font-medium text-muted";
 
 export function ItemSheet({ item, areas, onClose, onSuggest }: {
   item: Item | null;
@@ -22,6 +23,21 @@ export function ItemSheet({ item, areas, onClose, onSuggest }: {
   onSuggest?: (item: Item) => void;
 }) {
   return item ? <TaskEditor key={item.id} item={item} areas={areas} onClose={onClose} onSuggest={onSuggest} /> : null;
+}
+
+type Panel = "plan" | "duration" | "repeat" | "area" | "project" | "slot" | "more" | null;
+
+const chip = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-xs font-medium transition-colors";
+const chipOff = "border-line bg-white text-muted hover:text-navy hover:border-line-strong";
+const chipOn = "border-transparent bg-primary-soft text-primary";
+
+function ChipButton({ on, active, onClick, label, children }: { on?: boolean; active?: boolean; onClick: () => void; label?: string; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} aria-expanded={active} aria-label={label}
+      className={`${chip} ${on ? chipOn : chipOff} ${active ? "ring-2 ring-primary/30" : ""}`}>
+      {children}
+    </button>
+  );
 }
 
 function TaskEditor({ item, areas, onClose, onSuggest }: {
@@ -33,6 +49,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
   const [d, setD] = useState(item);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [panel, setPanel] = useState<Panel>(null);
   const busyClose = useRef(false);
   busyClose.current = busy;
   const { ref, error } = useMobileDialog(true, { panel: "card", onClose: () => { if (!busyClose.current) onClose(); } });
@@ -40,7 +57,10 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
   const { projects } = useProjects();
 
   const set = <K extends keyof Item>(key: K, value: Item[K]) => setD((draft) => ({ ...draft, [key]: value }));
+  const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
   const title = d.title.trim() || "Untitled";
+  const area = areas.find((candidate) => candidate.id === d.area_id);
+  const project = projects.find((candidate) => candidate.id === d.project_id);
 
   async function persist() {
     const { notes, area_id, goal_id, project_id, due_date, due_time, repeat, repeat_days, must, block_id, est_min } = d;
@@ -76,70 +96,62 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
     set("repeat_days", [...days].sort());
   };
 
+  const planLabel = d.due_date ? `${dayLabel(d.due_date)}${d.due_time ? ` · ${fmtTime(toHours(d.due_time))}` : ""}` : "Plan";
+  const repeatName = REPEATS.find(([value]) => value === d.repeat)?.[1];
+  const estimates = [...new Set([15, 30, 45, 60, 90, 120, 180, ...(d.est_min ? [d.est_min] : [])])].sort((x, y) => x - y);
+  const panelBox = "rounded-[var(--radius-card)] border border-line bg-surface-muted/50 p-3";
+
   return (
     <dialog
       ref={ref}
       aria-labelledby={headingId}
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
-      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:z-40 md:bottom-auto md:left-auto md:right-6 md:top-20 md:max-h-[calc(100dvh-7rem)] md:w-[28rem] md:rounded-2xl md:border md:border-line md:shadow-2xl"
+      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:z-40 md:bottom-auto md:left-auto md:right-6 md:top-20 md:max-h-[calc(100dvh-7rem)] md:w-[30rem] md:rounded-2xl md:border md:border-line md:shadow-2xl"
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-1.5">
-        <h2 id={headingId} className="font-semibold">Task</h2>
-        <button type="button" aria-label="Close task" disabled={busy} className="min-h-11 min-w-11 rounded-lg text-xl hover:bg-bg" onClick={onClose}>×</button>
-      </header>
+      <h2 id={headingId} className="sr-only">Task</h2>
       <form onSubmit={(event) => { event.preventDefault(); void run(persist); }} className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4">
-          <div className="flex items-center gap-2">
-            <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
-              <input type="checkbox" aria-label={d.done_at ? "Reopen task" : "Mark complete"} checked={!!d.done_at} disabled={busy}
-                className="size-5 accent-accent" onChange={() => void toggleComplete()} />
-            </label>
-            <input value={d.title} onChange={(e) => set("title", e.target.value)} aria-label="Title" className={field + " font-semibold"} />
+        <header className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-2">
+          <div role="group" aria-label="When" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            <ChipButton on={!!d.due_date} active={panel === "plan"} onClick={() => toggle("plan")} label={d.due_date ? `Plan: ${planLabel}` : "Plan"}>
+              <CalendarDays className="size-3.5" aria-hidden="true" />{planLabel}
+            </ChipButton>
+            <ChipButton on={!!d.est_min} active={panel === "duration"} onClick={() => toggle("duration")} label={d.est_min ? `Duration: ${fmtLen(d.est_min)}` : "Duration"}>
+              <Timer className="size-3.5" aria-hidden="true" />{d.est_min ? fmtLen(d.est_min) : "Duration"}
+            </ChipButton>
+            <ChipButton on={d.repeat !== "never"} active={panel === "repeat"} onClick={() => toggle("repeat")} label={d.repeat !== "never" ? `Repeats: ${repeatName}` : "Repeat"}>
+              <RepeatIcon className="size-3.5" aria-hidden="true" />{d.repeat !== "never" && <span>{repeatName}</span>}
+            </ChipButton>
           </div>
-          {areas.find((area) => area.id === d.area_id) && (
-            <p className="-mt-1 pl-12"><AreaBadge area={areas.find((area) => area.id === d.area_id)!} /></p>
-          )}
-          <GoalSection item={d} areas={areas} onChange={(goal_id, project_id, area_id) => setD((draft) => ({ ...draft, goal_id, project_id, area_id }))} />
-          <details className="rounded-xl border border-line" open={!!item.notes || undefined}>
-            <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">Notes</summary>
-            <div className="border-t border-line p-3">
-              <RichText value={d.notes ?? ""} onChange={(notes) => set("notes", notes || null)} label="Task notes" placeholder="Add notes…" />
+          <button type="button" aria-pressed={d.must} aria-label="Must do" title="Must do" onClick={() => set("must", !d.must)}
+            className={`grid size-8 place-items-center rounded-[var(--radius-control)] ${d.must ? "text-[var(--sun-strong)]" : "text-muted hover:text-navy"} hover:bg-surface-muted`}>
+            <Flag className="size-4" fill={d.must ? "currentColor" : "none"} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Close task" disabled={busy} onClick={onClose}
+            className="grid size-8 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-surface-muted hover:text-navy">
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 md:min-h-[16rem]">
+          {panel === "plan" && (
+            <div className={panelBox + " space-y-3"}>
+              <TaskWhen date={d.due_date} time={d.due_time} onChange={(due_date, due_time) => setD((draft) => ({
+                ...draft, due_date, due_time, block_id: due_date !== draft.due_date ? null : draft.block_id,
+              }))} />
+              <BlockPicker value={d.block_id} date={d.due_date} onChange={(block_id, date) => setD({ ...d, block_id, due_date: date ?? d.due_date })} />
             </div>
-          </details>
-          <TaskWhen date={d.due_date} time={d.due_time} onChange={(due_date, due_time) => setD((draft) => ({
-            ...draft, due_date, due_time, block_id: due_date !== draft.due_date ? null : draft.block_id,
-          }))} />
-          <details className="rounded-xl border border-line">
-            <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">Details</summary>
-            <div className="space-y-3 border-t border-line px-3 py-3">
-              <label className="block">
-                <span className={label}>Area</span>
-                <select value={d.area_id ?? ""} onChange={(e) => set("area_id", e.target.value || null)} className={field}>
-                  <option value="">No area</option>
-                  {areas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
-                </select>
-              </label>
-              <label className="block">
-                <span className={label}>Project</span>
-                <select value={d.project_id ?? ""} onChange={(e) => {
-                  const project = projects.find((candidate) => candidate.id === e.target.value);
-                  setD((draft) => ({ ...draft, project_id: project?.id ?? null, goal_id: null, area_id: project?.area_id ?? draft.area_id }));
-                }} className={field}>
-                  <option value="">No project</option>
-                  {projects.filter((project) => project.status !== "done" || project.id === d.project_id).map((project) => (
-                    <option key={project.id} value={project.id}>{project.title}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className={label}>Estimate</span>
-                <select value={d.est_min ?? ""} onChange={(e) => set("est_min", e.target.value ? Number(e.target.value) : null)} className={field}>
-                  <option value="">No estimate</option>
-                  {[...new Set([15, 30, 45, 60, 90, 120, 180, ...(d.est_min ? [d.est_min] : [])])].sort((a,b) => a-b).map((minutes) => (
-                    <option key={minutes} value={minutes}>{fmtLen(minutes)}</option>
-                  ))}
-                </select>
-              </label>
+          )}
+          {panel === "duration" && (
+            <div role="group" aria-label="Estimate" className={panelBox + " flex flex-wrap gap-1.5"}>
+              {estimates.map((minutes) => (
+                <button key={minutes} type="button" aria-pressed={d.est_min === minutes} onClick={() => { set("est_min", minutes); setPanel(null); }}
+                  className={`${chip} ${d.est_min === minutes ? chipOn : chipOff}`}>{fmtLen(minutes)}</button>
+              ))}
+              {d.est_min ? <button type="button" onClick={() => { set("est_min", null); setPanel(null); }} className={`${chip} ${chipOff}`}>Clear</button> : null}
+            </div>
+          )}
+          {panel === "repeat" && (
+            <div className={panelBox + " space-y-2"}>
               <label className="block">
                 <span className={label}>Repeats</span>
                 <select value={d.repeat} onChange={(e) => set("repeat", e.target.value as Repeat)} className={field}>
@@ -151,44 +163,101 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
                   {WD.map((day, index) => <Chip key={day} on={!!d.repeat_days?.includes(index)} onClick={() => toggleDay(index)}>{day}</Chip>)}
                 </div>
               )}
-              <BlockPicker value={d.block_id} date={d.due_date} onChange={(block_id, date) => setD({ ...d, block_id, due_date: date ?? d.due_date })} />
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <input type="checkbox" checked={d.must} onChange={(e) => set("must", e.target.checked)} className="size-5 accent-accent" />
-                Must do
+            </div>
+          )}
+
+          <div className="flex items-start gap-2">
+            <label className="grid size-8 shrink-0 cursor-pointer place-items-center pt-1">
+              <input type="checkbox" aria-label={d.done_at ? "Reopen task" : "Mark complete"} checked={!!d.done_at} disabled={busy}
+                className="size-[18px] accent-[var(--primary)]" onChange={() => void toggleComplete()} />
+            </label>
+            <textarea value={d.title} rows={1} onChange={(e) => set("title", e.target.value)} aria-label="Title"
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
+              className="min-w-0 flex-1 resize-none bg-transparent py-1 text-lg font-semibold leading-7 text-navy outline-none focus-visible:outline-none [field-sizing:content]" />
+          </div>
+          <div className="pl-10">
+            <GoalSection item={d} areas={areas} onChange={(goal_id, project_id, area_id) => setD((draft) => ({ ...draft, goal_id, project_id, area_id }))} />
+          </div>
+          <div className="pl-10">
+            <RichText value={d.notes ?? ""} onChange={(notes) => set("notes", notes || null)} label="Task notes" placeholder="Description" minimal />
+          </div>
+
+          {panel === "area" && (
+            <div role="group" aria-label="Area" className={panelBox + " flex flex-wrap gap-1.5"}>
+              {areas.map((a) => (
+                <button key={a.id} type="button" aria-pressed={d.area_id === a.id} onClick={() => { set("area_id", a.id); setPanel(null); }}
+                  className={`${chip} ${d.area_id === a.id ? chipOn : chipOff}`}>
+                  <AreaIcon icon={a.icon} color={a.color} className="size-3.5" />{a.name}
+                </button>
+              ))}
+              <button type="button" aria-pressed={!d.area_id} onClick={() => { set("area_id", null); setPanel(null); }} className={`${chip} ${!d.area_id ? chipOn : chipOff}`}>No area</button>
+            </div>
+          )}
+          {panel === "project" && (
+            <div className={panelBox}>
+              <label className="block">
+                <span className={label}>Project</span>
+                <select value={d.project_id ?? ""} onChange={(e) => {
+                  const next = projects.find((candidate) => candidate.id === e.target.value);
+                  setD((draft) => ({ ...draft, project_id: next?.id ?? null, goal_id: null, area_id: next?.area_id ?? draft.area_id }));
+                  setPanel(null);
+                }} className={field}>
+                  <option value="">No project</option>
+                  {projects.filter((candidate) => candidate.status !== "done" || candidate.id === d.project_id).map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>{candidate.title}</option>
+                  ))}
+                </select>
               </label>
             </div>
-          </details>
-          <details>
-            <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">More actions</summary>
-            <div className="flex flex-wrap gap-2">
-              {onSuggest && (
-                <button type="button" disabled={busy} className="min-h-11 px-3 text-sm" onClick={() => void run(async () => {
-                  if (!(await persist())) return false;
-                  onSuggest({ ...d, title });
-                  return true;
-                })}>Ask Helm to organize</button>
-              )}
-              {!d.done_at && (
-                <button type="button" disabled={busy} className="min-h-11 px-3 text-sm"
-                  onClick={() => void run(() => convertItemToNote(d.id, title, d.notes, d.area_id))}>Convert to note</button>
-              )}
-              <button type="button" disabled={busy} className="min-h-11 px-3 text-sm text-area-coral" onClick={() => setConfirmDelete(true)}>
-                Delete task
-              </button>
-            </div>
-            {confirmDelete && (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span>Delete this task permanently?</span>
-                <button type="button" className="min-h-11 px-3" onClick={() => setConfirmDelete(false)}>Cancel</button>
-                <button type="button" disabled={busy} className="min-h-11 px-3 text-area-coral"
-                  onClick={() => void run(() => mutate(db().from("items").delete().eq("id", d.id)))}>Delete</button>
+          )}
+          {panel === "more" && (
+            <div className={panelBox + " space-y-2"}>
+              <div className="flex flex-wrap gap-1.5">
+                {onSuggest && (
+                  <button type="button" disabled={busy} className={`${chip} ${chipOff}`} onClick={() => void run(async () => {
+                    if (!(await persist())) return false;
+                    onSuggest({ ...d, title });
+                    return true;
+                  })}><Sparkles className="size-3.5" aria-hidden="true" />Ask Helm to organize</button>
+                )}
+                {!d.done_at && (
+                  <button type="button" disabled={busy} className={`${chip} ${chipOff}`}
+                    onClick={() => void run(() => convertItemToNote(d.id, title, d.notes, d.area_id))}><NotebookPen className="size-3.5" aria-hidden="true" />Convert to note</button>
+                )}
+                <button type="button" disabled={busy} className={`${chip} ${chipOff} text-danger hover:text-danger`} onClick={() => setConfirmDelete(true)}>
+                  <Trash2 className="size-3.5" aria-hidden="true" />Delete task
+                </button>
               </div>
-            )}
-          </details>
+              {confirmDelete && (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span>Delete this task permanently?</span>
+                  <button type="button" className={`${chip} ${chipOff}`} onClick={() => setConfirmDelete(false)}>Cancel</button>
+                  <button type="button" disabled={busy} className={`${chip} border-transparent bg-danger text-white`}
+                    onClick={() => void run(() => mutate(db().from("items").delete().eq("id", d.id)))}>Delete</button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
-        <footer className="shrink-0 border-t border-line bg-surface px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-          {error && <p role="alert" className="mb-2 text-sm text-area-coral">{error}</p>}
-          <button type="submit" disabled={busy} className="min-h-11 w-full rounded-xl bg-button px-4 text-sm font-semibold text-white disabled:opacity-50">Save</button>
+
+        <footer className="shrink-0 border-t border-line bg-surface px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          {error && <p role="alert" className="mb-2 text-sm text-danger">{error}</p>}
+          <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <ChipButton on={!!area} active={panel === "area"} onClick={() => toggle("area")} label={area ? `Area: ${area.name}` : "Area"}>
+                {area ? <AreaIcon icon={area.icon} color={area.color} className="size-3.5" /> : <Shapes className="size-3.5" aria-hidden="true" />}
+                <span className="max-w-28 truncate">{area ? area.name : "Area"}</span>
+              </ChipButton>
+              <ChipButton on={!!project} active={panel === "project"} onClick={() => toggle("project")} label={project ? `Project: ${project.title}` : "Project"}>
+                <FolderKanban className="size-3.5" aria-hidden="true" />
+                {project && <span className="max-w-28 truncate">{project.title}</span>}
+              </ChipButton>
+              <ChipButton active={panel === "more"} onClick={() => toggle("more")} label="More actions">
+                <Ellipsis className="size-3.5" aria-hidden="true" />
+              </ChipButton>
+            </div>
+            <button type="submit" disabled={busy} className="h-8 shrink-0 rounded-[var(--radius-control)] bg-primary px-4 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-50">Save</button>
+          </div>
         </footer>
       </form>
     </dialog>
@@ -244,24 +313,24 @@ function GoalSection({ item, areas, onChange }: { item: Item; areas: Area[]; onC
   const goal = goals.find((candidate) => candidate.id === item.goal_id);
   const goalArea = goal && areas.find((area) => area.id === goal.area_id);
   return (
-    <section aria-label="Goal" className="rounded-xl border border-line px-3 py-2.5">
+    <section aria-label="Goal" className="text-sm">
       {goal ? (
         <div className="flex items-start gap-2">
-          <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full"
-            style={{ backgroundColor: goalArea ? `var(--area-${goalArea.color})` : "var(--muted)" }} />
+          <Target className="mt-0.5 size-4 shrink-0" style={{ color: goalArea ? `var(--area-${goalArea.color})` : "var(--muted)" }} aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <p className="text-xs text-muted">Toward goal</p>
-            <Link href={`/goals/${goal.id}`} className="break-words text-sm font-semibold hover:underline">{goal.goal}</Link>
-            {goal.purpose && <p className="mt-1 whitespace-pre-line break-words text-sm text-muted"><span className="sr-only">Purpose: </span>{goal.purpose}</p>}
+            <span className="sr-only">Toward goal </span>
+            <Link href={`/goals/${goal.id}`} className="break-words font-medium text-navy hover:underline">{goal.goal}</Link>
+            {goal.purpose && <p className="whitespace-pre-line break-words text-xs text-muted"><span className="sr-only">Purpose: </span>{goal.purpose}</p>}
           </div>
           {!picking && (
-            <button type="button" onClick={() => setPicking(true)} className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-semibold text-button hover:bg-bg">Change</button>
+            <button type="button" onClick={() => setPicking(true)} className="shrink-0 text-xs font-medium text-primary hover:underline">Change</button>
           )}
         </div>
       ) : !picking && (
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-muted">No goal linked</p>
-          <button type="button" onClick={() => setPicking(true)} className="min-h-11 shrink-0 rounded-lg px-2 text-sm font-semibold text-button hover:bg-bg">Link goal</button>
+        <div className="flex items-center gap-2">
+          <Target className="size-4 shrink-0 text-muted" aria-hidden="true" />
+          <p className="text-muted">No goal linked</p>
+          <button type="button" onClick={() => setPicking(true)} className="text-xs font-medium text-primary hover:underline">Link goal</button>
         </div>
       )}
       {picking && <div className={goal ? "mt-2" : ""}><GoalPicker item={item} onChange={onChange} /></div>}

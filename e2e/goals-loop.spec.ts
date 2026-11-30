@@ -60,7 +60,8 @@ test("a task links to a goal from its details card, then shows the goal on its r
 
   // The row now carries the goal on a second line, and the link survives a reload.
   await page.reload();
-  await expect(rowOf(page, task).getByText(goalTitle, { exact: true })).toBeVisible();
+  // Rows stay one line: the goal name shows inline on wide screens, and is always in the row's description.
+  if (info.project.name === "mac") await expect(rowOf(page, task).getByText(goalTitle, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: task, exact: true })).toHaveAccessibleDescription(new RegExp(`Toward goal: ${goalTitle}`));
   // Linking to a Faith goal also files the task under Faith.
   await expect(rowOf(page, task).getByText("Faith", { exact: true })).toBeVisible();
