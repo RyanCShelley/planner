@@ -44,52 +44,40 @@ export default function ProjectsPage() {
   }, [items, goals]);
 
   const sorted = [...areas].sort((a, b) => a.sort - b.sort);
-  const active = (a: Area) => projects.filter((p) => p.area_id === a.id && p.status !== "done");
-  const withProjects = sorted.filter((a) => active(a).length > 0);
-  const empty = sorted.filter((a) => active(a).length === 0);
-  const total = projects.filter((p) => p.status !== "done").length;
+  const areaById = new Map(sorted.map((a) => [a.id, a]));
+  const areaRank = new Map(sorted.map((a, i) => [a.id, i]));
+  const activeProjects = projects
+    .filter((p) => p.status !== "done" && areaById.has(p.area_id))
+    .sort((x, y) => (areaRank.get(x.area_id)! - areaRank.get(y.area_id)!) || (x.finish_date ?? "9999").localeCompare(y.finish_date ?? "9999"));
+  const areaCount = new Set(activeProjects.map((p) => p.area_id)).size;
 
   return (
-    <div className="max-w-5xl space-y-8">
-      <header>
-        <h1 className="text-2xl font-semibold leading-8 text-navy">Projects</h1>
-        <p className="text-[13px] text-muted">{total ? `${total} active across ${withProjects.length} ${withProjects.length === 1 ? "area" : "areas"}` : "Group goals and actions toward a finish line."}</p>
+    <div className="max-w-7xl space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold leading-8 text-navy">Projects</h1>
+          <p className="text-[13px] text-muted">{activeProjects.length ? `${activeProjects.length} active across ${areaCount} ${areaCount === 1 ? "area" : "areas"}` : "Group goals and actions toward a finish line."}</p>
+        </div>
+        <div role="group" aria-label="New project" className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-muted">New project in</span>
+          {sorted.map((a) => (
+            <button key={a.id} type="button" onClick={() => newProject(a.id)} aria-label={`New project in ${a.name}`}
+              className={buttonClass("secondary", "sm")}>
+              <AreaIcon icon={a.icon} color={a.color} className="size-4" />
+              {a.name}
+            </button>
+          ))}
+        </div>
       </header>
 
-      {withProjects.map((a) => (
-        <section key={a.id} aria-label={a.name} className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-[15px] font-semibold text-navy">
-              <AreaIcon icon={a.icon} color={a.color} className="size-[18px]" />
-              <Link href={`/areas/${a.id}`} className="hover:underline">{a.name}</Link>
-              <span className="text-xs font-medium text-muted">{active(a).length}</span>
-            </h2>
-            <button type="button" onClick={() => newProject(a.id)} aria-label={`New project in ${a.name}`} className={buttonClass("ghost", "sm", "text-primary hover:text-primary-hover")}>
-              <Plus className="size-4" aria-hidden="true" />New project
-            </button>
-          </div>
-          <ul className="grid gap-3 md:grid-cols-2">
-            {active(a).map((p) => (
-              <li key={p.id}><ProjectCard project={p} area={a} items={byProject.get(p.id) ?? []} goalCount={goals.filter((g) => g.project_id === p.id).length} /></li>
-            ))}
-          </ul>
-        </section>
-      ))}
-
-      {empty.length > 0 && (
-        <section aria-label="Start a project" className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-4">
-          <p className="mb-3 text-sm text-muted">{withProjects.length ? "No projects yet in these areas." : "Start your first project in an area."}</p>
-          <div className="flex flex-wrap gap-2">
-            {empty.map((a) => (
-              <button key={a.id} type="button" onClick={() => newProject(a.id)} aria-label={`New project in ${a.name}`}
-                className={buttonClass("secondary", "sm")}>
-                <AreaIcon icon={a.icon} color={a.color} className="size-4" />
-                {a.name}
-                <Plus className="size-3.5 text-muted" aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-        </section>
+      {activeProjects.length ? (
+        <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {activeProjects.map((p) => (
+            <li key={p.id}><ProjectCard project={p} area={areaById.get(p.area_id)!} items={byProject.get(p.id) ?? []} goalCount={goals.filter((g) => g.project_id === p.id).length} /></li>
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-6 text-sm text-muted">No active projects. Pick an area above to start one.</p>
       )}
     </div>
   );
@@ -110,6 +98,9 @@ function ProjectCard({ project: p, area, items, goalCount }: { project: Project;
       style={{ boxShadow: `inset 3px 0 0 var(--area-${area.color})` }}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
+          <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted">
+            <AreaIcon icon={area.icon} color={area.color} className="size-3.5" />{area.name}
+          </p>
           <h3 className="break-words text-[15px] font-semibold leading-6 text-navy">{p.title}</h3>
           {p.purpose && <p className="line-clamp-2 text-[13px] leading-5 text-muted">{p.purpose}</p>}
         </div>
