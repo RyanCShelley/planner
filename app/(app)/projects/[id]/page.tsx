@@ -11,6 +11,7 @@ import { EditText } from "@/components/plan-ui";
 import { RoleSelect } from "@/components/role-ui";
 import { chunkProject, transcribeAudio } from "@/lib/integrations";
 import type { Project } from "@/lib/types";
+import { useAutosave } from "@/lib/use-autosave";
 
 type ChunkGroup = { title: string; items: string[] };
 
@@ -28,6 +29,8 @@ export default function ProjectPage() {
 
   const [title, setTitle] = useState("");
   const [purpose, setPurpose] = useState("");
+  // Which project the title/purpose fields were filled from; until then nothing is shown or saved.
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [dumpText, setDumpText] = useState("");
   const [chunks, setChunks] = useState<ChunkGroup[]>([]);
@@ -45,6 +48,7 @@ export default function ProjectPage() {
     if (!project) return;
     setTitle(project.title);
     setPurpose(project.purpose ?? "");
+    setLoadedId(project.id);
   }, [project?.id]);
 
   const paceOwner = goal && {
@@ -55,6 +59,17 @@ export default function ProjectPage() {
     target: project?.finish_date ?? null,
     weeklyTarget: goal.weekly_target,
   };
+
+  // Purpose and title save as you type, and when you leave the page; there is no Save button to forget.
+  const purposeSave = useAutosave(purpose, project && loadedId === project.id ? (project.purpose ?? "") : undefined, async (v) => {
+    if (await mutate(db().from("projects").update({ purpose: v }).eq("id", id))) {
+      if (goal) await mutate(db().from("goals").update({ purpose: plainText(v) }).eq("id", goal.id));
+    } else throw new Error("not saved");
+  });
+  const titleSave = useAutosave(title, project && loadedId === project.id ? project.title : undefined, async (v) => {
+    if (!v.trim() || v.trim() === project?.title) return;
+    if (!(await mutate(db().from("projects").update({ title: v.trim() }).eq("id", id)))) throw new Error("not saved");
+  });
 
   const projectItems = useMemo(() => allItems.filter((i) => i.project_id === id), [allItems, id]);
   const doneCount = projectItems.filter((i) => i.done_at).length;
@@ -92,12 +107,6 @@ export default function ProjectPage() {
   async function updateGoal(patch: { goal?: string; purpose?: string | null; role_id?: string | null }) {
     if (goal && (await mutate(db().from("goals").update(patch).eq("id", goal.id)))) saved();
   }
-  // The goal carries the project's purpose as plain text, so a task card can show why it matters.
-  async function savePurpose() {
-    await update({ purpose });
-    await updateGoal({ purpose: plainText(purpose) });
-  }
-
   async function toggleSpeakDump() {
     if (recording) {
       recorderRef.current?.stop();
@@ -256,7 +265,7 @@ export default function ProjectPage() {
         aria-label="Project title"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => title.trim() && title !== project.title && update({ title: title.trim() })}
+        onBlur={() => void titleSave.flush()}
         className="w-full bg-transparent text-[28px] font-semibold tracking-tight text-[var(--navy)] outline-none"
       />
 
@@ -265,21 +274,17 @@ export default function ProjectPage() {
         <div className="rounded-xl border border-[var(--line)] bg-white p-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Purpose</span>
-            <button
-              type="button"
-              onClick={() => void savePurpose()}
-              className="text-[11px] font-medium text-[var(--primary)] hover:underline"
-            >
-              Save
-            </button>
+            <span aria-live="polite" className="text-[11px] text-[var(--muted)]">
+              {purposeSave.state === "saving" ? "Saving…" : purposeSave.state === "saved" ? "✓ Saved" : "Saves as you type"}
+            </span>
           </div>
-          <RichText
+          {loadedId === project.id && <RichText
             key={`${project.id}-purpose`}
             value={purpose}
             onChange={setPurpose}
             label="Purpose"
             placeholder="Why does this project matter?"
-          />
+          />}
         </div>
 
         <section aria-labelledby="project-goal" className="rounded-xl border border-[var(--line)] bg-white p-4">
