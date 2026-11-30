@@ -84,8 +84,8 @@ declare
   task_id uuid;
   task_version timestamptz;
 begin
-  insert into public.items (title, due_date, due_time, repeat, est_min)
-    values ('Timed repeat', '2026-11-29', '14:15', 'daily', 45)
+  insert into public.items (title, due_date, due_time, repeat, est_min, chunk)
+    values ('Timed repeat', '2026-11-29', '14:15', 'daily', 45, 'Physical activity')
     returning id, updated_at into task_id, task_version;
 
   begin
@@ -100,7 +100,7 @@ begin
   if not public.finish_item(task_id, task_version, '2026-11-30') then
     raise exception 'Completion did not succeed';
   end if;
-  if (select count(*) from public.items where previous_occurrence_id = task_id and due_time = '14:15' and est_min = 45) <> 1 then
+  if (select count(*) from public.items where previous_occurrence_id = task_id and due_time = '14:15' and est_min = 45 and chunk = 'Physical activity') <> 1 then
     raise exception 'Successor lost scheduling data';
   end if;
   if public.finish_item(task_id, task_version, '2026-11-30') then

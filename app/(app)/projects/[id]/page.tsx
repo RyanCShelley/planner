@@ -9,11 +9,13 @@ import { addDays, today } from "@/lib/dates";
 import { Milestones, WeeklyRhythm } from "@/components/goal-progress";
 import { EditText } from "@/components/plan-ui";
 import { RoleSelect } from "@/components/role-ui";
-import { chunkProject, transcribeAudio } from "@/lib/integrations";
+import { CHUNK_MAX_CHARS, chunkProject, transcribeAudio } from "@/lib/integrations";
 import type { Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
 
 type ChunkGroup = { title: string; items: string[] };
+/** Key for one planned action: its chunk and place in it (titles can repeat across chunks). */
+const slot = (chunk: number, item: number) => `${chunk}:${item}`;
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -35,6 +37,7 @@ export default function ProjectPage() {
   const [dumpText, setDumpText] = useState("");
   const [chunks, setChunks] = useState<ChunkGroup[]>([]);
   const [chunking, setChunking] = useState(false);
+  const [chunkError, setChunkError] = useState<string | null>(null);
   const [dates, setDates] = useState<Record<string, string>>({});
   const [scheduling, setScheduling] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -136,47 +139,24 @@ export default function ProjectPage() {
   }
 
   async function runChunking() {
-    const lines = dumpText
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (!lines.length) return;
+    const text = dumpText.trim();
+    if (!text || text.length > CHUNK_MAX_CHARS) return;
     setChunking(true);
+    setChunkError(null);
     try {
-      const res = await chunkProject(project!.title, lines);
-      const resultChunks =
-        res.chunks?.length > 0
-          ? res.chunks
-          : [{ title: "Phase 1 · Core Actions", items: lines }];
-      setChunks(resultChunks);
+      // Send the dump as written (list or paragraph); Helm pulls the actions out and groups them.
+      const res = await chunkProject(project!.title, text);
+      if (!res.chunks?.length) throw new Error("Helm didn't find any actions in that. Add a bit more and try again.");
+      setChunks(res.chunks);
+      // Each chunk starts on its own day so related actions land together; every date stays editable.
       const t = today();
       const nextDates: Record<string, string> = {};
-      let idx = 0;
-      for (const c of resultChunks) {
-        for (const item of c.items) {
-          nextDates[item] = addDays(t, Math.floor(idx / 2));
-          idx++;
-        }
-      }
+      res.chunks.forEach((c, ci) => c.items.forEach((_, j) => (nextDates[slot(ci, j)] = addDays(t, ci))));
       setDates(nextDates);
       setStep(2);
-    } catch {
-      const half = Math.ceil(lines.length / 2);
-      const fallback: ChunkGroup[] =
-        lines.length > 2
-          ? [
-              { title: "Chunk 1 · Foundations", items: lines.slice(0, half) },
-              { title: "Chunk 2 · Execution", items: lines.slice(half) },
-            ]
-          : [{ title: "Chunk 1 · Actions", items: lines }];
-      setChunks(fallback);
-      const t = today();
-      const nextDates: Record<string, string> = {};
-      lines.forEach((l, i) => {
-        nextDates[l] = addDays(t, Math.floor(i / 2));
-      });
-      setDates(nextDates);
-      setStep(2);
+    } catch (e) {
+      // Stay on the dump so nothing is lost; no silent fallback that lumps everything together.
+      setChunkError(e instanceof Error ? e.message : "Helm couldn't chunk that. Try again.");
     } finally {
       setChunking(false);
     }
@@ -184,26 +164,23 @@ export default function ProjectPage() {
 
   async function scheduleAll() {
     if (scheduling) return;
-    const flat = chunks.flatMap((c) => c.items);
-    if (!flat.length) return;
+    const rows = chunks.flatMap((c, ci) =>
+      c.items.map((itemTitle, j) => ({
+        title: itemTitle,
+        chunk: c.title,
+        area_id: project!.area_id,
+        project_id: project!.id,
+        due_date: dates[slot(ci, j)] || today(),
+      })),
+    );
+    if (!rows.length) return;
     setScheduling(true);
     try {
-      await mutate(
-        db()
-          .from("items")
-          .insert(
-            flat.map((itemTitle) => ({
-              title: itemTitle,
-              area_id: project!.area_id,
-              project_id: project!.id,
-              due_date: dates[itemTitle] || today(),
-            })),
-          ),
-      );
+      await mutate(db().from("items").insert(rows));
       setDumpText("");
       setChunks([]);
       setStep(1);
-      setSavedMsg("Scheduled to Today");
+      setSavedMsg("Scheduled");
       setTimeout(() => setSavedMsg(null), 2000);
     } finally {
       setScheduling(false);
@@ -215,6 +192,16 @@ export default function ProjectPage() {
   }
 
   const flatScheduled = chunks.flatMap((c) => c.items);
+  // Open project actions grouped by chunk; ones without a chunk go last under "Other".
+  const actionGroups = (() => {
+    const groups = new Map<string, typeof projectItems>();
+    for (const item of projectItems) {
+      const key = item.chunk ?? "";
+      groups.set(key, [...(groups.get(key) ?? []), item]);
+    }
+    return [...groups.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : 0));
+  })();
+  const tooLong = dumpText.trim().length > CHUNK_MAX_CHARS;
 
   return (
     <div className="mx-auto max-w-[880px] space-y-6 pb-10">
@@ -388,15 +375,24 @@ export default function ProjectPage() {
                 value={dumpText}
                 onChange={(e) => setDumpText(e.target.value)}
                 rows={5}
-                placeholder="One action or thought per line. Type or speak them in."
+                placeholder="Type or speak it in. A list or a ramble both work; Helm pulls out the actions."
                 className="w-full resize-none rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3.5 text-sm leading-relaxed text-[var(--text)] outline-none focus:border-[var(--primary)] focus:bg-white"
               />
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-[var(--muted)]">Nothing is scheduled yet.</span>
+              {chunkError && (
+                <p role="alert" className="rounded-lg bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger)]">
+                  {chunkError}
+                </p>
+              )}
+              <div className="flex items-center justify-between gap-3">
+                <span className={`text-xs ${tooLong ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}>
+                  {tooLong
+                    ? `Too long for one pass (${dumpText.trim().length.toLocaleString()} / ${CHUNK_MAX_CHARS.toLocaleString()} characters). Split it up.`
+                    : "Nothing is scheduled yet."}
+                </span>
                 <button
                   type="button"
                   onClick={runChunking}
-                  disabled={chunking || !dumpText.trim()}
+                  disabled={chunking || !dumpText.trim() || tooLong}
                   className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40"
                 >
                   {chunking ? "Chunking…" : "Next: Chunk with Helm →"}
@@ -449,32 +445,58 @@ export default function ProjectPage() {
           {step === 3 && (
             <div className="space-y-4">
               <h2 className="text-sm font-semibold text-[var(--navy)]">3. Review &amp; Schedule</h2>
-              <div className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)]">
-                {flatScheduled.map((item, idx) => {
-                  const chosenDate = dates[item] || today();
-                  const existing = loadByDate[chosenDate] ?? 0;
-                  const heavy = existing >= 4;
-                  return (
-                    <div key={idx} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                      <span className="text-sm font-medium text-[var(--navy)]">{item}</span>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                            heavy ? "bg-[var(--danger-bg)] text-[var(--danger)]" : "bg-[var(--primary-soft)] text-[var(--primary)]"
-                          }`}
-                        >
-                          {existing} items{heavy ? " (heavy)" : ""}
-                        </span>
+              <div className="space-y-3">
+                {chunks.map((c, ci) => (
+                  <section key={ci} aria-label={c.title} className="rounded-xl border border-[var(--line)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2.5">
+                      <div>
+                        <h3 className="text-xs font-semibold text-[var(--navy)]">{c.title}</h3>
+                        {(() => {
+                          const already = loadByDate[dates[slot(ci, 0)] || today()] ?? 0;
+                          return already > 0 ? (
+                            <p className="text-[11px] text-[var(--muted)]">
+                              You already have {already} other {already === 1 ? "task" : "tasks"} that day
+                            </p>
+                          ) : null;
+                        })()}
+                      </div>
+                      <label className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+                        Whole chunk
                         <input
                           type="date"
-                          value={chosenDate}
-                          onChange={(e) => setDates((prev) => ({ ...prev, [item]: e.target.value }))}
-                          className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
+                          aria-label={`Date for all of ${c.title}`}
+                          value={dates[slot(ci, 0)] || today()}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setDates((prev) => {
+                              const next = { ...prev };
+                              c.items.forEach((_, j) => (next[slot(ci, j)] = v));
+                              return next;
+                            });
+                          }}
+                          className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
                         />
-                      </div>
+                      </label>
                     </div>
-                  );
-                })}
+                    <div className="divide-y divide-[var(--line)]">
+                      {c.items.map((item, j) => {
+                        const chosenDate = dates[slot(ci, j)] || today();
+                        return (
+                          <div key={j} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                            <span className="text-sm font-medium text-[var(--navy)]">{item}</span>
+                            <input
+                              type="date"
+                              aria-label={`Date for ${item}`}
+                              value={chosenDate}
+                              onChange={(e) => setDates((prev) => ({ ...prev, [slot(ci, j)]: e.target.value }))}
+                              className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
               </div>
               <div className="flex items-center justify-between pt-2">
                 <button
@@ -490,7 +512,7 @@ export default function ProjectPage() {
                   disabled={scheduling || flatScheduled.length === 0}
                   className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40"
                 >
-                  {scheduling ? "Scheduling…" : "Schedule to Today"}
+                  {scheduling ? "Scheduling…" : "Schedule actions"}
                 </button>
               </div>
             </div>
@@ -504,21 +526,31 @@ export default function ProjectPage() {
         {projectItems.length === 0 ? (
           <p className="text-xs text-[var(--muted)]">No actions yet. Use the Brain Dump above to add and schedule actions.</p>
         ) : (
-          <div className="divide-y divide-[var(--line)]">
-            {projectItems.map((item) => (
-              <div key={item.id} className="flex items-center gap-3 py-2.5">
-                <input
-                  type="checkbox"
-                  checked={!!item.done_at}
-                  onChange={() => !item.done_at && completeItem(item.id)}
-                  className="size-4 cursor-pointer accent-[var(--primary)]"
-                />
-                <span className={`flex-1 text-sm ${item.done_at ? "text-[var(--muted)] line-through" : "text-[var(--text)]"}`}>
-                  {item.title}
-                </span>
-                {item.due_date && (
-                  <span className="rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{item.due_date}</span>
+          <div className="space-y-4">
+            {actionGroups.map(([chunk, groupItems]) => (
+              <div key={chunk || "other"}>
+                {(chunk || actionGroups.length > 1) && (
+                  <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">{chunk || "Other"}</h3>
                 )}
+                <div className="divide-y divide-[var(--line)]">
+                  {groupItems.map((item) => (
+                    <div key={item.id} className="flex items-center gap-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={!!item.done_at}
+                        onChange={() => !item.done_at && completeItem(item.id)}
+                        aria-label={`Mark ${item.title} complete`}
+                        className="size-4 cursor-pointer accent-[var(--primary)]"
+                      />
+                      <span className={`flex-1 text-sm ${item.done_at ? "text-[var(--muted)] line-through" : "text-[var(--text)]"}`}>
+                        {item.title}
+                      </span>
+                      {item.due_date && (
+                        <span className="rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{item.due_date}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             ))}
           </div>

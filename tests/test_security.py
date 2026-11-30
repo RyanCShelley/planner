@@ -46,7 +46,7 @@ def test_ai_text_is_capped():
     try:
         r = TestClient(app).post("/api/ai/ask", json={"question": "x" * 5000})
         assert r.status_code == 422
-        r = TestClient(app).post("/api/ai/chunk", json={"project_title": "p", "lines": ["a"] * 101})
+        r = TestClient(app).post("/api/ai/chunk", json={"project_title": "p", "text": "x" * 4001})
         assert r.status_code == 422
     finally:
         app.dependency_overrides.clear()

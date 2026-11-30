@@ -15,6 +15,8 @@ export type Item = {
   goal_id: string | null;
   /** The role (within the task's area) this task serves, or null. */
   role_id: string | null;
+  /** The chunk label Helm grouped this project action under, for batching related ones. */
+  chunk?: string | null;
   block_id: string | null;
   due_date: string | null; // YYYY-MM-DD
   due_time: string | null; // Local clock time, HH:MM[:SS]
