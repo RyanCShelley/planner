@@ -6,6 +6,8 @@ import { useMemo, useState } from "react";
 import { BarChart3, BookOpen, CalendarDays, ChevronDown, ChevronRight, Compass, FolderKanban, Inbox, MoreHorizontal, Plus, X, type LucideIcon } from "lucide-react";
 import { db, mutate, openCapture, useAreaRoles, useAreas, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
+import { INBOX, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
+import type { Item } from "@/lib/types";
 import { AreaIcon } from "@/lib/icons";
 import { HelmLockup } from "./brand/helm-logo";
 
@@ -52,8 +54,10 @@ export function Sidebar() {
             const active = isActive(path, n.href);
             const count = counts[n.href];
             const Icon = n.icon;
+            const drop = n.href === "/inbox" ? { patch: INBOX, label: "Inbox" } : n.href === "/actions" ? { patch: onDay(today()), label: "Today" } : null;
             return (
-              <Link key={n.href} href={n.href} aria-current={active ? "page" : undefined}
+              <DropTarget key={n.href} onDrop={drop ? (item) => void moveTask(item, drop.patch, `Moved to ${drop.label}`) : undefined}>
+              <Link href={n.href} aria-current={active ? "page" : undefined}
                 className={`group flex h-10 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm transition-colors ${
                   active ? "bg-primary-soft font-semibold text-primary-hover" : "font-medium text-navy hover:bg-surface-muted"
                 }`}>
@@ -65,6 +69,7 @@ export function Sidebar() {
                   </span>
                 )}
               </Link>
+              </DropTarget>
             );
           })}
         </nav>
@@ -218,6 +223,7 @@ function AreaLinks({ path }: { path: string }) {
           const isOpen = openIds[a.id] ?? areaRoles.length > 0;
           return (
             <div key={a.id}>
+              <DropTarget onDrop={(item) => void moveTask(item, { area_id: a.id }, `Moved to ${a.name}`)}>
               <div className={`group flex h-9 items-center justify-between rounded-[var(--radius-control)] px-3 ${path === `/areas/${a.id}` ? "bg-primary-soft" : "hover:bg-surface-muted"}`}>
                 <Link
                   href={`/areas/${a.id}`}
@@ -251,6 +257,7 @@ function AreaLinks({ path }: { path: string }) {
                   )}
                 </div>
               </div>
+              </DropTarget>
 
               {(isOpen && areaRoles.length > 0) || isAdding ? (
                 <div className="mb-1 ml-5 mt-0.5 flex flex-col gap-0.5 border-l border-line pl-3">
@@ -284,4 +291,11 @@ function AreaLinks({ path }: { path: string }) {
       </div>
     </div>
   );
+}
+
+/** Wraps a sidebar link so a task dragged onto it (Mac) is moved there. */
+function DropTarget({ onDrop, children }: { onDrop?: (item: Item) => void; children: React.ReactNode }) {
+  const { props } = useTaskDrop((item) => onDrop?.(item));
+  if (!onDrop) return <>{children}</>;
+  return <div {...props} className="rounded-[var(--radius-control)] data-[drop-over]:ring-2 data-[drop-over]:ring-primary data-[drop-over]:bg-primary-soft">{children}</div>;
 }

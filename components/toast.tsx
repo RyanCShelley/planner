@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ERROR, goalWeekProgress, ITEM_COMPLETED, undoItemCompletion, type GoalProgress } from "@/lib/data";
+import { ACTION_TOAST, type ActionToast } from "@/lib/task-moves";
 
 // More segments than this would be too thin to read; the bar becomes a plain fill instead.
 const MAX_SEGMENTS = 10;
@@ -12,10 +13,42 @@ type Completed = { id: string; progress?: GoalProgress | null };
 export function Toast() {
   const [completed, setCompleted] = useState<Completed | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // A move or delete with Undo. Closing it (timeout, replaced, or leaving the page) runs its onExpire.
+  const [action, setAction] = useState<ActionToast | null>(null);
+  const actionRef = useRef<ActionToast | null>(null);
+  const actionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  function closeAction(undo = false) {
+    const current = actionRef.current;
+    actionRef.current = null;
+    clearTimeout(actionTimer.current);
+    setAction(null);
+    if (undo) current?.undo?.();
+    current?.onExpire?.();
+  }
+  useEffect(() => {
+    const onAction = (event: Event) => {
+      closeAction();
+      const next = (event as CustomEvent<ActionToast>).detail;
+      actionRef.current = next;
+      setAction(next);
+      setCompleted(null);
+      actionTimer.current = setTimeout(() => closeAction(), 6000);
+    };
+    const onLeave = () => closeAction();
+    window.addEventListener(ACTION_TOAST, onAction);
+    window.addEventListener("pagehide", onLeave);
+    return () => {
+      window.removeEventListener(ACTION_TOAST, onAction);
+      window.removeEventListener("pagehide", onLeave);
+      closeAction();
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     let completedTimer: ReturnType<typeof setTimeout>;
     const onComplete = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
+      closeAction();
       setCompleted({ id });
       clearTimeout(completedTimer);
       completedTimer = setTimeout(() => setCompleted(null), 7000);
@@ -39,6 +72,14 @@ export function Toast() {
       clearTimeout(completedTimer);
     };
   }, []);
+  if (!msg && action) {
+    return (
+      <div role="status" className="fixed inset-x-4 bottom-36 z-[60] mx-auto flex max-w-sm items-center justify-between gap-2 rounded-xl bg-text px-4 py-2 text-sm text-bg shadow-lg md:bottom-6">
+        <p className="min-w-0 flex-1 break-words font-medium">{action.message}</p>
+        {action.undo && <button className="min-h-11 shrink-0 px-3 font-semibold underline" onClick={() => closeAction(true)}>Undo</button>}
+      </div>
+    );
+  }
   if (!msg && !completed) return null;
   if (!msg && completed) {
     const { progress } = completed;

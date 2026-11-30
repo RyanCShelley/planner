@@ -5,6 +5,8 @@ import { BlockSheet } from "@/components/block-sheet";
 import { db, mutate, openAskHelm, useAreas, useBlocks, useItems } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
+import { atTime, describe, moveTask, taskDragProps, taskDropHandlers } from "@/lib/task-moves";
+import { useFinePointer } from "@/lib/use-media-query";
 import type { Block, Item, Part } from "@/lib/types";
 
 const HOUR_PX = 64; // Exact scale: 64px per hour => 1536px for 24h
@@ -18,7 +20,8 @@ const PARTS: { id: Part; label: string }[] = [
 
 type PositionedItem =
   | { kind: "gcal"; id: string; title: string; startMin: number; endMin: number; event: CalendarEvent }
-  | { kind: "block"; id: string; title: string; startMin: number; endMin: number; block: Block };
+  | { kind: "block"; id: string; title: string; startMin: number; endMin: number; block: Block }
+  | { kind: "task"; id: string; title: string; startMin: number; endMin: number; item: Item };
 
 type LaidOutItem = PositionedItem & { col: number; totalCols: number };
 
@@ -163,18 +166,7 @@ function layoutDayItems(items: PositionedItem[]): LaidOutItem[] {
 }
 
 
-/** True while the viewport matches the query (false during server render). */
-export function useMediaQuery(query: string) {
-  const [matches, setMatches] = useState(false);
-  useEffect(() => {
-    const list = window.matchMedia(query);
-    const update = () => setMatches(list.matches);
-    update();
-    list.addEventListener("change", update);
-    return () => list.removeEventListener("change", update);
-  }, [query]);
-  return matches;
-}
+export { useMediaQuery } from "@/lib/use-media-query";
 
 /**
  * The 1/3/5-day calendar (Google events, Focus Slots, timed tasks) shown beside Today and, on a Mac, beside Inbox.
@@ -198,6 +190,9 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
     return d.getHours() * 60 + d.getMinutes();
   });
   const calScrollRef = useRef<HTMLDivElement>(null);
+  // Mac: tasks dragged over the grid show where they would land.
+  const fine = useFinePointer();
+  const [dropHint, setDropHint] = useState<{ date: string; min: number } | null>(null);
 
   useEffect(() => {
     if (window.innerWidth < 768) {
@@ -261,10 +256,28 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
         const endMin = Math.min(24 * 60, startMin + Math.max(15, b.length_min || 60));
         list.push({ kind: "block", id: b.id, title: b.name, startMin, endMin, block: b });
       }
+      // Timed tasks (not batched into a slot) sit on the grid too, so a dropped task stays where it landed.
+      for (const item of items) {
+        if (item.done_at || item.block_id || item.due_date !== d || !item.due_time) continue;
+        const startMin = hhmmToMin(item.due_time.slice(0, 5));
+        const endMin = Math.min(24 * 60, startMin + Math.max(15, item.est_min ?? 30));
+        list.push({ kind: "task", id: `task-${item.id}`, title: item.title, startMin, endMin, item });
+      }
       map[d] = layoutDayItems(list);
     }
     return map;
-  }, [days, gcalEvents, blocks]);
+  }, [days, gcalEvents, blocks, items]);
+
+  /** Minute of the day under the pointer in a 24-hour column, snapped to 15 minutes. */
+  function minuteAt(e: React.DragEvent | React.MouseEvent) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const raw = ((e.clientY - rect.top) / HOUR_PX) * 60;
+    return Math.max(0, Math.min(23 * 60 + 45, Math.floor(raw / 15) * 15));
+  }
+
+  const dropOnBlock = (block: Block) => taskDropHandlers({
+    drop: (item) => void moveTask(item, { block_id: block.id, due_date: block.date, due_time: null }, `Added to ${block.name}`),
+  });
 
   function openSlotPopover(date: string, startMin: number, presetTitle = "Focus Slot", presetLen = 60) {
     setSlotDraft({ date, startTime: minToHHMM(startMin) });
@@ -299,11 +312,7 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
   }
 
   function handleDayColumnClick(e: React.MouseEvent<HTMLDivElement>, date: string) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const y = e.clientY - rect.top;
-    const rawMin = (y / HOUR_PX) * 60;
-    const snapped = Math.max(0, Math.min(23 * 60 + 45, Math.floor(rawMin / 15) * 15));
-    openSlotPopover(date, snapped);
+    openSlotPopover(date, minuteAt(e));
   }
 
   return (
@@ -455,13 +464,13 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                   key: `all-${event.id}`, title: event.title, minute: -1, type: "All day",
                   open: () => setOpenGcal({ event, dayIso: day, startMin: 0, endMin: 1440 }),
                 })),
-                ...(laidOutByDay[day] ?? []).map((entry) => ({
+                ...(laidOutByDay[day] ?? []).flatMap((entry) => entry.kind === "task" ? [] : [{
                   key: entry.id, title: entry.title, minute: entry.startMin,
                   type: entry.kind === "gcal" ? "Calendar" : "Focus Slot",
                   open: () => entry.kind === "gcal"
                     ? setOpenGcal({ event: entry.event, dayIso: day, startMin: entry.startMin, endMin: entry.endMin })
                     : setOpenBlock(entry.block),
-                })),
+                }]),
                 ...items.filter((item) => item.due_date === day && item.due_time).map((item) => ({
                   key: item.id, title: item.title, minute: hhmmToMin(item.due_time!.slice(0, 5)), type: "Task",
                   open: () => onOpenItem(item),
@@ -516,10 +525,29 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                 return (
                   <div
                     key={d}
+                    data-day={d}
                     onClick={(e) => handleDayColumnClick(e, d)}
+                    {...taskDropHandlers({
+                      over: (e) => {
+                        const min = minuteAt(e);
+                        if (dropHint?.date !== d || dropHint.min !== min) setDropHint({ date: d, min });
+                      },
+                      leave: () => setDropHint(null),
+                      drop: (item, e) => {
+                        setDropHint(null);
+                        const patch = atTime(d, minToHHMM(minuteAt(e)));
+                        void moveTask(item, patch, `Scheduled for ${describe(patch)}`);
+                      },
+                    })}
                     className="relative cursor-pointer border-l border-[var(--line)]"
                     style={{ height: `${TOTAL_PX}px` }}
                   >
+                    {dropHint?.date === d && (
+                      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 z-30 rounded-lg border-2 border-dashed border-[var(--primary)] bg-[var(--primary-soft)]/80 px-2 py-0.5 text-[11px] font-semibold text-[var(--primary)]"
+                        style={{ top: `${(dropHint.min / 60) * HOUR_PX}px`, height: `${HOUR_PX / 2}px` }}>
+                        {fmtMinutes(dropHint.min)}
+                      </div>
+                    )}
                     {/* Hourly + Half-hour Hairlines */}
                     {Array.from({ length: 24 }, (_, h) => (
                       <div
@@ -551,6 +579,36 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                       const leftPct = item.col * widthPct;
                       const compact = heightPx < 36;
                       const range = fmtRange(item.startMin, item.endMin);
+
+                      if (item.kind === "task") {
+                        const task = item.item;
+                        const area = areas.find((a) => a.id === task.area_id);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            data-task-chip={task.id}
+                            {...taskDragProps(task, fine)}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              onOpenItem(task);
+                            }}
+                            style={{
+                              top: `${topPx}px`,
+                              height: `${heightPx}px`,
+                              left: `calc(${leftPct}% + 2px)`,
+                              width: `calc(${widthPct}% - 4px)`,
+                              borderLeftColor: area ? `var(--area-${area.color})` : "var(--muted)",
+                            }}
+                            className="absolute z-10 overflow-hidden rounded-lg border border-[var(--line)] border-l-4 bg-white px-2 py-1 text-left text-[var(--navy)] shadow-2xs transition hover:z-30 hover:shadow-sm"
+                          >
+                            <div className="truncate text-[11.5px] font-semibold leading-tight">
+                              {task.title}{" "}
+                              <span className="font-normal text-[var(--muted)]">{fmtMinutes(item.startMin)}</span>
+                            </div>
+                          </button>
+                        );
+                      }
 
                       if (item.kind === "gcal") {
                         return (
@@ -594,6 +652,8 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                         <button
                           key={item.id}
                           type="button"
+                          data-block={item.block.id}
+                          {...dropOnBlock(item.block)}
                           onClick={(ev) => {
                             ev.stopPropagation();
                             setOpenBlock(item.block);
@@ -649,6 +709,12 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                     <div
                       key={d}
                       onClick={() => openSlotPopover(d, defaultMin)}
+                      {...taskDropHandlers({
+                        drop: (item) => {
+                          const patch = atTime(d, minToHHMM(defaultMin));
+                          void moveTask(item, patch, `Scheduled for ${describe(patch)}`);
+                        },
+                      })}
                       className="cursor-pointer space-y-2 border-l border-[var(--line)] p-2 hover:bg-[var(--surface)]"
                     >
                       {slotEvents.map((it) => (
@@ -671,6 +737,7 @@ export function DayCalendar({ className, onOpenItem }: { className: string; onOp
                         <button
                           key={b.id}
                           type="button"
+                          {...dropOnBlock(b)}
                           onClick={(ev) => {
                             ev.stopPropagation();
                             setOpenBlock(b);
