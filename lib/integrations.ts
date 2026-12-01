@@ -77,6 +77,29 @@ export const deleteCalendarEvent = (id: string) => calendarWrite("/api/calendar/
 export const moveCalendarEvent = (id: string, date: string, startTime: string, lengthMin: number, title?: string) =>
   calendarWrite("/api/calendar/event/move", { id, date, start_time: startTime.slice(0, 5), length_min: lengthMin, title });
 
+let slotHintShown = false;
+
+/**
+ * Put a slot on Google Calendar as busy (or move or remove it there) so it matches the slot. Quiet when Google
+ * isn't connected; asks once per visit for edit access when it's missing. `gcalEventId` is for a slot that
+ * was just deleted.
+ */
+export async function syncSlot(blockId: string, gcalEventId?: string | null) {
+  const res = await fetch("/api/calendar/slot-sync", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ block_id: blockId, gcal_event_id: gcalEventId ?? null }),
+  }).catch(() => null);
+  if (!res || res.ok || res.status === 404) return;
+  const detail = await res.json().then((j: { detail?: string }) => j.detail ?? "", () => "");
+  if (res.status === 403 && detail === "calendar_write_needed") {
+    if (!slotHintShown) showError("Slots aren't on Google Calendar yet. Open one of your own events and choose Allow editing.");
+    slotHintShown = true;
+    return;
+  }
+  showError(detail || "Couldn't put the slot on Google Calendar.");
+}
+
 export async function askHelm(question: string): Promise<string> {
   const res = await fetch("/api/ai/ask", {
     method: "POST",

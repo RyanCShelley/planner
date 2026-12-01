@@ -6,7 +6,7 @@ import { db, mutate, openAskHelm, showError, useAreas, useBlocks, useCalendarHid
 import { hideFor, visibleEvents } from "@/lib/calendar-visibility";
 import { Eye, EyeOff } from "lucide-react";
 import { addDays, today } from "@/lib/dates";
-import { connectGoogleCalendar, deleteCalendarEvent, fetchCalendarEvents, moveCalendarEvent, type CalendarEvent } from "@/lib/integrations";
+import { connectGoogleCalendar, deleteCalendarEvent, fetchCalendarEvents, moveCalendarEvent, syncSlot, type CalendarEvent } from "@/lib/integrations";
 import { atTime, describe, moveTask, notify, taskDragProps, taskDropHandlers } from "@/lib/task-moves";
 import { dragTimes, isDrag, type DragKind } from "@/lib/calendar-drag";
 import { useFinePointer } from "@/lib/use-media-query";
@@ -427,6 +427,8 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
       })
       .select("id")
       .single();
+    // A new slot goes on Google Calendar as busy (a take-over already has its Google event).
+    if (data && !slotDraft.sourceEventId) void syncSlot(data.id);
     // Taking over a Google event under a new name renames it on Google too, so both say the same thing.
     const source = slotDraft.sourceEventId ? gcalEvents.find((ev) => ev.id === slotDraft.sourceEventId) : undefined;
     const name = slotTitle.trim() || "Focus Slot";
@@ -458,7 +460,14 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
           if (res === "needs_write") showError("The slot moved in Helm. To move its Google event too, open one of your events and choose Allow editing.");
         });
       google(to);
-      notify({ message, undo: () => { void mutate(db().from("blocks").update(row(from)).eq("id", b.id)); google(from); } });
+      if (!b.source_event_id) void syncSlot(b.id);
+      notify({
+        message,
+        undo: () => {
+          void mutate(db().from("blocks").update(row(from)).eq("id", b.id)).then(() => { if (!b.source_event_id) void syncSlot(b.id); });
+          google(from);
+        },
+      });
       return;
     }
     const ev = target.event;

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Area, Block, Part } from "@/lib/types";
 import { PARTS, fmtLen, partFor, toHours } from "@/lib/blocks";
 import { completeItem, db, mutate, showError, useItems } from "@/lib/data";
-import { moveCalendarEvent } from "@/lib/integrations";
+import { moveCalendarEvent, syncSlot } from "@/lib/integrations";
 import { Chip } from "./item-sheet";
 
 const field = "w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--navy)] outline-none focus:border-[var(--primary)] focus:bg-white";
@@ -38,12 +38,15 @@ export function BlockSheet({ block, areas, onClose }: { block: Block | null; are
         if (res === "needs_write") showError("The slot moved in Helm. To move the Google event too, open a Google event in the calendar and choose Allow editing.");
       });
     }
-    await mutate(
+    const ok = await mutate(
       db()
         .from("blocks")
         .update({ name: name.trim() || "Focus Slot", date, part_of_day: part, length_min, start_time, area_id })
         .eq("id", id),
     );
+    // Its busy block on Google follows the new name and time (or goes, when the slot has no time any more).
+    const changed = !before || before.date !== date || before.start_time !== start_time || before.length_min !== length_min || before.name !== name;
+    if (ok && changed && !b.source_event_id) void syncSlot(id);
     onClose();
   }
 
@@ -58,7 +61,9 @@ export function BlockSheet({ block, areas, onClose }: { block: Block | null; are
   }
 
   async function remove() {
-    await mutate(db().from("blocks").delete().eq("id", b!.id));
+    const { id, gcal_event_id } = b!;
+    // Its busy block on Google goes too.
+    if (await mutate(db().from("blocks").delete().eq("id", id))) void syncSlot(id, gcal_event_id);
     onClose();
   }
 
@@ -87,6 +92,9 @@ export function BlockSheet({ block, areas, onClose }: { block: Block | null; are
           </button>
         </div>
 
+        {!b.source_event_id && b.gcal_event_id && (
+          <p className="text-xs text-[var(--muted)]">On your Google Calendar as busy. Moving, renaming or deleting this slot updates it there.</p>
+        )}
         {b.source_event_id && (
           <p className="rounded-lg bg-[var(--primary-soft)] px-3 py-2 text-xs text-[var(--navy)]">
             Took over a Google Calendar event, so you see it once. Changing this slot&apos;s day, time or name updates the event on Google (when it&apos;s yours to edit). Deleting the slot leaves the event on Google and shows it in Helm again.

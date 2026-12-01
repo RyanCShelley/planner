@@ -6,6 +6,7 @@ import { localToday, rest } from "./helpers";
 // On iPhone (and on a Mac, too) the event card has start and end times to type.
 
 let stamp = "";
+let slotSyncs: { block_id: string; gcal_event_id: string | null }[] = [];
 let ME = "";
 test.beforeEach(() => {
   stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -24,6 +25,11 @@ async function mockGoogle(page: Page) {
   await page.route("**/api/calendar/event/move", (route) => {
     moves.push(route.request().postDataJSON());
     return route.fulfill({ json: { moved: true } });
+  });
+  slotSyncs = [];
+  await page.route("**/api/calendar/slot-sync", (route) => {
+    slotSyncs.push(route.request().postDataJSON());
+    return route.fulfill({ json: { synced: true } });
   });
   return moves;
 }
@@ -88,6 +94,7 @@ test.describe("Mac: drag and resize on the grid", () => {
     await shot(page, "3-resizing", info.project.name);
     await d.up();
     await expect.poll(async () => (await call<{ length_min: number }>(`blocks?id=eq.${slot.id}&select=length_min`))[0].length_min).toBe(90);
+    await expect.poll(() => slotSyncs.filter((x) => x.block_id === slot.id).length).toBe(1); // its busy block on Google follows
 
     d = await dragDown(page, sel, -48, true); // 45 minutes shorter
     await d.up();
@@ -123,4 +130,25 @@ test("type new start and end times in the event card", async ({ page }, info) =>
   await expect.poll(() => moves.length).toBe(1);
   expect(moves[0]).toMatchObject({ start_time: "08:30", length_min: 90 });
   await expect(page.getByText("Deep: 8:30am – 10am")).toBeVisible();
+});
+
+test("a new slot goes on Google Calendar as busy, and deleting it takes it off", async ({ page }, info) => {
+  test.skip(info.project.name !== "mac", "Grid click-to-create is the Mac view");
+  await mockGoogle(page);
+  await openToday(page, info.project.name);
+  // Click an empty spot at 4pm on today's column.
+  const col = page.locator(`[data-day="${localToday()}"]`);
+  const box = (await col.boundingBox())!;
+  await page.mouse.click(box.x + box.width - 10, box.y + 16 * 64 + 8); // the column scrolls with the grid, so its box is already in page terms
+  await page.getByPlaceholder("Slot name…").fill(`Gym ${stamp}`);
+  await page.getByRole("button", { name: "Save Slot" }).click();
+  const slot = page.locator("[data-block]", { hasText: `Gym ${stamp}` });
+  await expect(slot).toBeVisible();
+  const id = await slot.getAttribute("data-block");
+  await expect.poll(() => slotSyncs.filter((x) => x.block_id === id).length).toBe(1);
+
+  await slot.click();
+  await page.getByRole("button", { name: "Delete Slot" }).click();
+  await expect(slot).toHaveCount(0);
+  await expect.poll(() => slotSyncs.filter((x) => x.block_id === id).length).toBe(2);
 });
