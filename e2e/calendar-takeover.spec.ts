@@ -141,7 +141,8 @@ test("before Ryan signs in again, Helm asks to be allowed to edit Google Calenda
   await openToday(page, info.project.name);
   const grid = cal(page);
   if (info.project.name === "iphone") {
-    await grid.getByRole("button", { name: /Deep/ }).first().click();
+    // The agenda row for the Google event (other tests may leave tasks with "Deep" in the title).
+    await grid.getByRole("button", { name: /10am\s*Deep\s*Calendar/ }).click();
   } else {
     await grid.getByRole("button", { name: /^Deep/ }).click();
   }
