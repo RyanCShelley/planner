@@ -57,6 +57,8 @@ export type TriageSuggestion = {
   type: "task" | "note" | "project";
   area: string;
   project: string | null;
+  /** A standalone goal's name, when the task serves one instead of a project. */
+  goal?: string | null;
   est_min?: number;
   reason: string;
 };

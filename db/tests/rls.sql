@@ -502,5 +502,25 @@ begin
 end $$;
 reset role;
 
+-- Triage feedback: a user writes and reads only their own decisions.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+insert into public.triage_feedback (title, suggested, chosen, edited)
+values ('Email church music people', '{"type":"task","area":"General"}', '{"type":"task","area":"Faith"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.triage_feedback;
+  if n <> 0 then raise exception 'another user can read % triage feedback rows', n; end if;
+  begin
+    insert into public.triage_feedback (user_id, title, suggested, chosen, edited)
+    values ('00000000-0000-0000-0000-0000000000a0', 'x', '{}', '{}', false);
+    raise exception 'a user wrote triage feedback for someone else';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'
