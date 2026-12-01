@@ -172,9 +172,17 @@ export { useMediaQuery } from "@/lib/use-media-query";
  * The 1/3/5-day calendar (Google events, Focus Slots, timed tasks) shown beside Today and, on a Mac, beside Inbox.
  * `className` sets its visibility and height for the page it sits in.
  */
-export function DayCalendar({ className, onOpenItem }: { className: string; onOpenItem: (item: Item) => void }) {
+export function DayCalendar({ className, onOpenItem, anchor }: {
+  className: string;
+  onOpenItem: (item: Item) => void;
+  /** The day the calendar should start on; it follows when this changes (Today's day switcher). */
+  anchor?: string;
+}) {
   const t = today();
-  const [startDate, setStartDate] = useState(t);
+  const [startDate, setStartDate] = useState(anchor ?? t);
+  useEffect(() => {
+    if (anchor) setStartDate(anchor);
+  }, [anchor]);
   const [daySpan, setDaySpan] = useState<1 | 3 | 5>(3);
   const [calMode, setCalMode] = useState<"agenda" | "24h" | "slots">("24h");
   const [openBlock, setOpenBlock] = useState<Block | null>(null);

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
-import { addDays, weekStart } from "./dates";
+import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
 import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings } from "./types";
 
@@ -118,17 +118,20 @@ export async function saveUserSettings(patch: Partial<Omit<UserSettings, "user_i
   return mutate(db().from("user_settings").upsert(patch, { onConflict: "user_id" }));
 }
 
-export function useCompletedItems(todayOnly: boolean) {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  const since = todayOnly ? start.toISOString() : null;
+/** Completed tasks: today's (true), one day's ("YYYY-MM-DD"), or the latest 50 (false). */
+export function useCompletedItems(todayOnly: boolean | string) {
+  const day = typeof todayOnly === "string" ? todayOnly : todayOnly ? toISO(new Date()) : null;
+  const range = day ? (() => {
+    const [y, m, d] = day.split("-").map(Number);
+    return [new Date(y, m - 1, d).toISOString(), new Date(y, m - 1, d + 1).toISOString()] as const;
+  })() : null;
   const { rows } = useTable<Item>(
     "items",
     () => {
       const query = db().from("items").select("*").not("done_at", "is", null).order("done_at", { ascending: false });
-      return since ? query.gte("done_at", since) : query.limit(50);
+      return range ? query.gte("done_at", range[0]).lt("done_at", range[1]) : query.limit(50);
     },
-    [since],
+    [range?.[0]],
   );
   return { items: rows ?? [], loading: rows === null };
 }
