@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { CalendarClock, MoreHorizontal, Trash2 } from "lucide-react";
+import { CalendarClock, CalendarDays, MoreHorizontal, Trash2 } from "lucide-react";
 import type { Area, AreaRole, Goal, Item } from "@/lib/types";
-import { deleteTask, moveTask, onDay, quickMoves, taskDragProps } from "@/lib/task-moves";
+import { deleteTask, moveTask, quickMoves, taskDragProps } from "@/lib/task-moves";
+import { whenOf, windowLabel } from "@/lib/when";
+import { SchedulePicker } from "./schedule-picker";
 import { useFinePointer, useTouch } from "@/lib/use-media-query";
 import { fmtLen, fmtTime, toHours } from "@/lib/blocks";
 import { dayLabel, today, toISO } from "@/lib/dates";
@@ -107,7 +109,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
                   </span>
                 )}
                 {item.done_at && <span>Completed · {dayLabel(toISO(new Date(item.done_at)))}</span>}
-                {showDate && !item.done_at && item.due_date && <span className={overdue ? "font-medium text-danger" : ""}>{dayLabel(item.due_date)}</span>}
+                {showDate && !item.done_at && item.due_date && <span className={overdue ? "font-medium text-danger" : ""}>{item.due_window ? windowLabel(item.due_window, item.due_date) : dayLabel(item.due_date)}</span>}
                 {!item.done_at && item.due_time && <span className="font-semibold text-primary">{fmtTime(toHours(item.due_time))}</span>}
                 {item.est_min ? <span>{fmtLen(item.est_min)}</span> : null}
                 {item.repeat !== "never" && <span title="Repeats"><span aria-hidden="true">↻</span><span className="sr-only">Repeats</span></span>}
@@ -124,6 +126,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
           {scheduleLabel}
         </button>
       )}
+      {movable && <SchedulePopover item={item} />}
       {movable && <RowMenu item={item} />}
       </div>
       {scheduling && <ScheduleSheet item={item} onClose={() => setScheduling(false)} />}
@@ -245,19 +248,46 @@ function RowMenu({ item }: { item: Item }) {
   );
 }
 
+/** Mac: the calendar button on a row opens the schedule picker under it. */
+function SchedulePopover({ item }: { item: Item }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative hidden shrink-0 md:block">
+      <button type="button" aria-label={`Schedule ${item.title}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((value) => !value)}
+        className={`grid size-9 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-white hover:text-navy focus-visible:opacity-100 ${open ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}>
+        <CalendarDays className="size-4" aria-hidden="true" />
+      </button>
+      {open && (
+        <div role="dialog" aria-label={`Schedule ${item.title}`}
+          className="absolute right-0 top-full z-30 mt-1 w-80 rounded-[var(--radius-card)] shadow-[0_12px_32px_rgba(11,36,54,0.14)]">
+          <SchedulePicker autoFocus value={whenOf(item)} onPick={(when) => { setOpen(false); void moveTask(item, when); }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** iPhone: the sheet a right swipe opens. */
 function ScheduleSheet({ item, onClose }: { item: Item; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [date, setDate] = useState(item.due_date ?? today());
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
     return () => dialog?.close();
   }, []);
-  const pick = (action: () => Promise<unknown>) => {
-    onClose();
-    void action();
-  };
   return (
     <dialog ref={ref} aria-label={`Schedule ${item.title}`} onCancel={onClose}
       onClick={(event) => event.target === event.currentTarget && onClose()}
@@ -266,23 +296,7 @@ function ScheduleSheet({ item, onClose }: { item: Item; onClose: () => void }) {
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" />
         <p className="mb-1 text-xs font-medium text-muted">Schedule</p>
         <p className="mb-3 line-clamp-2 break-words text-[15px] font-semibold text-navy">{item.title}</p>
-        <div className="grid gap-1">
-          {quickMoves(item).map(({ label, patch }) => (
-            <button key={label} type="button" className={`${menuItem} min-h-12 text-[15px]`} onClick={() => pick(() => moveTask(item, patch))}>{label}</button>
-          ))}
-        </div>
-        <form className="mt-3 flex items-center gap-2 border-t border-line pt-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (date) pick(() => moveTask(item, onDay(date)));
-          }}>
-          <label className="min-w-0 flex-1 text-xs font-medium text-muted">
-            Pick a date
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)}
-              className="mt-1 block min-h-11 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 text-base text-navy" />
-          </label>
-          <button type="submit" disabled={!date} className="mt-5 min-h-11 rounded-[var(--radius-control)] bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50">Set</button>
-        </form>
+        <SchedulePicker value={whenOf(item)} onPick={(when) => { onClose(); void moveTask(item, when); }} />
         <button type="button" onClick={onClose} className="mt-2 min-h-11 w-full text-sm font-medium text-muted">Cancel</button>
       </div>
     </dialog>

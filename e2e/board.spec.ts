@@ -12,8 +12,7 @@ test("Today quick-add creates a task and completing removes it", async ({ page }
     await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
     await page.getByRole("textbox", { name: "Task text" }).fill(title);
     await page.getByRole("button", { name: /^Schedule:/ }).click();
-    await page.getByLabel("Choose date", { exact: true }).click();
-    await page.getByRole("button", { name: "Today", exact: true }).click();
+    await page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: /^Today/ }).click();
     await page.getByRole("button", { name: "Schedule", exact: true }).click();
   } else {
     const input = page.getByPlaceholder("Add a task for today");

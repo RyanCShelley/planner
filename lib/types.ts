@@ -20,6 +20,8 @@ export type Item = {
   block_id: string | null;
   due_date: string | null; // YYYY-MM-DD
   due_time: string | null; // Local clock time, HH:MM[:SS]
+  /** due_date is the last day of a planned week or month, not a day ("This week"). */
+  due_window?: "week" | "month" | null;
   repeat: Repeat;
   repeat_days: number[] | null; // 0 = Sunday
   leverage: string | null; // who or what can help

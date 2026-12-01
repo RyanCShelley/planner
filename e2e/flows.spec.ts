@@ -13,8 +13,7 @@ test("quick capture adds an item and Inbox triage files it to an Area", async ({
   await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
   await page.getByRole("button", { name: title, exact: true }).click();
   await page.getByRole("dialog", { name: "Task", exact: true }).getByRole("button", { name: /^Plan/ }).click();
-  await page.getByLabel("Choose date", { exact: true }).click();
-  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: /^Today/ }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: title, exact: true })).toHaveCount(0);
   await noErrors(page);
@@ -108,7 +107,6 @@ test("capture a due time and edit it from Today", async ({ page }) => {
   await page.getByPlaceholder(/Capture anything/).fill(title);
   await page.getByRole("textbox", { name: "Notes and links" }).fill("Bring the notes");
   await page.getByRole("button", { name: /^Schedule:/ }).click();
-  await page.getByLabel("Choose time", { exact: true }).click();
   await page.getByLabel("Time", { exact: true }).fill("14:15");
   await expect(page.getByRole("button", { name: /^Schedule: Today/ })).toBeVisible();
   await page.getByRole("button", { name: "Schedule", exact: true }).click();
@@ -117,7 +115,6 @@ test("capture a due time and edit it from Today", async ({ page }) => {
   await page.goto("/actions");
   await page.getByRole("button", { name: title, exact: true }).click();
   await page.getByRole("dialog", { name: "Task", exact: true }).getByRole("button", { name: /^Plan/ }).click();
-  await page.getByLabel("Choose time", { exact: true }).click();
   await expect(page.getByLabel("Time", { exact: true })).toHaveValue("14:15");
   // Notes open on their own when the task has some.
   await expect(page.getByRole("textbox", { name: "Task notes" })).toBeVisible();
