@@ -8,6 +8,7 @@ import { addDays, today, weekStart } from "@/lib/dates";
 import { AreaIcon } from "@/lib/icons";
 import { askHelm } from "@/lib/integrations";
 import { notify } from "@/lib/task-moves";
+import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
 import type { Area, Completion, Goal, GoalActivity, Project } from "@/lib/types";
 
 /** A goal with no completed action for this long is idle. */
@@ -275,8 +276,8 @@ function SummaryDraft({ scores, idle, total, touched }: { scores: AreaScore[]; i
       <div className="flex items-center justify-between gap-2">
         <h3 id="summary-heading" className="text-sm font-semibold text-[var(--navy)]">Summary</h3>
         {draft === null && (
-          <button type="button" disabled={busy} onClick={() => void write()} className={`${btn} disabled:opacity-50`}>
-            {busy ? "Drafting…" : saved?.summary ? "Redraft" : "Draft summary"}
+          <button type="button" disabled={busy} onClick={() => void write()} className={`${btn} disabled:opacity-50 ${busy ? HELM_BUSY : ""}`}>
+            {busy ? <HelmWorkingLabel label="Drafting…" /> : saved?.summary ? "Redraft" : "Draft summary"}
           </button>
         )}
       </div>
