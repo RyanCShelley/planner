@@ -15,6 +15,8 @@ export type CalendarEvent = {
   all_day: boolean;
   calendar_name?: string;
   color?: string | null;
+  /** Timed event with at least one other person that I have not declined (see is_meeting in api/index.py). */
+  meeting?: boolean;
 };
 
 export async function connectGoogleCalendar() {
