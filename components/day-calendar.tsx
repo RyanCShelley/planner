@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BlockSheet } from "@/components/block-sheet";
-import { db, mutate, openAskHelm, useAreas, useBlocks, useCalendarHides, useItems } from "@/lib/data";
+import { db, mutate, openAskHelm, showError, useAreas, useBlocks, useCalendarHides, useItems } from "@/lib/data";
 import { hideFor, visibleEvents } from "@/lib/calendar-visibility";
 import { Eye, EyeOff } from "lucide-react";
 import { addDays, today } from "@/lib/dates";
-import { connectGoogleCalendar, deleteCalendarEvent, fetchCalendarEvents, moveCalendarEvent, type CalendarEvent } from "@/lib/integrations";
-import { atTime, describe, moveTask, taskDragProps, taskDropHandlers } from "@/lib/task-moves";
+import { connectGoogleCalendar, deleteCalendarEvent, fetchCalendarEvents, moveCalendarEvent, syncSlot, type CalendarEvent } from "@/lib/integrations";
+import { atTime, describe, moveTask, notify, taskDragProps, taskDropHandlers } from "@/lib/task-moves";
+import { dragTimes, isDrag, type DragKind } from "@/lib/calendar-drag";
 import { useFinePointer } from "@/lib/use-media-query";
 import { initialWheel, touchStep, wheelStep } from "@/lib/day-swipe";
 import type { Block, CalendarHide, Item, Part } from "@/lib/types";
@@ -130,6 +131,32 @@ function gcalEventBounds(ev: CalendarEvent, dayIso: string): { startMin: number;
   };
 }
 
+/** A local wall-clock time on a day as an ISO instant (for redrawing a moved Google event right away). */
+function isoAt(dayIso: string, min: number) {
+  const [y, m, d] = dayIso.split("-").map(Number);
+  return new Date(y, m - 1, d, 0, min).toISOString();
+}
+
+/** A Google event Helm may move: Ryan's own, timed, shown, and starting and ending on the same day. */
+function canMoveEvent(ev: ShownEvent, dayIso: string) {
+  if (!ev.can_edit || ev.hidden || ev.all_day || !ev.start || !ev.end) return false;
+  const b = gcalEventBounds(ev, dayIso);
+  return !!b && b.endMin - b.startMin === (new Date(ev.end).getTime() - new Date(ev.start).getTime()) / 60000;
+}
+
+/** What is being dragged on the 24-hour grid, where it started, and where it is now. */
+type DragTarget = { type: "block"; block: Block } | { type: "gcal"; event: ShownEvent };
+type GridDrag = {
+  kind: DragKind;
+  target: DragTarget;
+  title: string;
+  from: { day: string; startMin: number; endMin: number };
+  to: { day: string; startMin: number; endMin: number };
+  x0: number;
+  y0: number;
+  started: boolean;
+};
+
 /** Google-Calendar-style overlap layout so simultaneous events sit side-by-side cleanly. */
 function layoutDayItems(items: PositionedItem[]): LaidOutItem[] {
   if (!items.length) return [];
@@ -199,6 +226,14 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
   // Whether Helm may change Google events (the newer sign-in); null until the first load.
   const [canWrite, setCanWrite] = useState<boolean | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Mac: drag an event or slot to a new time, or pull its bottom edge to change its length.
+  const [drag, setDrag] = useState<GridDrag | null>(null);
+  const justDragged = useRef(false);
+  // Pressed on an event or slot: releasing over empty grid must not start a new slot.
+  const pressedOnItem = useRef(false);
+  useEffect(() => setEditTimes(null), [openGcal]);
+  // Start and end times typed in the event card (works on iPhone too).
+  const [editTimes, setEditTimes] = useState<{ start: string; end: string } | null>(null);
   // sourceEventId: the Google event this slot takes over (Manage as Helm Slot).
   const [slotDraft, setSlotDraft] = useState<{ date: string; startTime: string; sourceEventId?: string } | null>(null);
   const [slotTitle, setSlotTitle] = useState("Focus Slot");
@@ -324,6 +359,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     for (const d of days) {
       const list: PositionedItem[] = [];
       for (const ev of shown.events) {
+        if (drag?.started && drag.target.type === "gcal" && drag.target.event.id === ev.id) continue;
         const bounds = gcalEventBounds(ev, d);
         if (bounds) {
           list.push({ kind: "gcal", id: `gcal-${ev.id}-${d}`, title: ev.title, ...bounds, event: ev });
@@ -331,6 +367,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
       }
       for (const b of blocks) {
         if (b.date !== d || !b.start_time) continue;
+        if (drag?.started && drag.target.type === "block" && drag.target.block.id === b.id) continue;
         const startMin = hhmmToMin(b.start_time.slice(0, 5));
         const endMin = Math.min(24 * 60, startMin + Math.max(15, b.length_min || 60));
         list.push({ kind: "block", id: b.id, title: b.name, startMin, endMin, block: b });
@@ -342,10 +379,17 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
         const endMin = Math.min(24 * 60, startMin + Math.max(15, item.est_min ?? 30));
         list.push({ kind: "task", id: `task-${item.id}`, title: item.title, startMin, endMin, item });
       }
+      // The item being dragged, drawn where it would land.
+      if (drag?.started && drag.to.day === d) {
+        const { startMin, endMin } = drag.to;
+        list.push(drag.target.type === "block"
+          ? { kind: "block", id: drag.target.block.id, title: drag.title, startMin, endMin, block: drag.target.block }
+          : { kind: "gcal", id: `gcal-${drag.target.event.id}-${d}`, title: drag.title, startMin, endMin, event: drag.target.event });
+      }
       map[d] = layoutDayItems(list);
     }
     return map;
-  }, [days, shown, blocks, items]);
+  }, [days, shown, blocks, items, drag]);
 
   /** Minute of the day under the pointer in a 24-hour column, snapped to 15 minutes. */
   function minuteAt(e: React.DragEvent | React.MouseEvent) {
@@ -383,6 +427,8 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
       })
       .select("id")
       .single();
+    // A new slot goes on Google Calendar as busy (a take-over already has its Google event).
+    if (data && !slotDraft.sourceEventId) void syncSlot(data.id);
     // Taking over a Google event under a new name renames it on Google too, so both say the same thing.
     const source = slotDraft.sourceEventId ? gcalEvents.find((ev) => ev.id === slotDraft.sourceEventId) : undefined;
     const name = slotTitle.trim() || "Focus Slot";
@@ -395,6 +441,89 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
       await mutate(Promise.resolve({ error: null }));
     }
     setSlotDraft(null);
+  }
+
+  /**
+   * Put a slot or one of Ryan's Google events at new times. A slot that took over a Google event moves that
+   * event too. Every change can be undone from the toast.
+   */
+  async function applyTimes(target: DragTarget, title: string, from: GridDrag["from"], to: GridDrag["from"]) {
+    if (from.day === to.day && from.startMin === to.startMin && from.endMin === to.endMin) return;
+    const message = `${title}: ${to.day === from.day ? "" : `${fmtShortDay(to.day)} `}${fmtRange(to.startMin, to.endMin)}`;
+    const len = (t: GridDrag["from"]) => t.endMin - t.startMin;
+    if (target.type === "block") {
+      const b = target.block;
+      const row = (t: GridDrag["from"]) => ({ date: t.day, start_time: `${minToHHMM(t.startMin)}:00`, length_min: len(t), part_of_day: partFromMin(t.startMin) });
+      if (!(await mutate(db().from("blocks").update(row(to)).eq("id", b.id)))) return;
+      const google = (t: GridDrag["from"]) =>
+        b.source_event_id && void moveCalendarEvent(b.source_event_id, t.day, minToHHMM(t.startMin), len(t)).then((res) => {
+          if (res === "needs_write") showError("The slot moved in Helm. To move its Google event too, open one of your events and choose Allow editing.");
+        });
+      google(to);
+      if (!b.source_event_id) void syncSlot(b.id);
+      notify({
+        message,
+        undo: () => {
+          void mutate(db().from("blocks").update(row(from)).eq("id", b.id)).then(() => { if (!b.source_event_id) void syncSlot(b.id); });
+          google(from);
+        },
+      });
+      return;
+    }
+    const ev = target.event;
+    const redraw = (t: GridDrag["from"]) =>
+      setGcalEvents((list) => list.map((e) => (e.id === ev.id ? { ...e, start: isoAt(t.day, t.startMin), end: isoAt(t.day, t.endMin) } : e)));
+    redraw(to);
+    const res = await moveCalendarEvent(ev.id, to.day, minToHHMM(to.startMin), len(to));
+    if (res !== "ok") {
+      redraw(from);
+      if (res === "needs_write") {
+        setCanWrite(false);
+        showError("To move Google events, open one of your own events and choose Allow editing.");
+      }
+      return;
+    }
+    notify({
+      message,
+      undo: () => {
+        redraw(from);
+        void moveCalendarEvent(ev.id, from.day, minToHHMM(from.startMin), len(from));
+      },
+    });
+  }
+
+  /** Mouse down on a slot or event (or its bottom edge): follow the pointer until it is released. */
+  function startDrag(e: React.PointerEvent, kind: DragKind, target: DragTarget, title: string, day: string, startMin: number, endMin: number) {
+    if (!fine || e.pointerType !== "mouse" || e.button !== 0) return;
+    e.stopPropagation();
+    const from = { day, startMin, endMin };
+    let current: GridDrag = { kind, target, title, from, to: from, x0: e.clientX, y0: e.clientY, started: false };
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - current.x0;
+      const dy = ev.clientY - current.y0;
+      if (!current.started && !isDrag(dx, dy)) return;
+      const times = dragTimes(kind, startMin, endMin, dy, HOUR_PX);
+      // A move can also change the day: whichever day column is under the pointer.
+      let toDay = day;
+      if (kind === "move") {
+        const col = document.elementsFromPoint(ev.clientX, ev.clientY).find((el) => el instanceof HTMLElement && el.dataset.day) as HTMLElement | undefined;
+        if (col?.dataset.day) toDay = col.dataset.day;
+      }
+      current = { ...current, started: true, to: { day: toDay, ...times } };
+      setDrag(current);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setDrag(null);
+      if (!current.started) return;
+      // The click that follows a drag must not open the card.
+      justDragged.current = true;
+      setTimeout(() => (justDragged.current = false), 0);
+      void applyTimes(target, title, current.from, current.to);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
   }
 
   /** Hide a Google event in Helm only (one occurrence, its series, or its whole calendar). Google is untouched. */
@@ -425,6 +554,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
   }
 
   function handleDayColumnClick(e: React.MouseEvent<HTMLDivElement>, date: string) {
+    if (justDragged.current || pressedOnItem.current) return;
     openSlotPopover(date, minuteAt(e));
   }
 
@@ -660,6 +790,9 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                   <div
                     key={d}
                     data-day={d}
+                    onPointerDownCapture={(e) => {
+                      pressedOnItem.current = !!(e.target as HTMLElement).closest("button");
+                    }}
                     onClick={(e) => handleDayColumnClick(e, d)}
                     {...taskDropHandlers({
                       over: (e) => {
@@ -745,12 +878,18 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                       }
 
                       if (item.kind === "gcal") {
+                        const movable = fine && canMoveEvent(item.event, d);
+                        const target: DragTarget = { type: "gcal", event: item.event };
+                        const dragging = drag?.started && drag.target.type === "gcal" && drag.target.event.id === item.event.id;
                         return (
                           <button
                             key={item.id}
                             type="button"
+                            data-event={item.event.id}
+                            onPointerDown={movable ? (ev) => startDrag(ev, "move", target, item.title, d, item.startMin, item.endMin) : undefined}
                             onClick={(ev) => {
                               ev.stopPropagation();
+                              if (justDragged.current) return;
                               setOpenGcal({
                                 event: item.event,
                                 dayIso: d,
@@ -765,7 +904,9 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                               width: `calc(${widthPct}% - 4px)`,
                               borderLeftColor: item.event.color || "var(--sun-strong)",
                             }}
-                            className={`absolute z-10 overflow-hidden rounded-lg border border-l-4 px-2 py-1 text-left text-[var(--navy)] transition hover:z-30 ${
+                            className={`absolute z-10 select-none overflow-hidden rounded-lg border border-l-4 px-2 py-1 text-left text-[var(--navy)] transition hover:z-30 ${
+                              movable ? "cursor-grab active:cursor-grabbing" : ""
+                            } ${dragging ? "z-40 opacity-90 shadow-lg ring-2 ring-[var(--primary)]" : ""} ${
                               item.event.hidden
                                 ? "border-dashed border-[var(--line)] bg-white/80 opacity-60 hover:opacity-90"
                                 : "border-[var(--primary-soft)] bg-[var(--primary-soft)]/95 shadow-2xs hover:bg-[var(--primary-soft)]"
@@ -781,19 +922,32 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                                 <div className="truncate text-[10.5px] text-[var(--muted)]">{range}</div>
                               </>
                             )}
+                            {movable && (
+                              <span
+                                aria-hidden
+                                data-resize
+                                title="Drag to change the length"
+                                onPointerDown={(ev) => startDrag(ev, "resize", target, item.title, d, item.startMin, item.endMin)}
+                                className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize"
+                              />
+                            )}
                           </button>
                         );
                       }
 
                       const taskCount = items.filter((i) => !i.done_at && i.block_id === item.block.id).length;
+                      const slotTarget: DragTarget = { type: "block", block: item.block };
+                      const slotDragging = drag?.started && drag.target.type === "block" && drag.target.block.id === item.block.id;
                       return (
                         <button
                           key={item.id}
                           type="button"
                           data-block={item.block.id}
                           {...dropOnBlock(item.block)}
+                          onPointerDown={fine ? (ev) => startDrag(ev, "move", slotTarget, item.title, d, item.startMin, item.endMin) : undefined}
                           onClick={(ev) => {
                             ev.stopPropagation();
+                            if (justDragged.current) return;
                             setOpenBlock(item.block);
                           }}
                           style={{
@@ -802,7 +956,9 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                             left: `calc(${leftPct}% + 2px)`,
                             width: `calc(${widthPct}% - 4px)`,
                           }}
-                          className="absolute z-10 overflow-hidden rounded-lg border border-[var(--primary-soft)] border-l-4 border-l-[var(--primary)] bg-[var(--primary-soft)]/95 px-2 py-1 text-left text-[var(--navy)] shadow-2xs transition hover:z-30 hover:bg-[var(--primary-soft)]"
+                          className={`absolute z-10 select-none overflow-hidden rounded-lg border border-[var(--primary-soft)] border-l-4 border-l-[var(--primary)] bg-[var(--primary-soft)]/95 px-2 py-1 text-left text-[var(--navy)] shadow-2xs transition hover:z-30 hover:bg-[var(--primary-soft)] ${
+                            fine ? "cursor-grab active:cursor-grabbing" : ""
+                          } ${slotDragging ? "z-40 opacity-90 shadow-lg ring-2 ring-[var(--primary)]" : ""}`}
                         >
                           {compact ? (
                             <div className="truncate text-[11px] font-semibold leading-tight">
@@ -816,6 +972,15 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                                 {taskCount > 0 ? ` · ${taskCount} task${taskCount === 1 ? "" : "s"}` : ""}
                               </div>
                             </>
+                          )}
+                          {fine && (
+                            <span
+                              aria-hidden
+                              data-resize
+                              title="Drag to change the length"
+                              onPointerDown={(ev) => startDrag(ev, "resize", slotTarget, item.title, d, item.startMin, item.endMin)}
+                              className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize"
+                            />
                           )}
                         </button>
                       );
@@ -929,6 +1094,43 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                   : `${fmtRange(openGcal.startMin, openGcal.endMin)} (${Math.round(openGcal.endMin - openGcal.startMin)}m)`}
               </p>
             </div>
+            {canMoveEvent(openGcal.event, openGcal.dayIso) && (() => {
+              const start = editTimes?.start ?? minToHHMM(openGcal.startMin);
+              const end = editTimes?.end ?? minToHHMM(openGcal.endMin);
+              const startMin = hhmmToMin(start);
+              const endMin = hhmmToMin(end);
+              const valid = endMin > startMin;
+              const changed = startMin !== openGcal.startMin || endMin !== openGcal.endMin;
+              return (
+                <form
+                  className="flex flex-wrap items-center gap-2 border-t border-[var(--line)] px-4 py-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!valid || !changed) return;
+                    const ev = openGcal;
+                    setOpenGcal(null);
+                    void applyTimes({ type: "gcal", event: ev.event }, ev.event.title,
+                      { day: ev.dayIso, startMin: ev.startMin, endMin: ev.endMin }, { day: ev.dayIso, startMin, endMin });
+                  }}
+                >
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Time</span>
+                  <input type="time" step={900} aria-label="Starts" value={start}
+                    onChange={(e) => e.target.value && setEditTimes({ start: e.target.value, end })}
+                    className="min-h-11 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 text-xs text-[var(--navy)] md:min-h-8" />
+                  <span className="text-xs text-[var(--muted)]">–</span>
+                  <input type="time" step={900} aria-label="Ends" value={end}
+                    onChange={(e) => e.target.value && setEditTimes({ start, end: e.target.value })}
+                    className="min-h-11 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 text-xs text-[var(--navy)] md:min-h-8" />
+                  {changed && (
+                    <button type="submit" disabled={!valid}
+                      className="min-h-11 rounded-lg bg-[var(--primary)] px-3 text-xs font-semibold text-white disabled:opacity-50 md:min-h-8">
+                      Save time
+                    </button>
+                  )}
+                  {!valid && <p className="w-full text-[11px] text-[var(--danger)]">The end has to be after the start.</p>}
+                </form>
+              );
+            })()}
             {/* Hide in Helm only; Google keeps the event, so free/busy is unchanged. */}
             <div className="space-y-2 border-t border-[var(--line)] px-4 py-3">
               {openGcal.event.hidden ? (

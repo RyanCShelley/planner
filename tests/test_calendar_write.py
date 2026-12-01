@@ -31,3 +31,16 @@ def test_meetings_and_other_peoples_events_are_never_deleted():
     assert not can_delete_event({"organizer": {"email": "beth@x.com"}}, "owner")  # invited copy
     assert not can_delete_event({"summary": "Beth OOO", "organizer": ME}, "reader")  # a calendar shared with me
     assert not can_delete_event({"eventType": "workingLocation", "organizer": ME}, "owner")
+
+
+def test_slot_event_is_busy_in_ryans_zone_and_marked_as_helms():
+    from api.index import is_helm_slot_event, slot_event_body
+
+    body = slot_event_body({"id": "b1", "name": "Write chapter 3", "date": "2026-12-02", "start_time": "15:00:00", "length_min": 90})
+    assert body["summary"] == "Write chapter 3"
+    assert body["start"] == {"dateTime": "2026-12-02T15:00:00", "timeZone": "America/New_York"}
+    assert body["end"] == {"dateTime": "2026-12-02T16:30:00", "timeZone": "America/New_York"}
+    assert body["transparency"] == "opaque"  # shows as busy
+    assert body["reminders"] == {"useDefault": False}
+    assert is_helm_slot_event(body)
+    assert not is_helm_slot_event({"summary": "Deep"})

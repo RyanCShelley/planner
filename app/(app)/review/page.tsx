@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useGoals, useItems, useLifePlanDocs, useMilestones, useNotes, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
-import { askHelm, fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
+import { askHelm, fetchCalendarEvents, syncSlot, type CalendarEvent } from "@/lib/integrations";
 import { Scorecard } from "@/components/review-scorecard";
 import { deleteTask, INBOX, isInbox, isSomeday, moveTask, onDay, SOMEDAY } from "@/lib/task-moves";
 import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
@@ -214,6 +214,7 @@ export default function ReviewPage() {
       .single();
     if (data) {
       await mutate(db().from("items").update({ due_date: date, block_id: data.id }).eq("id", chosen.id));
+      void syncSlot(data.id); // busy on Google Calendar too
     }
     setSelectedPileId(null);
   }
