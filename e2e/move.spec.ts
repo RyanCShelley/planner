@@ -159,7 +159,7 @@ test.describe("iPhone: swipe", () => {
     const sheet = page.getByRole("dialog", { name: `Schedule ${title}` });
     await expect(sheet).toBeVisible();
     await page.screenshot({ path: "test-results/screens/iphone-swipe-schedule.png" });
-    await sheet.getByRole("button", { name: "Tomorrow" }).click();
+    await sheet.getByRole("option", { name: /^Tomorrow/ }).click();
     await expect(page.getByRole("status").filter({ hasText: "Moved to Tomorrow" })).toBeVisible();
     await expect(row).toHaveCount(0);
     await page.getByRole("button", { name: "Undo" }).click();

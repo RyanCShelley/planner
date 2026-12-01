@@ -69,7 +69,6 @@ test("Today groups by area and keeps times on timed tasks", async ({ page }) => 
   await capture(page).getByRole("button", { name: /^Area:/ }).click();
   await capture(page).getByRole("button", { name: "Family", exact: true }).click();
   await capture(page).getByRole("button", { name: /^Schedule:/ }).click();
-  await capture(page).getByLabel("Choose time", { exact: true }).click();
   await capture(page).getByLabel("Time", { exact: true }).fill("15:30");
   await capture(page).getByRole("button", { name: "Schedule", exact: true }).click();
   await expect(page.getByText("Task scheduled for Today")).toBeVisible();
