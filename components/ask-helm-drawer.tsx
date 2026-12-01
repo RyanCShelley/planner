@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { askHelm, transcribeAudio } from "@/lib/integrations";
 import { HelmMark } from "./brand/helm-logo";
+import { HelmWorkingLabel } from "./ui/helm-working";
 
 type Message = { role: "user" | "assistant"; text: string };
 
@@ -133,8 +134,8 @@ export function AskHelmDrawer({
               {m.text}
             </div>
           ))}
-          {transcribing && <div className="text-xs text-[var(--muted)]">Transcribing voice…</div>}
-          {loading && <div className="text-xs text-[var(--muted)]">Thinking…</div>}
+          {transcribing && <div role="status" className="text-xs text-[var(--muted)]"><HelmWorkingLabel label="Transcribing voice…" /></div>}
+          {loading && <div role="status" className="text-xs text-[var(--muted)]"><HelmWorkingLabel label="Helm is thinking…" /></div>}
           <div ref={endRef} />
         </div>
 

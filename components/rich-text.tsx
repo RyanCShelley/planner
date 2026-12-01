@@ -5,6 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
 import { useEffect, useRef, useState } from "react";
 import { transcribeAudio } from "@/lib/integrations";
+import { HelmWorkingLabel } from "./ui/helm-working";
 
 /**
  * Multimodal rich-text editor (bold, italic, headings, lists, quotes, links, voice dictation, image/note chips).
@@ -215,8 +216,10 @@ function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
             : "text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--navy)]"
         }`}
       >
-        <span>🎤</span>
-        <span>{recording ? "Stop" : transcribing ? "Transcribing…" : "Voice"}</span>
+        {transcribing ? <HelmWorkingLabel label="Transcribing…" /> : <>
+          <span>🎤</span>
+          <span>{recording ? "Stop" : "Voice"}</span>
+        </>}
       </button>}
     </div>
     {linkOpen && (
