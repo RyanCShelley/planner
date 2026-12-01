@@ -88,10 +88,12 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
         />
       </label>
       <button type="button" onClick={() => onOpen(item)} aria-label={item.title} aria-describedby={[area && `${metadataId}-area`, goal && `${metadataId}-goal`, hasMetadata && metadataId].filter(Boolean).join(" ") || undefined}
-        className="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-1 text-left md:min-h-10">
-        <span className={`line-clamp-2 min-w-0 flex-1 break-words text-sm md:line-clamp-1 ${item.done_at ? "text-muted line-through" : "text-text"}`}>
+        className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-left md:min-h-10 md:py-1">
+        {/* iPhone: details always sit on a second line. Mac: they drop there only when the row is too narrow for the title. */}
+        <span className={`line-clamp-2 min-w-[min(100%,12rem)] flex-1 break-words text-sm md:line-clamp-1 ${hasMetadata || goal || area ? "max-md:basis-full" : ""} ${item.done_at ? "text-muted line-through" : "text-text"}`}>
           {item.title}{item.must && <span aria-hidden="true" className="ml-1 text-area-amber">★</span>}
         </span>
+        {(hasMetadata || goal || area) && <span className="flex shrink-0 items-center gap-2">
         {(hasMetadata || goal) && (
           <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
             {goal && (
@@ -120,6 +122,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
           </span>
         )}
         {area && <AreaPill area={area} role={role} roleOnly={hideArea} id={`${metadataId}-area`} />}
+        </span>}
       </button>
       {onSchedule && (
         <button type="button" disabled={!!busy} onClick={() => void act("schedule", () => onSchedule(item))}
