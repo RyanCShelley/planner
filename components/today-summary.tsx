@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, Inbox, ListTodo } from "lucide-react";
 import { db, useCompletedItems } from "@/lib/data";
 
@@ -12,7 +12,13 @@ function greeting(hour: number) {
 }
 
 /** Home / Today header (HELM-DESIGN.md §6): compact greeting, Capture, and real counts only. */
-export function TodaySummary({ inboxCount, openToday, overdue, dateLabel }: { inboxCount: number; openToday: number; overdue: number; dateLabel: string }) {
+export function TodaySummary({ inboxCount, openToday, overdue, dateLabel, title, showStats = true }: {
+  inboxCount: number; openToday: number; overdue: number; dateLabel: string;
+  /** The page title; Today passes its day switcher. */
+  title?: ReactNode;
+  /** The counts are about today, so they hide while another day is open. */
+  showStats?: boolean;
+}) {
   const [name, setName] = useState<string | null>(null);
   const [hello, setHello] = useState<string | null>(null);
   const { items: doneToday } = useCompletedItems(true);
@@ -34,12 +40,12 @@ export function TodaySummary({ inboxCount, openToday, overdue, dateLabel }: { in
   return (
     <div className="space-y-4">
       <div className="flex items-end justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium text-muted">{hello ? `${hello}${name ? `, ${name}` : ""} · ` : ""}{dateLabel}</p>
-          <h1 className="text-[28px] font-bold leading-9 tracking-[-0.02em] text-navy">Today</h1>
+          {title ?? <h1 className="text-[28px] font-bold leading-9 tracking-[-0.02em] text-navy">Today</h1>}
         </div>
       </div>
-      <ul className="grid grid-cols-3 gap-2 md:gap-3">
+      {showStats && <ul className="grid grid-cols-3 gap-2 md:gap-3">
         {stats.map(({ href, label, value, icon: Icon, well }) => (
           <li key={label}>
             <Link href={href} className="flex h-full flex-col gap-1.5 rounded-[var(--radius-card)] border border-line bg-white p-3 transition-colors hover:border-line-strong md:flex-row md:items-center md:gap-3 md:p-4">
@@ -53,7 +59,7 @@ export function TodaySummary({ inboxCount, openToday, overdue, dateLabel }: { in
             </Link>
           </li>
         ))}
-      </ul>
+      </ul>}
     </div>
   );
 }

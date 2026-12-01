@@ -13,8 +13,7 @@ async function organize(page: Page) {
     await route.fulfill({ json: { suggestions: body.items.map((item) => ({ id: item.id, type: "task", area: "General", project: null, est_min: 60, reason: "test" })) } });
   });
   await page.goto("/inbox");
-  await page.getByRole("button", { name: "Options" }).click();
-  await page.getByRole("button", { name: "Organize Inbox with Helm" }).click();
+  await page.getByRole("button", { name: "Organize with Helm" }).click();
 }
 
 test("a suggestion can be changed before it is applied, and the change is logged for Helm to learn from", async ({ page, context }, info) => {

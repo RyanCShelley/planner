@@ -6,8 +6,9 @@ import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { TodaySummary } from "@/components/today-summary";
+import { DaySwitcher, dayHeading } from "@/components/day-switcher";
 import { Segmented } from "@/components/ui/segmented";
-import { Moon, Plus, Sparkles } from "lucide-react";
+import { Moon, Plus, Sparkles, Sun } from "lucide-react";
 import { CloseDay, TodayThree } from "@/components/today-three";
 import { TodayDisciplines } from "@/components/disciplines";
 import { db, mutate, openAskHelm, useAreas, useDayPicks, useItems } from "@/lib/data";
@@ -22,6 +23,10 @@ export default function TodayPage() {
   const [openItem, setOpenItem] = useState<Item | null>(null);
   const [groupMode, setGroupMode] = useGroupMode("today");
   const [closing, setClosing] = useState(false);
+  // The page can show another day, so a task can be pulled forward when today's list runs out.
+  const [day, setDay] = useState(t);
+  const isToday = day === t;
+  const past = day < t;
 
   // The evening prompt links here with ?close=1.
   useEffect(() => {
@@ -41,7 +46,7 @@ export default function TodayPage() {
   const { areas } = useAreas();
   const { items } = useItems();
   // A task dragged onto the list (say, from the calendar) becomes "today, any time".
-  const todayDrop = useTaskDrop((item) => void moveTask(item, onDay(t), "Moved to Today"), { ignoreOwn: true });
+  const todayDrop = useTaskDrop((item) => void moveTask(item, onDay(day), `Moved to ${dayHeading(day)}`), { ignoreOwn: true });
 
   // Today's three sit at the top and nowhere else on the page.
   const picks = useDayPicks(t);
@@ -59,14 +64,29 @@ export default function TodayPage() {
   const openPicks = picks.filter((p) => !p.done_at);
 
   const inboxCount = useMemo(() => items.filter(isInbox).length, [items]);
-  const timed = todayItems.filter((item) => item.due_time).sort((a, b) => a.due_time!.localeCompare(b.due_time!));
-  const anytime = todayItems.filter((item) => !item.due_time);
+  const busyDays = useMemo(() => new Set(items.flatMap((i) => i.due_date ? [i.due_date] : [])), [items]);
+  // Another day shows only what is planned on it; today also shows overdue tasks and Today's three.
+  const dayItems = useMemo(() => isToday ? todayItems : items.filter((i) => !i.done_at && i.due_date === day), [isToday, todayItems, items, day]);
+  const timed = dayItems.filter((item) => item.due_time).sort((a, b) => a.due_time!.localeCompare(b.due_time!));
+  const anytime = dayItems.filter((item) => !item.due_time);
+  const pullToToday = (item: Item) => moveTask(item, onDay(t), "Moved to Today");
+  const sections = !isToday ? (
+    groupMode === "area" || past ? [{ label: past ? "Not done" : "Planned", tasks: [...timed, ...anytime] }]
+      : [{ label: "Timed", tasks: timed }, { label: "Anytime", tasks: anytime }]
+  ) : groupMode === "area" ? [
+    { label: "Overdue", tasks: overdue },
+    { label: "Today", tasks: [...timed, ...anytime] },
+  ] : [
+    { label: "Overdue", tasks: overdue },
+    { label: "Timed", tasks: timed },
+    { label: "Anytime", tasks: anytime },
+  ];
 
   async function addQuickTask(e: React.FormEvent) {
     e.preventDefault();
     const title = quickText.trim();
     if (!title) return;
-    if (await mutate(db().from("items").insert({ title, due_date: t }))) setQuickText("");
+    if (await mutate(db().from("items").insert({ title, due_date: day }))) setQuickText("");
   }
 
   return (
@@ -74,7 +94,14 @@ export default function TodayPage() {
       {/* Left pane: greeting, counts, and today's tasks */}
       <section className="flex min-h-0 flex-col lg:border-r lg:border-line">
         <div className="space-y-4 px-4 pb-2 pt-5 md:px-6 lg:pt-6">
-          <TodaySummary inboxCount={inboxCount} openToday={todayAll.length} overdue={overdueAll.length} dateLabel={fmtFullDate(t)} />
+          <TodaySummary inboxCount={inboxCount} openToday={todayAll.length} overdue={overdueAll.length} dateLabel={fmtFullDate(t)}
+            title={<DaySwitcher day={day} onChange={setDay} busyDays={busyDays} />} showStats={isToday} />
+          {!isToday && (
+            <p className="text-sm text-muted" aria-live="polite">
+              {fmtFullDate(day)} · {dayItems.length ? `${dayItems.length} open ${dayItems.length === 1 ? "task" : "tasks"}${fmtTotalMin(dayItems) ? ` · ${fmtTotalMin(dayItems)}` : ""}` : "nothing open"}
+              {dayItems.length > 0 && <> · <span className="text-navy">Use <span className="hidden md:inline">Today</span><Sun className="inline size-3.5 align-[-2px] md:hidden" aria-label="the sun" /> on a task to pull it to today.</span></>}
+            </p>
+          )}
           <div className="lg:hidden">
             <Segmented full label="Today view" value={mobileTab} onChange={switchMobileTab}
               options={[["tasks", "Tasks"], ["calendar", "Calendar"]] as const} />
@@ -90,14 +117,14 @@ export default function TodayPage() {
             <input
               value={quickText}
               onChange={(e) => setQuickText(e.target.value)}
-              aria-label="Add a task for today"
-              placeholder="Add a task for today"
+              aria-label={isToday ? "Add a task for today" : `Add a task for ${dayHeading(day)}`}
+              placeholder={isToday ? "Add a task for today" : `Add a task for ${dayHeading(day)}`}
               className="w-full bg-transparent text-sm text-navy outline-none placeholder:text-muted"
             />
           </form>
 
           <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {isToday && <div className="flex flex-wrap items-center justify-between gap-2">
               {overdueAll.length + todayAll.length > 0 ? (
                 <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-sm font-medium text-primary hover:bg-primary-soft lg:invisible"
                   onClick={() => openAskHelm("Help me plan my tasks for today.")}><Sparkles className="size-4" aria-hidden="true" />Plan today with Helm</button>
@@ -109,37 +136,33 @@ export default function TodayPage() {
                 </button>
                 <GroupToggle mode={groupMode} onChange={setGroupMode} />
               </div>
-            </div>
-            <TodayDisciplines />
-            <TodayThree day={t} picks={picks} candidates={[...overdue, ...todayItems]} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} />
+            </div>}
+            {!isToday && dayItems.length > 0 && <div className="flex justify-end"><GroupToggle mode={groupMode} onChange={setGroupMode} /></div>}
+            {isToday && <TodayDisciplines />}
+            {isToday && <TodayThree day={t} picks={picks} candidates={[...overdue, ...todayItems]} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} />}
             {/* Grouped by area, today's tasks stay in time order (timed first) so the day can still be planned. */}
-            {(groupMode === "area" ? [
-              { label: "Overdue", tasks: overdue },
-              { label: "Today", tasks: [...timed, ...anytime] },
-            ] : [
-              { label: "Overdue", tasks: overdue },
-              { label: "Timed", tasks: timed },
-              { label: "Anytime", tasks: anytime },
-            ]).filter(({ tasks }) => tasks.length > 0).map(({ label, tasks }) => (
+            {sections.filter(({ tasks }) => tasks.length > 0).map(({ label, tasks }) => (
               <section key={label} aria-label={label} className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className={`text-[15px] font-semibold ${label === "Overdue" ? "text-danger" : "text-navy"}`}>{label}</h2>
+                  <h2 className={`text-[15px] font-semibold ${label === "Overdue" || label === "Not done" ? "text-danger" : "text-navy"}`}>{label}</h2>
                   <span className="text-xs text-muted">{fmtTotalMin(tasks)}</span>
                 </div>
                 <ItemList items={tasks} areas={areas} onOpen={setOpenItem} showDate={label === "Overdue"}
                   activeId={openItem?.id} grouped={groupMode === "area" && label !== "Overdue"}
-                  scheduleLabel="Next week" onSchedule={label !== "Overdue" ? undefined : (item) => mutate(db().from("items").update({
-                    due_date: nextMonday(t), block_id: null,
-                  }).eq("id", item.id))} />
+                  {...(!isToday ? { scheduleLabel: "Today", scheduleIcon: Sun, onSchedule: pullToToday }
+                    : label === "Overdue" ? { scheduleLabel: "Next week", onSchedule: (item: Item) => mutate(db().from("items").update({
+                      due_date: nextMonday(t), block_id: null,
+                    }).eq("id", item.id)) } : {})} />
               </section>
             ))}
-            {!overdueAll.length && !todayAll.length && !picks.length && <p className="text-sm text-muted">No tasks planned for today.</p>}
-            <div id="completed-today"><CompletedTasks areas={areas} onOpen={setOpenItem} activeId={openItem?.id} todayOnly /></div>
+            {isToday && !overdueAll.length && !todayAll.length && !picks.length && <p className="text-sm text-muted">No tasks planned for today.</p>}
+            {!isToday && !dayItems.length && <p className="text-sm text-muted">{past ? `Nothing left open on ${dayHeading(day)}.` : `Nothing planned for ${dayHeading(day)} yet.`}</p>}
+            {day <= t && <div id="completed-today"><CompletedTasks key={day} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} day={day} /></div>}
           </div>
         </div>
       </section>
 
-      <DayCalendar onOpenItem={setOpenItem}
+      <DayCalendar onOpenItem={setOpenItem} anchor={day}
         className={`${mobileTab === "calendar" ? "flex" : "hidden"} h-[calc(100dvh-330px)] min-h-[460px] bg-white lg:flex lg:h-full lg:min-h-0`} />
 
       <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
