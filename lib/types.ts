@@ -29,6 +29,8 @@ export type Item = {
   /** The day this task was picked as one of Today's three, and its place (1-3). */
   picked_for?: string | null;
   pick_rank?: number | null;
+  /** Parked on purpose in Someday / Maybe; only counts while the task has no day or block. */
+  someday?: boolean;
   done_at: string | null;
   created_at: string;
 };

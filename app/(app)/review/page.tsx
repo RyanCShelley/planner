@@ -7,12 +7,14 @@ import { db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useGoals, us
 import { addDays, today } from "@/lib/dates";
 import { askHelm, fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import { Scorecard } from "@/components/review-scorecard";
+import { deleteTask, INBOX, isInbox, isSomeday, moveTask, onDay, SOMEDAY } from "@/lib/task-moves";
 import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
 
 const STEPS = [
   "Last Week's Scorecard",
   "Life Plan & Resolutions",
   "Gather Loose Ends",
+  "Process Inbox",
   "Process Notes",
   "Past Meetings",
   "Upcoming Meetings",
@@ -87,9 +89,10 @@ function MeetingRow({ event, label, verb }: { event: CalendarEvent; label: strin
 
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const HOURS = ["6 AM", "7 AM", "8 AM", "9 AM", "10 AM", "11 AM", "12 PM", "1 PM", "2 PM", "3 PM", "4 PM", "5 PM"];
-const STORAGE_KEY = "helm:review:step:v2";
-// Reviews paused before the scorecard became step 1 (B8) stored the old numbering.
+const STORAGE_KEY = "helm:review:step:v3";
+// Older paused reviews used other numbering: v1 had no scorecard (B8), v2 had no Process Inbox step.
 const OLD_STORAGE_KEY = "helm:review:step";
+const V2_STORAGE_KEY = "helm:review:step:v2";
 
 export default function ReviewPage() {
   const [step, setStep] = useState(1);
@@ -119,7 +122,13 @@ export default function ReviewPage() {
     const old = window.localStorage.getItem(OLD_STORAGE_KEY);
     if (old) {
       window.localStorage.removeItem(OLD_STORAGE_KEY);
-      if (!window.localStorage.getItem(STORAGE_KEY)) window.localStorage.setItem(STORAGE_KEY, String(Number(old) + 1));
+      if (!window.localStorage.getItem(V2_STORAGE_KEY)) window.localStorage.setItem(V2_STORAGE_KEY, String(Number(old) + 1));
+    }
+    const v2 = window.localStorage.getItem(V2_STORAGE_KEY);
+    if (v2) {
+      window.localStorage.removeItem(V2_STORAGE_KEY);
+      const n2 = Number(v2);
+      if (!window.localStorage.getItem(STORAGE_KEY)) window.localStorage.setItem(STORAGE_KEY, String(n2 >= 4 ? n2 + 1 : n2));
     }
     const n = Number(window.localStorage.getItem(STORAGE_KEY));
     if (n >= 1 && n <= STEPS.length) setStep(n);
@@ -141,8 +150,10 @@ export default function ReviewPage() {
   }, [t, nextSun]);
 
   const openItems = useMemo(() => items.filter((i) => !i.done_at), [items]);
-  const inboxItems = useMemo(() => openItems.filter((i) => !i.due_date && !i.block_id), [openItems]);
-  const unscheduledItems = useMemo(() => openItems.filter((i) => !i.due_date && i.area_id), [openItems]);
+  const inboxItems = useMemo(() => openItems.filter(isInbox), [openItems]);
+  const somedayItems = useMemo(() => openItems.filter(isSomeday), [openItems]);
+  // The planning pile: unscheduled work with an area, not parked in Someday / Maybe.
+  const unscheduledItems = useMemo(() => openItems.filter((i) => !i.due_date && !i.block_id && !i.someday && i.area_id), [openItems]);
   const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
 
   const resDoc = docs.find((d) => d.slug === "resolutions");
@@ -391,9 +402,50 @@ export default function ReviewPage() {
           )}
 
           {step === 4 && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xl font-semibold text-[var(--navy)]">4. Process Inbox</h2>
+                <Link href="/inbox" className="text-xs font-medium text-[var(--primary)]">
+                  Open Inbox →
+                </Link>
+              </div>
+              <p className="text-sm text-[var(--muted)]">Decide each one: plan it for next week, park it in Someday / Maybe, or let it go.</p>
+              {inboxItems.length === 0 ? (
+                <p className="text-sm text-[var(--muted)]">Inbox is clear.</p>
+              ) : (
+                inboxItems.map((i) => (
+                  <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] px-4 py-3 text-sm">
+                    <div className="min-w-0 font-medium text-[var(--navy)]">{i.title}</div>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => moveTask(i, onDay(nextMon), "Planned for next week")}
+                        className="rounded-lg bg-[var(--primary)] px-3 py-1 text-xs font-medium text-white"
+                      >
+                        Next Week
+                      </button>
+                      <button
+                        onClick={() => moveTask(i, SOMEDAY)}
+                        className="rounded-lg border border-[var(--line)] px-3 py-1 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
+                      >
+                        Someday
+                      </button>
+                      <button
+                        onClick={() => deleteTask(i)}
+                        className="rounded-lg border border-[var(--line)] px-2.5 py-1 text-xs text-[var(--danger)]"
+                      >
+                        Discard
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {step === 5 && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xl font-semibold text-[var(--navy)]">4. Process Notes for Missed Actions</h2>
+                <h2 className="text-xl font-semibold text-[var(--navy)]">5. Process Notes for Missed Actions</h2>
                 <button
                   onClick={scanNotes}
                   disabled={scanning}
@@ -440,9 +492,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 5 && (
+          {step === 6 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">5. Past Week’s Meetings</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">6. Past Week’s Meetings</h2>
               {pastEvents.length === 0 ? (
                 <p className="text-sm text-[var(--muted)]">No meetings with other people in the last 7 days.</p>
               ) : (
@@ -451,9 +503,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 6 && (
+          {step === 7 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">6. Upcoming Meetings</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">7. Upcoming Meetings</h2>
               {nextEvents.length === 0 ? (
                 <p className="text-sm text-[var(--muted)]">No meetings with other people between now and the end of next week.</p>
               ) : (
@@ -462,9 +514,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 7 && (
+          {step === 8 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">7. Review Projects</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">8. Review Projects</h2>
               {activeProjects.map((p) => {
                 // Milestones are fixed goalposts; use the project goal's where it has any, else done/total actions.
                 const goalId = goals.find((g) => g.project_id === p.id)?.id;
@@ -502,13 +554,13 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 8 && (
+          {step === 9 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">8. Someday / Maybe</h2>
-              {unscheduledItems.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">No parked items.</p>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">9. Someday / Maybe</h2>
+              {somedayItems.length === 0 ? (
+                <p className="text-sm text-[var(--muted)]">Nothing parked. Mark a task Someday / Maybe from its row menu or the Process Inbox step.</p>
               ) : (
-                unscheduledItems.map((i) => {
+                somedayItems.map((i) => {
                   const daysOld = Math.max(0, Math.round((Date.now() - new Date(i.created_at).getTime()) / 86400000));
                   return (
                     <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] px-4 py-3 text-sm">
@@ -518,13 +570,19 @@ export default function ReviewPage() {
                       </div>
                       <div className="flex gap-1.5">
                         <button
-                          onClick={() => mutate(db().from("items").update({ due_date: nextMon }).eq("id", i.id))}
+                          onClick={() => moveTask(i, { ...onDay(nextMon), someday: false }, "Planned for next week")}
                           className="rounded-lg bg-[var(--primary)] px-3 py-1 text-xs font-medium text-white"
                         >
                           Activate This Week
                         </button>
                         <button
-                          onClick={() => mutate(db().from("items").delete().eq("id", i.id))}
+                          onClick={() => moveTask(i, INBOX)}
+                          className="rounded-lg border border-[var(--line)] px-3 py-1 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
+                        >
+                          Back to Inbox
+                        </button>
+                        <button
+                          onClick={() => deleteTask(i)}
                           className="rounded-lg border border-[var(--line)] px-2.5 py-1 text-xs text-[var(--danger)]"
                         >
                           Discard
@@ -537,10 +595,10 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 9 && (
+          {step === 10 && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xl font-semibold text-[var(--navy)]">9. Chunk &amp; Calendar (Mon–Sun)</h2>
+                <h2 className="text-xl font-semibold text-[var(--navy)]">10. Chunk &amp; Calendar (Mon–Sun)</h2>
                 <button
                   onClick={() =>
                     openAskHelm(
@@ -580,9 +638,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 10 && (
+          {step === 11 && (
             <div className="space-y-4">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">10. Full Week &amp; Launch (Mon–Sun)</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">11. Full Week &amp; Launch (Mon–Sun)</h2>
               {renderWeekGrid(false)}
               <div className="flex justify-end">
                 <Link
