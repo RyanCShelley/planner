@@ -154,3 +154,21 @@ export type LifePlanDoc = {
 
 export type GoalActivity = { goal_id: string; last_done_at: string };
 export type Review = { id: string; week_start: string; summary: string | null; notes: string | null };
+
+export type TriageProfile = {
+  id: string;
+  version: number;
+  rules: string[];
+  status: "draft" | "approved" | "discarded";
+  source: "auto" | "edited";
+  decisions: number;
+  created_at: string;
+  approved_at: string | null;
+};
+
+/** One logged Organize decision: Helm's guess and what was applied (names, as the model reads them). */
+export type TriageDecision = { type?: string; area?: string | null; target?: string | null; est_min?: number | null };
+export type TriageFeedback = { id: string; title: string; suggested: TriageDecision; chosen: TriageDecision; edited: boolean; created_at: string };
+
+/** Settings → Instructions / Context: what every Helm AI call reads (see guidance_block in api/index.py). */
+export type HelmContext = { id: string; kind: "instructions" | "doc"; title: string; body: string; enabled: boolean; created_at: string; updated_at: string };

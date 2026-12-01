@@ -57,3 +57,12 @@ def test_reminders_need_the_cron_secret(monkeypatch):
     client = TestClient(app)
     assert client.get("/api/push/reminders").status_code == 401
     assert client.get("/api/push/reminders", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_profile_refresh_job_needs_the_cron_secret(monkeypatch):
+    monkeypatch.setenv("CRON_SECRET", "s3cret")
+    client = TestClient(app)
+    assert client.get("/api/cron/triage-profiles").status_code == 401
+    assert client.get("/api/cron/triage-profiles", headers={"Authorization": "Bearer nope"}).status_code == 401
+    # The manual refresh is per user: no token, no call.
+    assert client.post("/api/ai/triage-profile/refresh").status_code == 401
