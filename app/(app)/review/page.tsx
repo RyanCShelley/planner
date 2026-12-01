@@ -31,6 +31,59 @@ function mondayOfWeek(iso: string): string {
 }
 
 
+/** "Tue, Nov 24 · 10:00 AM" in the viewer's own time zone. */
+function meetingWhen(iso: string): string {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${day} · ${time}`;
+}
+
+/** Real meetings only, one row per meeting even when it sits on several calendars, oldest first. */
+function onlyMeetings(events: CalendarEvent[], from: Date, to: Date): CalendarEvent[] {
+  const seen = new Set<string>();
+  return events
+    .filter((e) => e.meeting && new Date(e.start) >= from && new Date(e.start) < to)
+    .filter((e) => {
+      const key = `${e.title}|${e.start}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+
+function MeetingRow({ event, label, verb }: { event: CalendarEvent; label: string; verb: string }) {
+  const [state, setState] = useState<"idle" | "saving" | "added">("idle");
+  async function add() {
+    setState("saving");
+    const when = new Date(event.start).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const ok = await mutate(db().from("items").insert({ title: `${verb}: ${event.title} (${when})` }));
+    setState(ok ? "added" : "idle");
+  }
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] px-4 py-3 text-sm">
+      <div className="min-w-0">
+        <div className="truncate font-medium text-[var(--navy)]">{event.title}</div>
+        <div className="text-xs text-[var(--muted)]">{meetingWhen(event.start)}</div>
+      </div>
+      {state === "added" ? (
+        <Link href="/inbox" className="shrink-0 rounded-lg px-3 py-1 text-xs font-medium text-[var(--primary)] hover:bg-[var(--primary-soft)]">
+          ✓ Added to Inbox
+        </Link>
+      ) : (
+        <button
+          onClick={add}
+          disabled={state === "saving"}
+          className="shrink-0 rounded-lg border border-[var(--line)] px-3 py-1 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)] disabled:opacity-50"
+        >
+          {state === "saving" ? "Adding…" : label}
+        </button>
+      )}
+    </div>
+  );
+}
+
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const HOURS = ["6 AM", "7 AM", "8 AM", "9 AM", "10 AM", "11 AM", "12 PM", "1 PM", "2 PM", "3 PM", "4 PM", "5 PM"];
 const STORAGE_KEY = "helm:review:step:v2";
@@ -71,10 +124,20 @@ export default function ReviewPage() {
     if (n >= 1 && n <= STEPS.length) setStep(n);
   }, []);
 
+  // Past: the last 7 days up to now. Upcoming: from now through the end of next week.
   useEffect(() => {
-    fetchCalendarEvents(addDays(t, -7), t).then((r) => setPastEvents(r.events)).catch(() => {});
-    fetchCalendarEvents(nextMon, nextSun).then((r) => setNextEvents(r.events)).catch(() => {});
-  }, [t, nextMon, nextSun]);
+    const now = new Date();
+    const [y, m, d] = t.split("-").map(Number);
+    const weekAgo = new Date(y, m - 1, d - 7);
+    const [ny, nm, nd] = nextSun.split("-").map(Number);
+    const afterNextSun = new Date(ny, nm - 1, nd + 1);
+    fetchCalendarEvents(addDays(t, -7), t)
+      .then((r) => setPastEvents(onlyMeetings(r.events, weekAgo, now)))
+      .catch(() => {});
+    fetchCalendarEvents(t, nextSun)
+      .then((r) => setNextEvents(onlyMeetings(r.events, now, afterNextSun)))
+      .catch(() => {});
+  }, [t, nextSun]);
 
   const openItems = useMemo(() => items.filter((i) => !i.done_at), [items]);
   const inboxItems = useMemo(() => openItems.filter((i) => !i.due_date && !i.block_id), [openItems]);
@@ -380,19 +443,9 @@ export default function ReviewPage() {
             <div className="space-y-3">
               <h2 className="text-xl font-semibold text-[var(--navy)]">5. Past Week’s Meetings</h2>
               {pastEvents.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">No past Google Calendar meetings loaded.</p>
+                <p className="text-sm text-[var(--muted)]">No meetings with other people in the last 7 days.</p>
               ) : (
-                pastEvents.map((e) => (
-                  <div key={e.id} className="flex items-center justify-between rounded-xl border border-[var(--line)] px-4 py-3 text-sm">
-                    <span className="font-medium text-[var(--navy)]">{e.title}</span>
-                    <button
-                      onClick={() => mutate(db().from("items").insert({ title: `Follow up: ${e.title}` }))}
-                      className="rounded-lg border border-[var(--line)] px-3 py-1 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
-                    >
-                      + Add Follow-up
-                    </button>
-                  </div>
-                ))
+                pastEvents.map((e) => <MeetingRow key={e.id} event={e} label="+ Add Follow-up" verb="Follow up" />)
               )}
             </div>
           )}
@@ -401,19 +454,9 @@ export default function ReviewPage() {
             <div className="space-y-3">
               <h2 className="text-xl font-semibold text-[var(--navy)]">6. Upcoming Meetings</h2>
               {nextEvents.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">No upcoming Google Calendar meetings loaded.</p>
+                <p className="text-sm text-[var(--muted)]">No meetings with other people between now and the end of next week.</p>
               ) : (
-                nextEvents.map((e) => (
-                  <div key={e.id} className="flex items-center justify-between rounded-xl border border-[var(--line)] px-4 py-3 text-sm">
-                    <span className="font-medium text-[var(--navy)]">{e.title}</span>
-                    <button
-                      onClick={() => mutate(db().from("items").insert({ title: `Prep: ${e.title}` }))}
-                      className="rounded-lg bg-[var(--primary)] px-3 py-1 text-xs font-medium text-white"
-                    >
-                      + Add Prep Task
-                    </button>
-                  </div>
-                ))
+                nextEvents.map((e) => <MeetingRow key={e.id} event={e} label="+ Add Prep Task" verb="Prep" />)
               )}
             </div>
           )}

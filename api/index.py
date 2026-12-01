@@ -354,6 +354,23 @@ def _refresh_google_token(c: httpx.Client, integration: dict) -> str:
     return new_token
 
 
+def is_meeting(e: dict) -> bool:
+    """A real meeting: a timed, regular event with at least one other person, that I have not declined.
+
+    Leaves out all-day items, out-of-office / focus time / working location entries, and solo
+    blocks (Deep, Email, Lunch...) that have no other attendees.
+    """
+    if "date" in (e.get("start") or {}):
+        return False
+    if (e.get("eventType") or "default") != "default":
+        return False
+    attendees = e.get("attendees") or []
+    me = next((a for a in attendees if a.get("self")), None)
+    if me and me.get("responseStatus") == "declined":
+        return False
+    return any(not a.get("self") and not a.get("resource") for a in attendees)
+
+
 @app.get("/api/calendar/events")
 def calendar_events(
     start: str = Query(..., description="ISO date YYYY-MM-DD"),
@@ -431,6 +448,7 @@ def calendar_events(
                         "all_day": "date" in e.get("start", {}),
                         "calendar_name": cal_name,
                         "color": cal_color,
+                        "meeting": is_meeting(e),
                     }
                 )
 
