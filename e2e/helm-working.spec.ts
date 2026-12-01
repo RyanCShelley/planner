@@ -30,8 +30,7 @@ test("Organize Inbox shows a moving Helm banner with a running timer until sugge
 
   await page.goto("/inbox");
   await addToInbox(page, title);
-  await page.getByRole("button", { name: "Options" }).click();
-  await page.getByRole("button", { name: "Organize Inbox with Helm" }).click();
+  await page.getByRole("button", { name: "Organize with Helm" }).click();
 
   const banner = page.getByRole("status").filter({ hasText: "Helm is organizing tasks…" });
   await expect(banner).toBeVisible();
@@ -72,8 +71,7 @@ test.describe("reduced motion", () => {
 
     await page.goto("/inbox");
     await addToInbox(page, title);
-    await page.getByRole("button", { name: "Options" }).click();
-    await page.getByRole("button", { name: "Organize Inbox with Helm" }).click();
+    await page.getByRole("button", { name: "Organize with Helm" }).click();
 
     const banner = page.getByRole("status").filter({ hasText: "Helm is organizing tasks…" });
     await expect(banner).toBeVisible();
