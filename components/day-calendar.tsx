@@ -2,16 +2,19 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BlockSheet } from "@/components/block-sheet";
-import { db, mutate, openAskHelm, useAreas, useBlocks, useItems } from "@/lib/data";
+import { db, mutate, openAskHelm, useAreas, useBlocks, useCalendarHides, useItems } from "@/lib/data";
+import { hideFor, visibleEvents } from "@/lib/calendar-visibility";
+import { Eye, EyeOff } from "lucide-react";
 import { addDays, today } from "@/lib/dates";
-import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
+import { connectGoogleCalendar, deleteCalendarEvent, fetchCalendarEvents, moveCalendarEvent, type CalendarEvent } from "@/lib/integrations";
 import { atTime, describe, moveTask, taskDragProps, taskDropHandlers } from "@/lib/task-moves";
 import { useFinePointer } from "@/lib/use-media-query";
 import { initialWheel, touchStep, wheelStep } from "@/lib/day-swipe";
-import type { Block, Item, Part } from "@/lib/types";
+import type { Block, CalendarHide, Item, Part } from "@/lib/types";
 
 const HOUR_PX = 64; // Exact scale: 64px per hour => 1536px for 24h
 const TOTAL_PX = 24 * HOUR_PX;
+const hideChip = "min-h-11 rounded-full border border-[var(--line)] bg-white px-3 text-xs font-medium text-[var(--navy)] hover:bg-[var(--surface-muted)] md:min-h-8";
 
 const PARTS: { id: Part; label: string }[] = [
   { id: "morning", label: "Morning" },
@@ -20,9 +23,12 @@ const PARTS: { id: Part; label: string }[] = [
 ];
 
 type PositionedItem =
-  | { kind: "gcal"; id: string; title: string; startMin: number; endMin: number; event: CalendarEvent }
+  | { kind: "gcal"; id: string; title: string; startMin: number; endMin: number; event: ShownEvent }
   | { kind: "block"; id: string; title: string; startMin: number; endMin: number; block: Block }
   | { kind: "task"; id: string; title: string; startMin: number; endMin: number; item: Item };
+
+/** A Google event as drawn; `hidden` = drawn only because "Show hidden" is on. */
+type ShownEvent = CalendarEvent & { hidden?: boolean };
 
 type LaidOutItem = PositionedItem & { col: number; totalCols: number };
 
@@ -187,9 +193,14 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
   const [daySpan, setDaySpan] = useState<1 | 3 | 5>(3);
   const [calMode, setCalMode] = useState<"agenda" | "24h" | "slots">("24h");
   const [openBlock, setOpenBlock] = useState<Block | null>(null);
-  const [openGcal, setOpenGcal] = useState<{ event: CalendarEvent; dayIso: string; startMin: number; endMin: number } | null>(null);
+  const [openGcal, setOpenGcal] = useState<{ event: ShownEvent; dayIso: string; startMin: number; endMin: number } | null>(null);
   const [gcalEvents, setGcalEvents] = useState<CalendarEvent[]>([]);
-  const [slotDraft, setSlotDraft] = useState<{ date: string; startTime: string } | null>(null);
+  const [showHidden, setShowHidden] = useState(false);
+  // Whether Helm may change Google events (the newer sign-in); null until the first load.
+  const [canWrite, setCanWrite] = useState<boolean | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  // sourceEventId: the Google event this slot takes over (Manage as Helm Slot).
+  const [slotDraft, setSlotDraft] = useState<{ date: string; startTime: string; sourceEventId?: string } | null>(null);
   const [slotTitle, setSlotTitle] = useState("Focus Slot");
   const [slotLen, setSlotLen] = useState(60);
   const [slotAreaId, setSlotAreaId] = useState("");
@@ -271,11 +282,16 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
   const { areas } = useAreas();
   const { items } = useItems();
   const { blocks } = useBlocks(days[0], days[days.length - 1]);
+  const { hides, takenOver } = useCalendarHides();
+  const shown = useMemo(() => visibleEvents(gcalEvents, hides, takenOver, showHidden), [gcalEvents, hides, takenOver, showHidden]);
   const todayItems = useMemo(() => items.filter((i) => !i.done_at && i.due_date === t), [items, t]);
 
   useEffect(() => {
     fetchCalendarEvents(days[0], addDays(days[days.length - 1], 1))
-      .then((res) => setGcalEvents(res.events))
+      .then((res) => {
+        setGcalEvents(res.events);
+        if (res.connected) setCanWrite(res.can_write ?? false);
+      })
       .catch(() => {});
   }, [days]);
 
@@ -294,12 +310,12 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
   }, [calMode]);
 
   const allDayByDay = useMemo(() => {
-    const map: Record<string, CalendarEvent[]> = {};
+    const map: Record<string, ShownEvent[]> = {};
     for (const d of days) {
-      map[d] = gcalEvents.filter((e) => e.all_day && e.start?.startsWith(d));
+      map[d] = shown.events.filter((e) => e.all_day && e.start?.startsWith(d));
     }
     return map;
-  }, [days, gcalEvents]);
+  }, [days, shown]);
 
   const hasAnyAllDay = days.some((d) => (allDayByDay[d]?.length ?? 0) > 0);
 
@@ -307,7 +323,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     const map: Record<string, LaidOutItem[]> = {};
     for (const d of days) {
       const list: PositionedItem[] = [];
-      for (const ev of gcalEvents) {
+      for (const ev of shown.events) {
         const bounds = gcalEventBounds(ev, d);
         if (bounds) {
           list.push({ kind: "gcal", id: `gcal-${ev.id}-${d}`, title: ev.title, ...bounds, event: ev });
@@ -329,7 +345,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
       map[d] = layoutDayItems(list);
     }
     return map;
-  }, [days, gcalEvents, blocks, items]);
+  }, [days, shown, blocks, items]);
 
   /** Minute of the day under the pointer in a 24-hour column, snapped to 15 minutes. */
   function minuteAt(e: React.DragEvent | React.MouseEvent) {
@@ -342,8 +358,8 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     drop: (item) => void moveTask(item, { block_id: block.id, due_date: block.date, due_time: null }, `Added to ${block.name}`),
   });
 
-  function openSlotPopover(date: string, startMin: number, presetTitle = "Focus Slot", presetLen = 60) {
-    setSlotDraft({ date, startTime: minToHHMM(startMin) });
+  function openSlotPopover(date: string, startMin: number, presetTitle = "Focus Slot", presetLen = 60, sourceEventId?: string) {
+    setSlotDraft({ date, startTime: minToHHMM(startMin), sourceEventId });
     setSlotTitle(presetTitle);
     setSlotLen(presetLen);
     setSlotAreaId("");
@@ -363,15 +379,49 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
         length_min: slotLen,
         start_time: `${slotDraft.startTime}:00`,
         area_id: slotAreaId || null,
+        source_event_id: slotDraft.sourceEventId ?? null,
       })
       .select("id")
       .single();
+    // Taking over a Google event under a new name renames it on Google too, so both say the same thing.
+    const source = slotDraft.sourceEventId ? gcalEvents.find((ev) => ev.id === slotDraft.sourceEventId) : undefined;
+    const name = slotTitle.trim() || "Focus Slot";
+    if (data && source?.can_edit && canWrite && name !== source.title) {
+      void moveCalendarEvent(source.id, slotDraft.date, slotDraft.startTime, slotLen, name);
+    }
     if (data && slotTaskIds.size > 0) {
       await mutate(db().from("items").update({ block_id: data.id, due_date: slotDraft.date }).in("id", [...slotTaskIds]));
     } else {
       await mutate(Promise.resolve({ error: null }));
     }
     setSlotDraft(null);
+  }
+
+  /** Hide a Google event in Helm only (one occurrence, its series, or its whole calendar). Google is untouched. */
+  async function hideEvent(ev: CalendarEvent, scope: CalendarHide["scope"]) {
+    const key = scope === "event" ? ev.id : scope === "series" ? ev.series_id : ev.calendar_id;
+    if (!key) return;
+    const label = scope === "calendar" ? ev.calendar_name ?? "Calendar" : ev.title;
+    setOpenGcal(null);
+    await mutate(db().from("calendar_hides").upsert({ scope, key, label }, { onConflict: "user_id,scope,key", ignoreDuplicates: true }));
+  }
+
+  /** Delete one of my own solo events from Google (asks once first; Google can't undo it from Helm). */
+  async function deleteEvent(ev: CalendarEvent) {
+    if (!confirmDelete) return setConfirmDelete(true);
+    setConfirmDelete(false);
+    const res = await deleteCalendarEvent(ev.id);
+    if (res === "needs_write") return setCanWrite(false);
+    if (res === "ok") {
+      setOpenGcal(null);
+      setGcalEvents((list) => list.filter((e) => e.id !== ev.id));
+    }
+  }
+
+  async function unhideEvent(ev: CalendarEvent) {
+    const rule = hideFor(ev, hides);
+    setOpenGcal(null);
+    if (rule) await mutate(db().from("calendar_hides").delete().eq("id", rule.id));
   }
 
   function handleDayColumnClick(e: React.MouseEvent<HTMLDivElement>, date: string) {
@@ -417,6 +467,19 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
             >
               ›
             </button>
+            {(shown.hiddenCount > 0 || showHidden) && (
+              <button
+                type="button"
+                onClick={() => setShowHidden((v) => !v)}
+                aria-pressed={showHidden}
+                aria-label={showHidden ? "Hide hidden" : `${shown.hiddenCount} hidden`}
+                title={showHidden ? "Stop showing the Google events you hid" : `Show the ${shown.hiddenCount} Google events you hid in Helm`}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 whitespace-nowrap rounded-[var(--radius-control)] px-2 text-xs font-medium text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--navy)] aria-pressed:bg-[var(--primary-soft)] aria-pressed:text-[var(--navy)] md:min-h-9 md:min-w-9"
+              >
+                {showHidden ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
+                {!showHidden && <span aria-hidden>{shown.hiddenCount}</span>}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
@@ -509,12 +572,16 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
             {days.map((d) => (
               <div key={d} className="space-y-1 border-l border-[var(--line)] px-1">
                 {(allDayByDay[d] ?? []).map((e) => (
-                  <div
+                  <button
+                    type="button"
                     key={e.id}
-                    className="truncate rounded bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--navy)]"
+                    onClick={() => setOpenGcal({ event: e, dayIso: d, startMin: 0, endMin: 1440 })}
+                    className={`block w-full truncate rounded bg-[var(--primary-soft)] px-2 py-0.5 text-left text-[11px] font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]/70 ${
+                      e.hidden ? "border border-dashed border-[var(--line)] bg-transparent opacity-60" : ""
+                    }`}
                   >
                     {e.title}
-                  </div>
+                  </button>
                 ))}
               </div>
             ))}
@@ -527,12 +594,12 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
             {days.map((day) => {
               const entries = [
                 ...(allDayByDay[day] ?? []).map((event) => ({
-                  key: `all-${event.id}`, title: event.title, minute: -1, type: "All day",
+                  key: `all-${event.id}`, title: event.title, minute: -1, type: event.hidden ? "All day · Hidden" : "All day",
                   open: () => setOpenGcal({ event, dayIso: day, startMin: 0, endMin: 1440 }),
                 })),
                 ...(laidOutByDay[day] ?? []).flatMap((entry) => entry.kind === "task" ? [] : [{
                   key: entry.id, title: entry.title, minute: entry.startMin,
-                  type: entry.kind === "gcal" ? "Calendar" : "Focus Slot",
+                  type: entry.kind === "gcal" ? (entry.event.hidden ? "Calendar · Hidden" : "Calendar") : "Focus Slot",
                   open: () => entry.kind === "gcal"
                     ? setOpenGcal({ event: entry.event, dayIso: day, startMin: entry.startMin, endMin: entry.endMin })
                     : setOpenBlock(entry.block),
@@ -698,7 +765,11 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                               width: `calc(${widthPct}% - 4px)`,
                               borderLeftColor: item.event.color || "var(--sun-strong)",
                             }}
-                            className="absolute z-10 overflow-hidden rounded-lg border border-[var(--primary-soft)] border-l-4 bg-[var(--primary-soft)]/95 px-2 py-1 text-left text-[var(--navy)] shadow-2xs transition hover:z-30 hover:bg-[var(--primary-soft)]"
+                            className={`absolute z-10 overflow-hidden rounded-lg border border-l-4 px-2 py-1 text-left text-[var(--navy)] transition hover:z-30 ${
+                              item.event.hidden
+                                ? "border-dashed border-[var(--line)] bg-white/80 opacity-60 hover:opacity-90"
+                                : "border-[var(--primary-soft)] bg-[var(--primary-soft)]/95 shadow-2xs hover:bg-[var(--primary-soft)]"
+                            }`}
                           >
                             {compact ? (
                               <div className="truncate text-[11px] font-semibold leading-tight">
@@ -832,7 +903,10 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
       {openGcal && (
         <div
           className="fixed inset-0 z-50 grid place-items-center bg-[var(--navy)]/35 p-4"
-          onClick={() => setOpenGcal(null)}
+          onClick={() => {
+            setOpenGcal(null);
+            setConfirmDelete(false);
+          }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -849,29 +923,110 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
             <div className="space-y-2 p-4">
               <h3 className="text-base font-semibold text-[var(--navy)]">{openGcal.event.title}</h3>
               <p className="text-xs text-[var(--muted)]">
-                {fmtFullDate(openGcal.dayIso)} · {fmtRange(openGcal.startMin, openGcal.endMin)} (
-                {Math.round(openGcal.endMin - openGcal.startMin)}m)
+                {fmtFullDate(openGcal.dayIso)} ·{" "}
+                {openGcal.event.all_day
+                  ? "All day"
+                  : `${fmtRange(openGcal.startMin, openGcal.endMin)} (${Math.round(openGcal.endMin - openGcal.startMin)}m)`}
               </p>
             </div>
+            {/* Hide in Helm only; Google keeps the event, so free/busy is unchanged. */}
+            <div className="space-y-2 border-t border-[var(--line)] px-4 py-3">
+              {openGcal.event.hidden ? (
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-[var(--muted)]">
+                    Hidden in Helm{(() => {
+                      const rule = hideFor(openGcal.event, hides);
+                      return rule?.scope === "calendar" ? ` (all of ${rule.label ?? "this calendar"})` : rule?.scope === "series" ? " (every occurrence)" : "";
+                    })()}.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void unhideEvent(openGcal.event)}
+                    className="min-h-11 shrink-0 rounded-lg border border-[var(--line)] bg-white px-3 text-xs font-medium text-[var(--navy)] hover:bg-[var(--surface-muted)] md:min-h-8"
+                  >
+                    Unhide
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Hide in Helm</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" onClick={() => void hideEvent(openGcal.event, "event")} className={hideChip}>
+                      This one
+                    </button>
+                    {openGcal.event.series_id && (
+                      <button type="button" onClick={() => void hideEvent(openGcal.event, "series")} className={hideChip}>
+                        Every occurrence
+                      </button>
+                    )}
+                    {openGcal.event.calendar_id && !openGcal.event.calendar_primary && (
+                      <button type="button" onClick={() => void hideEvent(openGcal.event, "calendar")} className={`${hideChip} max-w-full truncate`}>
+                        All from {openGcal.event.calendar_name || "this calendar"}
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--muted)]">Stays on Google Calendar, so you still show as busy.</p>
+                </>
+              )}
+            </div>
+            {openGcal.event.can_delete && (
+              <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] px-4 py-3">
+                {canWrite === false ? (
+                  <>
+                    <p className="text-xs text-[var(--muted)]">To delete or move your events, let Helm edit your Google Calendar.</p>
+                    <button
+                      type="button"
+                      onClick={() => void connectGoogleCalendar()}
+                      className="min-h-11 shrink-0 rounded-lg border border-[var(--primary)] bg-white px-3 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary-soft)] md:min-h-8"
+                    >
+                      Allow editing
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs text-[var(--muted)]">
+                      {confirmDelete
+                        ? openGcal.event.series_id ? "Delete this occurrence from Google Calendar?" : "Delete it from Google Calendar?"
+                        : "Your own event, with nobody else invited."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void deleteEvent(openGcal.event)}
+                      className={`min-h-11 shrink-0 rounded-lg px-3 text-xs font-semibold md:min-h-8 ${
+                        confirmDelete ? "bg-[var(--danger)] text-white" : "border border-[var(--line)] bg-white text-[var(--danger)] hover:bg-[var(--surface-muted)]"
+                      }`}
+                    >
+                      {confirmDelete ? "Yes, delete" : "Delete from Google"}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
             <div className="flex items-center justify-end gap-2 border-t border-[var(--line)] bg-[var(--surface)] px-4 py-3">
               <button
                 type="button"
-                onClick={() => setOpenGcal(null)}
+                onClick={() => {
+                  setOpenGcal(null);
+                  setConfirmDelete(false);
+                }}
                 className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--text)]"
               >
                 Close
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const ev = openGcal;
-                  setOpenGcal(null);
-                  openSlotPopover(ev.dayIso, ev.startMin, ev.event.title, Math.max(15, Math.round(ev.endMin - ev.startMin)));
-                }}
-                className="rounded-lg bg-[var(--primary)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--primary-hover)]"
-              >
-                + Manage as Helm Slot
-              </button>
+              {!openGcal.event.all_day && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ev = openGcal;
+                    setOpenGcal(null);
+                    openSlotPopover(ev.dayIso, ev.startMin, ev.event.title, Math.max(15, Math.round(ev.endMin - ev.startMin)), ev.event.id);
+                  }}
+                  title="Replaces this event in Helm with a Helm slot. Google keeps the event, so you still show as busy."
+                  className="rounded-lg bg-[var(--primary)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--primary-hover)]"
+                >
+                  + Manage as Helm Slot
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -889,12 +1044,17 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
             className="w-full max-w-sm overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-muted)] px-4 py-3">
-              <span className="text-xs font-semibold text-[var(--navy)]">{fmtFullDate(slotDraft.date)} · New Slot</span>
+              <span className="text-xs font-semibold text-[var(--navy)]">{fmtFullDate(slotDraft.date)} · {slotDraft.sourceEventId ? "Take over event" : "New Slot"}</span>
               <button type="button" onClick={() => setSlotDraft(null)} className="text-xs text-[var(--muted)]">
                 ✕
               </button>
             </div>
             <div className="space-y-3 p-4">
+              {slotDraft.sourceEventId && (
+                <p className="rounded-lg bg-[var(--primary-soft)] px-3 py-2 text-xs text-[var(--navy)]">
+                  This slot replaces the Google event in Helm, so you see it once. Google keeps the event, so you still show as busy.
+                </p>
+              )}
               <input
                 value={slotTitle}
                 onChange={(e) => setSlotTitle(e.target.value)}

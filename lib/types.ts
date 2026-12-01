@@ -53,6 +53,15 @@ export type Block = {
   project_id: string | null;
   rule_id: string | null;
   gcal_event_id: string | null;
+  /** The Google event ("<calendar id>:<event id>") this slot took over; Helm hides that event. */
+  source_event_id?: string | null;
+};
+
+export type CalendarHide = {
+  id: string;
+  scope: "event" | "series" | "calendar";
+  key: string;
+  label: string | null;
 };
 
 export type ProjectStatus = "active" | "paused" | "done";

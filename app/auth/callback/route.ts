@@ -19,11 +19,15 @@ export async function GET(request: Request) {
             access_token: providerToken,
             ...(refreshToken ? { refresh_token: refreshToken } : {}),
             expires_at: expiresAt,
+            scope: null, // the API re-checks which Google scopes this token has
           },
           { onConflict: "user_id,provider" },
         );
       }
-      return NextResponse.redirect(`${origin}/actions`);
+      // Back to the page that asked for Google access (a same-site path only).
+      const next = searchParams.get("next") ?? "";
+      const safe = /^\/[A-Za-z0-9/_-]*$/.test(next) && !next.startsWith("//") ? next : "/actions";
+      return NextResponse.redirect(`${origin}${safe}`);
     }
   }
   return NextResponse.redirect(`${origin}/login?error=auth`);

@@ -14,30 +14,68 @@ export type CalendarEvent = {
   end: string;
   all_day: boolean;
   calendar_name?: string;
+  /** Google calendar id; `id` is "<calendar_id>:<event id>". */
+  calendar_id?: string;
+  /** The person's own main calendar (Helm doesn't offer to hide all of it). */
+  calendar_primary?: boolean;
+  /** "<calendar_id>:<recurring event id>" for an occurrence of a repeating event. */
+  series_id?: string | null;
   color?: string | null;
   /** Timed event with at least one other person that I have not declined (see is_meeting in api/index.py). */
   meeting?: boolean;
+  /** My own solo event on a calendar I can edit: Helm may delete it (never a meeting with others). */
+  can_delete?: boolean;
+  /** My own event on a calendar I can edit: Helm may move or rename it. */
+  can_edit?: boolean;
 };
 
+/** Read events, plus change the person's own events (move, rename, delete). */
+export const GOOGLE_SCOPES = "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events";
+
+/** Google sign-in again with calendar access; comes back to the page it started on. */
 export async function connectGoogleCalendar() {
   const supabase = db();
+  const back = encodeURIComponent(window.location.pathname);
   await supabase.auth.signInWithOAuth({
     provider: "google",
     options: {
-      redirectTo: `${window.location.origin}/auth/callback`,
-      scopes: "https://www.googleapis.com/auth/calendar.readonly",
+      redirectTo: `${window.location.origin}/auth/callback?next=${back}`,
+      scopes: GOOGLE_SCOPES,
       queryParams: { access_type: "offline", prompt: "consent" },
     },
   });
 }
 
-export async function fetchCalendarEvents(start: string, end: string): Promise<{ connected: boolean; events: CalendarEvent[] }> {
+export async function fetchCalendarEvents(start: string, end: string): Promise<{ connected: boolean; can_write?: boolean; events: CalendarEvent[] }> {
   const res = await fetch(`/api/calendar/events?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, {
     headers: await authHeaders(),
   });
   if (!res.ok) return { connected: false, events: [] };
   return res.json();
 }
+
+/** "needs_write" = Helm must be allowed to edit Google Calendar first (sign in to Google again). */
+export type CalendarWriteResult = "ok" | "needs_write" | "failed";
+
+async function calendarWrite(path: string, body: unknown): Promise<CalendarWriteResult> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.ok) return "ok";
+  const detail = await res.json().then((j: { detail?: string }) => j.detail ?? "", () => "");
+  if (res.status === 403 && detail === "calendar_write_needed") return "needs_write";
+  showError(detail || "Google Calendar didn't accept the change.");
+  return "failed";
+}
+
+/** Delete one of my own solo events from Google Calendar. */
+export const deleteCalendarEvent = (id: string) => calendarWrite("/api/calendar/event/delete", { id });
+
+/** Move (and rename) the Google event a slot took over, so Google matches the slot. */
+export const moveCalendarEvent = (id: string, date: string, startTime: string, lengthMin: number, title?: string) =>
+  calendarWrite("/api/calendar/event/move", { id, date, start_time: startTime.slice(0, 5), length_min: lengthMin, title });
 
 export async function askHelm(question: string): Promise<string> {
   const res = await fetch("/api/ai/ask", {

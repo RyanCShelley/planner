@@ -626,5 +626,28 @@ begin
 end $$;
 reset role;
 
+-- Hidden Google events and slot take-overs are private, and a hide is stored once.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+insert into public.calendar_hides (scope, key, label) values ('calendar', 'team@group.calendar.google.com', 'SMA Team');
+insert into public.calendar_hides (scope, key) values ('calendar', 'team@group.calendar.google.com') on conflict (user_id, scope, key) do nothing;
+insert into public.blocks (date, name, start_time, source_event_id) values (current_date, 'Content', '14:30', 'me@x.com:ev1');
+do $$
+declare n int;
+begin
+  select count(*) into n from public.calendar_hides;
+  if n <> 1 then raise exception 'expected 1 hide, got %', n; end if;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.calendar_hides;
+  if n <> 0 then raise exception 'another user can read % calendar hides', n; end if;
+  select count(*) into n from public.blocks where source_event_id is not null;
+  if n <> 0 then raise exception 'another user can see % taken-over events', n; end if;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'
