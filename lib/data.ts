@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings } from "./types";
+import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings } from "./types";
 
 export const db = () => createClient();
 
@@ -72,6 +72,17 @@ export function useBlocks(from: string, to: string) {
     [from, to],
   );
   return { blocks: rows ?? [], loading: rows === null, reload };
+}
+
+/** Google events hidden in Helm, and the events Helm slots took over (both hide the Google event in Helm only). */
+export function useCalendarHides() {
+  const { rows } = useTable<CalendarHide>("calendar_hides", () => db().from("calendar_hides").select("id, scope, key, label"));
+  const { rows: taken } = useTable<{ source_event_id: string }>(
+    "blocks",
+    () => db().from("blocks").select("source_event_id").not("source_event_id", "is", null),
+  );
+  const takenOver = useMemo(() => new Set((taken ?? []).map((b) => b.source_event_id)), [taken]);
+  return { hides: rows ?? [], takenOver };
 }
 
 export function useItems(f: ItemFilter = {}) {

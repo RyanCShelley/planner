@@ -1,6 +1,7 @@
 "use client";
 
 import { createClient } from "@/lib/supabase/client";
+import { GOOGLE_SCOPES } from "@/lib/integrations";
 import { HelmLockup } from "@/components/brand/helm-logo";
 import { Lighthouse } from "@/components/brand/lighthouse";
 
@@ -11,7 +12,7 @@ export default function LoginPage() {
       provider: "google",
       options: {
         redirectTo: `${window.location.origin}/auth/callback`,
-        scopes: "https://www.googleapis.com/auth/calendar.readonly",
+        scopes: GOOGLE_SCOPES,
         queryParams: { access_type: "offline", prompt: "consent" },
       },
     });

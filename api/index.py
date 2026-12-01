@@ -312,6 +312,7 @@ def calendar_connect(payload: CalendarConnectPayload, token: str = Depends(curre
         "provider": "google_calendar",
         "access_token": payload.access_token,
         "expires_at": expires_at,
+        "scope": None,  # re-checked with Google on next use
     }
     if payload.refresh_token:
         row["refresh_token"] = payload.refresh_token
@@ -347,12 +348,76 @@ def _refresh_google_token(c: httpx.Client, integration: dict) -> str:
     data = r.json()
     new_token = data["access_token"]
     expires_at = (datetime.now(timezone.utc) + timedelta(seconds=int(data.get("expires_in", 3600)))).isoformat()
+    patch = {"access_token": new_token, "expires_at": expires_at}
+    if data.get("scope"):
+        patch["scope"] = data["scope"]
+        integration["scope"] = data["scope"]
     c.patch(
         "/user_integrations",
         params={"id": f"eq.{integration['id']}"},
-        json={"access_token": new_token, "expires_at": expires_at},
+        json=patch,
     ).raise_for_status()
     return new_token
+
+
+EVENTS_WRITE_SCOPES = {"https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar"}
+
+
+def can_write_calendar(scope: str | None) -> bool:
+    """True when the Google token may change events (calendar.events or full calendar scope)."""
+    return bool(set((scope or "").split()) & EVENTS_WRITE_SCOPES)
+
+
+def _google_session(token: str) -> tuple[str, dict]:
+    """Access token (refreshed when near expiry) and the integration row, with `scope` filled in.
+
+    Raises 404 when Google Calendar isn't connected."""
+    with rest(token) as c:
+        r = c.get("/user_integrations", params={"provider": "eq.google_calendar", "select": "*"})
+        r.raise_for_status()
+        rows = r.json()
+        if not rows:
+            raise HTTPException(404, "Google Calendar is not connected.")
+        integ = rows[0]
+        access_token = integ.get("access_token") or ""
+        exp = integ.get("expires_at")
+        if exp and datetime.fromisoformat(exp.replace("Z", "+00:00")) <= datetime.now(timezone.utc) + timedelta(minutes=2):
+            access_token = _refresh_google_token(c, integ)
+        if integ.get("scope") is None and access_token:
+            # Older connections never stored their scope: ask Google once and keep the answer.
+            info = httpx.get("https://oauth2.googleapis.com/tokeninfo", params={"access_token": access_token}, timeout=10)
+            if info.is_success and info.json().get("scope") is not None:
+                integ["scope"] = info.json()["scope"]
+                c.patch("/user_integrations", params={"id": f"eq.{integ['id']}"}, json={"scope": integ["scope"]})
+    return access_token, integ
+
+
+def split_event_id(event_id: str) -> tuple[str, str]:
+    """Helm's event id is "<calendar id>:<Google event id>"; Google event ids never contain ':'."""
+    cid, sep, eid = event_id.rpartition(":")
+    if not sep or not cid or not eid:
+        raise HTTPException(422, "Unknown event id.")
+    return cid, eid
+
+
+def can_delete_event(e: dict, access_role: str | None) -> bool:
+    """Helm deletes only the person's own solo events: nobody else is invited, and the calendar is theirs to edit.
+
+    Meetings with other people are left alone (deleting one as organizer would cancel it for everyone)."""
+    if access_role not in ("owner", "writer"):
+        return False
+    if (e.get("eventType") or "default") not in ("default", "focusTime", "outOfOffice"):
+        return False
+    attendees = e.get("attendees") or []
+    if any(not a.get("self") and not a.get("resource") for a in attendees):
+        return False
+    return is_own_event(e)
+
+
+def is_own_event(e: dict) -> bool:
+    """The person organizes it (or Google gave no organizer, as for some imported events)."""
+    organizer = e.get("organizer")
+    return bool(organizer.get("self")) if organizer else True
 
 
 def is_meeting(e: dict) -> bool:
@@ -379,17 +444,13 @@ def calendar_events(
     token: str = Depends(current_token),
 ) -> dict:
     """Fetch Google Calendar events for the requested date window."""
-    with rest(token) as c:
-        r = c.get("/user_integrations", params={"provider": "eq.google_calendar", "select": "*"})
-        r.raise_for_status()
-        rows = r.json()
-        if not rows:
+    try:
+        access_token, integ = _google_session(token)
+    except HTTPException as exc:
+        if exc.status_code == 404:
             return {"connected": False, "events": []}
-        integ = rows[0]
-        access_token = integ.get("access_token") or ""
-        exp = integ.get("expires_at")
-        if exp and datetime.fromisoformat(exp.replace("Z", "+00:00")) <= datetime.now(timezone.utc) + timedelta(minutes=2):
-            access_token = _refresh_google_token(c, integ)
+        raise
+    can_write = can_write_calendar(integ.get("scope"))
 
     start_dt = date.fromisoformat(start) - timedelta(days=1)
     end_dt = date.fromisoformat(end) + timedelta(days=1)
@@ -433,6 +494,7 @@ def calendar_events(
                 continue
             cal_name = cal.get("summaryOverride") or cal.get("summary") or "Calendar"
             cal_color = cal.get("backgroundColor")
+            access_role = cal.get("accessRole") or ("owner" if cid == "primary" else None)
             for e in gr.json().get("items", []):
                 if e.get("status") == "cancelled":
                     continue
@@ -448,13 +510,91 @@ def calendar_events(
                         "end": e.get("end", {}).get("dateTime") or e.get("end", {}).get("date"),
                         "all_day": "date" in e.get("start", {}),
                         "calendar_name": cal_name,
+                        "calendar_id": cid,
+                        "calendar_primary": bool(cal.get("primary")) or cid == "primary",
+                        # Every occurrence of a repeating event shares this, so Helm can hide the whole series.
+                        "series_id": f"{cid}:{e['recurringEventId']}" if e.get("recurringEventId") else None,
                         "color": cal_color,
                         "meeting": is_meeting(e),
+                        "can_delete": can_delete_event(e, access_role),
+                        "can_edit": access_role in ("owner", "writer") and is_own_event(e),
                     }
                 )
 
     events.sort(key=lambda e: e.get("start") or "")
-    return {"connected": True, "events": events}
+    return {"connected": True, "can_write": can_write, "events": events}
+
+
+class EventRef(BaseModel):
+    id: str = Field(..., max_length=1100)
+
+
+class EventTimes(EventRef):
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    start_time: str = Field(..., pattern=r"^\d{2}:\d{2}(:\d{2})?$")
+    length_min: int = Field(..., ge=5, le=24 * 60)
+    title: str | None = Field(None, max_length=300)
+
+
+def _google_write(token: str, method: str, event_id: str, body: dict | None = None) -> httpx.Response:
+    access_token, integ = _google_session(token)
+    if not can_write_calendar(integ.get("scope")):
+        raise HTTPException(403, "calendar_write_needed")
+    cid, eid = split_event_id(event_id)
+    from urllib.parse import quote
+
+    url = f"https://www.googleapis.com/calendar/v3/calendars/{quote(cid, safe='')}/events/{quote(eid, safe='')}"
+    with httpx.Client(timeout=15) as gc:
+        res = gc.request(method, url, headers={"Authorization": f"Bearer {access_token}"}, params={"sendUpdates": "none"}, json=body)
+    if res.status_code == 403:
+        raise HTTPException(403, "calendar_write_needed" if "insufficient" in res.text.lower() else "Google won't let Helm change this event.")
+    if res.status_code == 410 or res.status_code == 404:
+        raise HTTPException(404, "That event is no longer on Google Calendar.")
+    if not res.is_success:
+        raise HTTPException(502, "Google Calendar didn't accept the change. Try again.")
+    return res
+
+
+@app.post("/api/calendar/event/delete")
+def calendar_event_delete(payload: EventRef, token: str = Depends(current_token)) -> dict:
+    """Delete one of the person's own solo events from Google Calendar (one occurrence for repeating events)."""
+    access_token, integ = _google_session(token)
+    cid, eid = split_event_id(payload.id)
+    from urllib.parse import quote
+
+    # Re-check on Google's current copy so a meeting with other people is never deleted from Helm.
+    with httpx.Client(timeout=15) as gc:
+        cur = gc.get(
+            f"https://www.googleapis.com/calendar/v3/calendars/{quote(cid, safe='')}/events/{quote(eid, safe='')}",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        role = None
+        cal = gc.get(f"https://www.googleapis.com/calendar/v3/users/me/calendarList/{quote(cid, safe='')}", headers={"Authorization": f"Bearer {access_token}"})
+        if cal.is_success:
+            role = cal.json().get("accessRole")
+    if cur.status_code in (404, 410):
+        return {"deleted": True}
+    if not cur.is_success:
+        raise HTTPException(502, "Couldn't read the event from Google Calendar.")
+    if not can_delete_event(cur.json(), role):
+        raise HTTPException(409, "Helm only deletes your own events. Hide this one in Helm instead.")
+    _google_write(token, "DELETE", payload.id)
+    return {"deleted": True}
+
+
+@app.post("/api/calendar/event/move")
+def calendar_event_move(payload: EventTimes, token: str = Depends(current_token)) -> dict:
+    """Move (and optionally rename) a Google event, used when a slot that took it over changes."""
+    start = datetime.fromisoformat(f"{payload.date}T{payload.start_time[:5]}")
+    end = start + timedelta(minutes=payload.length_min)
+    body: dict = {
+        "start": {"dateTime": start.isoformat(timespec="seconds"), "timeZone": str(TZ)},
+        "end": {"dateTime": end.isoformat(timespec="seconds"), "timeZone": str(TZ)},
+    }
+    if payload.title and payload.title.strip():
+        body["summary"] = payload.title.strip()
+    _google_write(token, "PATCH", payload.id, body)
+    return {"moved": True}
 
 
 # --- The person's own instructions and context docs (Settings → Instructions / Context) ---
