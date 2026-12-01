@@ -7,6 +7,7 @@ import { addDays, today } from "@/lib/dates";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import { atTime, describe, moveTask, taskDragProps, taskDropHandlers } from "@/lib/task-moves";
 import { useFinePointer } from "@/lib/use-media-query";
+import { initialWheel, touchStep, wheelStep } from "@/lib/day-swipe";
 import type { Block, Item, Part } from "@/lib/types";
 
 const HOUR_PX = 64; // Exact scale: 64px per hour => 1536px for 24h
@@ -198,6 +199,60 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     return d.getHours() * 60 + d.getMinutes();
   });
   const calScrollRef = useRef<HTMLDivElement>(null);
+  // Sideways trackpad swipe, Shift + wheel, or a finger swipe moves the days (several for a long swipe), like the ‹ › arrows.
+  const calRef = useRef<HTMLElement>(null);
+  const stepDay = (n: number) => {
+    if (!n) return;
+    const dir = Math.sign(n);
+    setStartDate((s) => addDays(s, n));
+    // A short slide in the swipe's direction, so the change reads as movement (skipped under reduced motion).
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    calRef.current?.querySelectorAll<HTMLElement>("[data-cal-slide]").forEach((el) =>
+      el.animate([{ transform: `translateX(${dir * 28}px)`, opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 180, easing: "ease-out" }),
+    );
+  };
+  useEffect(() => {
+    const el = calRef.current;
+    if (!el) return;
+    let wheel = initialWheel;
+    let touch: { x: number; y: number; at: number } | null = null;
+    // One day column's width: sliding that far moves a day.
+    const dayPx = () => {
+      const col = el.querySelector<HTMLElement>("[data-day]");
+      return col ? col.offsetWidth : el.offsetWidth;
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return; // pinch-zoom
+      const r = wheelStep(wheel, { deltaX: e.deltaX, deltaY: e.deltaY, shiftKey: e.shiftKey, at: e.timeStamp }, dayPx());
+      wheel = r.state;
+      if (!r.horizontal) return;
+      e.preventDefault(); // keep the browser from swiping back a page
+      if (r.step) stepDay(r.step);
+    };
+    const onTouchStart = (e: TouchEvent) => {
+      touch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: e.timeStamp } : null;
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (!touch) return;
+      const p = e.changedTouches[0];
+      const step = touchStep(p.clientX - touch.x, p.clientY - touch.y, dayPx(), e.timeStamp - touch.at);
+      touch = null;
+      if (step) stepDay(step);
+    };
+    const onTouchCancel = () => {
+      touch = null;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchCancel);
+    };
+  }, []);
   // Mac: tasks dragged over the grid show where they would land.
   const fine = useFinePointer();
   const [dropHint, setDropHint] = useState<{ date: string; min: number } | null>(null);
@@ -327,9 +382,11 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     <>
       {/* Right Pane: Exact-Scale Sticky Scrollable 1/3/5-Day Calendar */}
       <section
+        ref={calRef}
+        data-calendar
         className={`${
           className
-        } flex-col overflow-hidden bg-white`}
+        } flex-col overflow-hidden overscroll-x-none bg-white`}
       >
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-4 py-3 md:min-h-[72px] md:px-5">
           <div className="flex items-center gap-1.5 md:gap-2">
@@ -338,9 +395,9 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
               W{isoWeek(days[0])}
             </span>
             <button
-              onClick={() => setStartDate(addDays(startDate, -1))}
+              onClick={() => stepDay(-1)}
               aria-label="Previous day"
-              title="Slide back 1 day"
+              title="Back 1 day (or swipe right)"
               className="grid size-11 place-items-center rounded-md text-lg text-[var(--navy)] hover:bg-[var(--primary-soft)] md:size-auto md:px-1.5 md:py-0.5"
             >
               ‹
@@ -353,9 +410,9 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
               Today
             </button>
             <button
-              onClick={() => setStartDate(addDays(startDate, 1))}
+              onClick={() => stepDay(1)}
               aria-label="Next day"
-              title="Slide forward 1 day"
+              title="Forward 1 day (or swipe left)"
               className="grid size-11 place-items-center rounded-md text-lg text-[var(--navy)] hover:bg-[var(--primary-soft)] md:size-auto md:px-1.5 md:py-0.5"
             >
               ›
@@ -417,6 +474,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
         {/* Pinned Day Column Headers */}
         {calMode !== "agenda" && (
           <div
+            data-cal-slide
             className="grid shrink-0 border-b border-[var(--line)] bg-white px-2.5 text-center text-[13px]"
             style={{
               gridTemplateColumns: `${calMode === "24h" ? "58px" : "78px"} repeat(${daySpan}, minmax(0, 1fr))`,
@@ -465,7 +523,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
 
         {/* Exact-to-the-Minute 24-Hour Timeline */}
         {calMode === "agenda" ? (
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
+          <div data-cal-slide className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
             {days.map((day) => {
               const entries = [
                 ...(allDayByDay[day] ?? []).map((event) => ({
@@ -505,8 +563,9 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
             })}
           </div>
         ) : calMode === "24h" ? (
-          <div ref={calScrollRef} className="min-h-0 flex-1 overflow-y-auto px-2.5">
+          <div ref={calScrollRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2.5">
             <div
+              data-cal-slide
               className="relative grid"
               style={{
                 height: `${TOTAL_PX}px`,
@@ -697,7 +756,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
           </div>
         ) : (
           /* Morning / Midday / Evening Slots Grid */
-          <div className="min-h-0 flex-1 overflow-y-auto px-2.5">
+          <div data-cal-slide className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2.5">
             {PARTS.map((p) => (
               <div
                 key={p.id}
