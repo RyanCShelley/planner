@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo, useState } from "react";
-import { BarChart3, BookOpen, CalendarDays, ChevronDown, ChevronRight, Compass, Flame, FolderKanban, Inbox, MoreHorizontal, Plus, X, type LucideIcon } from "lucide-react";
+import { BarChart3, BookOpen, CalendarDays, ChevronDown, ChevronRight, Compass, Flame, FolderKanban, Inbox, MoreHorizontal, Plus, Settings, X, type LucideIcon } from "lucide-react";
 import { db, mutate, openCapture, useAreaRoles, useAreas, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { INBOX, isInbox, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
@@ -21,6 +21,7 @@ export const NAV: NavItem[] = [
   { href: "/bench", label: "Notes", icon: BookOpen },
   { href: "/review", label: "Weekly Review", icon: BarChart3 },
   { href: "/areas", label: "Life Plan", icon: Compass },
+  { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 function isActive(path: string, href: string) {
@@ -88,7 +89,7 @@ export function TabBar() {
   const counts = useCounts();
   const [moreOpen, setMoreOpen] = useState(false);
   const inboxCount = counts["/inbox"];
-  const moreItems = NAV.filter((n) => ["/disciplines", "/bench", "/review", "/areas"].includes(n.href));
+  const moreItems = NAV.filter((n) => ["/disciplines", "/bench", "/review", "/areas", "/settings"].includes(n.href));
   const isMoreActive = moreItems.some((n) => isActive(path, n.href)) || path.startsWith("/areas/");
   const tabs = NAV.filter((n) => ["/inbox", "/actions", "/projects"].includes(n.href));
 

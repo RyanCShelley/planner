@@ -106,6 +106,15 @@ export async function triageBatch(items: { id: string; title: string }[]): Promi
   return data.suggestions ?? [];
 }
 
+/** Ask Helm to redraft its filing rules from logged decisions. The result is a draft the person reviews. */
+export async function refreshTriageProfile(): Promise<void> {
+  const res = await fetch("/api/ai/triage-profile/refresh", { method: "POST", headers: await authHeaders() });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Helm couldn't refresh its rules. Try again.");
+  }
+}
+
 /** Max brain-dump length the chunk endpoint accepts (matches MAX_TEXT in api/index.py). */
 export const CHUNK_MAX_CHARS = 4000;
 

@@ -7,8 +7,9 @@ import { REPEATS, WD } from "@/lib/repeat";
 import { makeDiscipline } from "@/lib/disciplines";
 import { completeItem, convertItemToNote, db, goalHref, mutate, pickForDay, undoItemCompletion, unpick, useAreaRoles, useBlocks, useDayPicks, useGoals, useProjects } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
-import { fmtLen, fmtTime, PARTS, toHours } from "@/lib/blocks";
-import { TaskWhen } from "./task-when";
+import { fmtLen, PARTS } from "@/lib/blocks";
+import { SchedulePicker } from "./schedule-picker";
+import { whenLabel, whenOf } from "@/lib/when";
 import { RichText } from "./rich-text";
 import { useMobileDialog } from "./use-mobile-dialog";
 import { AreaIcon } from "@/lib/icons";
@@ -81,8 +82,10 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
 
   async function persist() {
     const { notes, area_id, goal_id, project_id, role_id, due_date, due_time, repeat, repeat_days, must, block_id, est_min } = d;
+    const due_window = d.due_window ?? null;
+    const someday = !!d.someday;
     return mutate(db().from("items").update({
-      title, notes, area_id, goal_id, project_id, role_id, due_date, due_time, repeat,
+      title, notes, area_id, goal_id, project_id, role_id, due_date, due_time, due_window, someday, repeat,
       repeat_days: repeat === "days" ? repeat_days : null,
       must, block_id, est_min: est_min ?? null,
     }).eq("id", d.id));
@@ -113,7 +116,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
     set("repeat_days", [...days].sort());
   };
 
-  const planLabel = d.due_date ? `${dayLabel(d.due_date)}${d.due_time ? ` · ${fmtTime(toHours(d.due_time))}` : ""}` : "Plan";
+  const planLabel = whenLabel(whenOf(d)) ?? "Plan";
   const repeatName = REPEATS.find(([value]) => value === d.repeat)?.[1];
   const estimates = [...new Set([15, 30, 45, 60, 90, 120, 180, ...(d.est_min ? [d.est_min] : [])])].sort((x, y) => x - y);
   const panelBox = "rounded-[var(--radius-card)] border border-line bg-surface-muted/50 p-3";
@@ -129,7 +132,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
       <form onSubmit={(event) => { event.preventDefault(); void run(persist); }} className="flex min-h-0 flex-1 flex-col">
         <header className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-2">
           <div role="group" aria-label="When" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-            <ChipButton on={!!d.due_date} active={panel === "plan"} onClick={() => toggle("plan")} label={d.due_date ? `Plan: ${planLabel}` : "Plan"}>
+            <ChipButton on={planLabel !== "Plan"} active={panel === "plan"} onClick={() => toggle("plan")} label={planLabel !== "Plan" ? `Plan: ${planLabel}` : "Plan"}>
               <CalendarDays className="size-3.5" aria-hidden="true" />{planLabel}
             </ChipButton>
             <ChipButton on={!!d.est_min} active={panel === "duration"} onClick={() => toggle("duration")} label={d.est_min ? `Duration: ${fmtLen(d.est_min)}` : "Duration"}>
@@ -152,10 +155,9 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 md:min-h-[16rem]">
           {panel === "plan" && (
             <div className={panelBox + " space-y-3"}>
-              <TaskWhen date={d.due_date} time={d.due_time} onChange={(due_date, due_time) => setD((draft) => ({
-                ...draft, due_date, due_time, block_id: due_date !== draft.due_date ? null : draft.block_id,
-              }))} />
-              <BlockPicker value={d.block_id} date={d.due_date} onChange={(block_id, date) => setD({ ...d, block_id, due_date: date ?? d.due_date })} />
+              <SchedulePicker autoFocus value={whenOf(d)} onPick={(when) => { setD((draft) => ({ ...draft, ...when })); setPanel(null); }}
+                onTime={(when) => setD((draft) => ({ ...draft, ...when }))} />
+              <BlockPicker value={d.block_id} date={d.due_date} onChange={(block_id, date) => setD({ ...d, block_id, due_date: date ?? d.due_date, due_window: block_id ? null : d.due_window })} />
             </div>
           )}
           {panel === "duration" && (

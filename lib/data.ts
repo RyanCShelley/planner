@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, Project, ScheduleRule, UserSettings } from "./types";
+import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings } from "./types";
 
 export const db = () => createClient();
 
@@ -339,3 +339,63 @@ export const openCapture = (mode?: "text" | "voice" | "photo") =>
 export const OPEN_ASK_HELM = "helm:open-ask";
 export const openAskHelm = (prompt?: string) =>
   window.dispatchEvent(new CustomEvent(OPEN_ASK_HELM, { detail: prompt ?? "" }));
+
+// --- Processing profile (how Helm files the Inbox) ------------------------------
+
+export function useTriageProfiles() {
+  const { rows, reload } = useTable<TriageProfile>("triage_profiles", () => db().from("triage_profiles").select("*").order("version", { ascending: false }));
+  return { profiles: rows ?? [], loading: rows === null, reload };
+}
+
+export function useTriageFeedback() {
+  const { rows } = useTable<TriageFeedback>("triage_feedback", () =>
+    db().from("triage_feedback").select("id,title,suggested,chosen,edited,created_at").order("created_at", { ascending: false }).limit(500));
+  return { feedback: rows ?? [], loading: rows === null };
+}
+
+const cleanRules = (rules: string[]) => rules.map((r) => r.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 40);
+
+/** Approve a draft, with any edits made while reviewing it. Only approved rules reach Organize. */
+export const approveProfile = (draft: TriageProfile, rules: string[]) => {
+  const next = cleanRules(rules);
+  const edited = JSON.stringify(next) !== JSON.stringify(draft.rules);
+  return mutate(db().from("triage_profiles")
+    .update({ rules: next, status: "approved", approved_at: new Date().toISOString(), source: edited ? "edited" : draft.source })
+    .eq("id", draft.id));
+};
+
+export const discardProfile = (draft: TriageProfile) =>
+  mutate(db().from("triage_profiles").update({ status: "discarded" }).eq("id", draft.id));
+
+/** Hand edits to the current rules become a new approved version, so earlier ones stay readable. */
+export const saveEditedProfile = (latestVersion: number, rules: string[]) =>
+  mutate(db().from("triage_profiles").insert({
+    version: latestVersion + 1, rules: cleanRules(rules), status: "approved", source: "edited", approved_at: new Date().toISOString(),
+  }));
+
+// --- Instructions and context docs (Settings) -------------------------------------
+
+export const INSTRUCTIONS_MAX = 8000; // GUIDANCE_INSTRUCTIONS_MAX in api/index.py
+export const DOC_MAX = 20000; // per doc, as the database allows
+export const DOCS_BUDGET = 16000; // GUIDANCE_DOCS_MAX: all enabled docs together
+
+export function useHelmContext() {
+  const { rows } = useTable<HelmContext>("helm_context", () => db().from("helm_context").select("*").order("created_at"));
+  const all = rows ?? [];
+  return { instructions: all.find((r) => r.kind === "instructions") ?? null, docs: all.filter((r) => r.kind === "doc"), loading: rows === null };
+}
+
+const now = () => new Date().toISOString();
+
+export const saveInstructions = (existing: HelmContext | null, body: string) =>
+  existing
+    ? mutate(db().from("helm_context").update({ body, updated_at: now() }).eq("id", existing.id))
+    : mutate(db().from("helm_context").insert({ kind: "instructions", body }));
+
+export const addContextDoc = (title: string, body: string) =>
+  mutate(db().from("helm_context").insert({ kind: "doc", title: title.slice(0, 120), body: body.slice(0, DOC_MAX) }));
+
+export const updateContextDoc = (id: string, patch: Partial<Pick<HelmContext, "title" | "body" | "enabled">>) =>
+  mutate(db().from("helm_context").update({ ...patch, updated_at: now() }).eq("id", id));
+
+export const deleteContextDoc = (id: string) => mutate(db().from("helm_context").delete().eq("id", id));

@@ -522,6 +522,68 @@ begin
 end $$;
 reset role;
 
+-- Processing profile: own rows only, and a version holds at most 40 rules.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+insert into public.triage_profiles (version, rules) values (1, '["Church music emails → task · Faith · 15 min"]');
+do $$
+begin
+  if (select status from public.triage_profiles where version = 1) <> 'draft' then
+    raise exception 'a new profile version is not a draft';
+  end if;
+  begin
+    insert into public.triage_profiles (version, rules) values (1, '[]');
+    raise exception 'two profile versions share a number';
+  exception when unique_violation then null;
+  end;
+  begin
+    insert into public.triage_profiles (version, rules) values (2, (select jsonb_agg(g) from generate_series(1, 41) g));
+    raise exception 'a profile took more than 40 rules';
+  exception when check_violation then null;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.triage_profiles;
+  if n <> 0 then raise exception 'another user can read % profile rows', n; end if;
+  update public.triage_profiles set status = 'approved';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'another user approved someone else''s profile'; end if;
+end $$;
+reset role;
+
+-- Helm instructions and context: own rows only, one instructions row each, docs capped at 20,000 characters.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+insert into public.helm_context (kind, body) values ('instructions', 'Sunday is for Faith and Family.');
+insert into public.helm_context (kind, title, body) values ('doc', 'Life plan', 'Faith first.');
+do $$
+begin
+  begin
+    insert into public.helm_context (kind, body) values ('instructions', 'second');
+    raise exception 'a user got two instruction rows';
+  exception when unique_violation then null;
+  end;
+  begin
+    insert into public.helm_context (kind, title, body) values ('doc', 'big', repeat('x', 20001));
+    raise exception 'a context doc went over 20,000 characters';
+  exception when check_violation then null;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.helm_context;
+  if n <> 0 then raise exception 'another user can read % context rows', n; end if;
+  delete from public.helm_context;
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'another user deleted someone else''s context'; end if;
+end $$;
+reset role;
+
 -- Disciplines: own rows only; a check-in can't point at someone else's discipline; one check per day;
 -- a role from another area never sticks.
 set local role authenticated;

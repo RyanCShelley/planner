@@ -6,13 +6,14 @@ import { changed, db, mutate, showError } from "./data";
 import { addDays, dayLabel, nextMonday, today } from "./dates";
 import { setPendingDelete } from "./pending-deletes";
 import type { Item } from "./types";
+import { windowLabel } from "./when";
 
 /**
  * Moving tasks around by drag (Mac), swipe or the row menu: every move can be undone from the toast,
  * and a delete waits for the toast to close before it reaches the database.
  */
 
-export type TaskPatch = Partial<Pick<Item, "due_date" | "due_time" | "block_id" | "area_id" | "someday">>;
+export type TaskPatch = Partial<Pick<Item, "due_date" | "due_time" | "block_id" | "area_id" | "someday" | "due_window">>;
 
 // --- Action toast ("Moved to Inbox · Undo") ---------------------------------------------------------
 
@@ -36,6 +37,7 @@ export const atTime = (date: string, hhmm: string): TaskPatch => ({ due_date: da
 export function describe(patch: TaskPatch) {
   if ("due_date" in patch && !patch.due_date && !patch.block_id) return patch.someday ? "Someday / Maybe" : "Inbox";
   if (!patch.due_date) return "";
+  if (patch.due_window) return windowLabel(patch.due_window, patch.due_date);
   const day = dayLabel(patch.due_date);
   return patch.due_time ? `${day} at ${fmtTime(toHours(patch.due_time))}` : day;
 }
