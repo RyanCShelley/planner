@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { CalendarClock, CalendarDays, MoreHorizontal, Trash2 } from "lucide-react";
+import { CalendarClock, CalendarDays, MoreHorizontal, Trash2, type LucideIcon } from "lucide-react";
 import type { Area, AreaRole, Goal, Item } from "@/lib/types";
 import { deleteTask, moveTask, quickMoves, taskDragProps } from "@/lib/task-moves";
 import { whenOf, windowLabel } from "@/lib/when";
@@ -20,6 +20,8 @@ type RowProps = {
   select?: Select;
   onSchedule?: (item: Item) => Promise<boolean>;
   scheduleLabel?: string;
+  /** Shown instead of the label on a phone, where the row is narrow. */
+  scheduleIcon?: LucideIcon;
   showDate?: boolean;
   /** The task open in the details panel, shown as selected. */
   activeId?: string | null;
@@ -31,7 +33,7 @@ type RowProps = {
   role?: AreaRole;
 };
 
-export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", showDate = true, activeId, hideArea, goal, role }: RowProps) {
+export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", scheduleIcon: ScheduleIcon, showDate = true, activeId, hideArea, goal, role }: RowProps) {
   const [busy, setBusy] = useState<"complete" | "schedule" | null>(null);
   const metadataId = useId();
   const itemArea = areas.find((candidate) => candidate.id === item.area_id);
@@ -121,9 +123,10 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
       </button>
       {onSchedule && (
         <button type="button" disabled={!!busy} onClick={() => void act("schedule", () => onSchedule(item))}
-          aria-label={`${scheduleLabel} for ${item.title}`}
-          className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-semibold text-button hover:bg-bg disabled:opacity-50">
-          {scheduleLabel}
+          aria-label={`${scheduleLabel} for ${item.title}`} title={`${scheduleLabel}`}
+          className={`min-h-11 shrink-0 rounded-lg text-xs font-semibold text-button hover:bg-bg disabled:opacity-50 ${ScheduleIcon ? "grid w-9 place-items-center md:w-auto md:px-2" : "px-2"}`}>
+          {ScheduleIcon && <ScheduleIcon className="size-[18px] md:hidden" aria-hidden="true" />}
+          <span className={ScheduleIcon ? "hidden md:inline" : ""}>{scheduleLabel}</span>
         </button>
       )}
       {movable && <SchedulePopover item={item} />}
@@ -336,17 +339,20 @@ export function ItemList({ items, empty, grouped, ...row }: {
   );
 }
 
-export function CompletedTasks({ areas, onOpen, todayOnly = false, activeId }: {
+export function CompletedTasks({ areas, onOpen, todayOnly = false, day, activeId }: {
   areas: Area[];
   onOpen: (item: Item) => void;
   todayOnly?: boolean;
+  /** One day's completed tasks ("YYYY-MM-DD"); wins over todayOnly. */
+  day?: string;
   activeId?: string | null;
 }) {
-  const { items, loading } = useCompletedItems(todayOnly);
+  const { items, loading } = useCompletedItems(day ?? todayOnly);
+  const label = day ? (day === today() ? "Completed today" : `Completed ${dayLabel(day) === "Yesterday" ? "yesterday" : `on ${dayLabel(day)}`}`) : todayOnly ? "Completed today" : "Recently completed";
   return (
     <details className="rounded-xl border border-line bg-surface">
       <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium">
-        {todayOnly ? "Completed today" : "Recently completed"}
+        {label}
       </summary>
       <div className="border-t border-line p-2">
         {loading ? <p role="status" className="px-2 py-3 text-sm text-muted">Loading completed tasks…</p> : (
