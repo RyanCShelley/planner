@@ -1,8 +1,8 @@
 "use client";
 
-import { SlidersHorizontal } from "lucide-react";
 import { buttonClass } from "@/components/ui/button";
-import { HelmWorking, HelmWorkingLabel } from "@/components/ui/helm-working";
+import { HelmWorking } from "@/components/ui/helm-working";
+import { HelmMark } from "@/components/brand/helm-logo";
 import { useEffect, useState } from "react";
 import { ORGANIZE_EVENT } from "@/components/capture-panel";
 import { CompletedTasks, ItemList } from "@/components/item-row";
@@ -11,7 +11,7 @@ import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { DayCalendar, useMediaQuery } from "@/components/day-calendar";
 import { changed, convertItemToNote, db, mutate, showError, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
 import { draftFromSuggestion, sameDraft, SuggestionRow, type TriageDraft } from "@/components/triage-suggestions";
-import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
+import { suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import { INBOX, moveTask, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
 
@@ -22,12 +22,7 @@ export default function InboxPage() {
   const { items: openItems, loading } = useItems();
   const [showAll, setShowAll] = useState(false);
   const [areaFilter, setAreaFilter] = useState("");
-  const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState<Item | null>(null);
-  const [bulkOpen, setBulkOpen] = useState(false);
-  const [bulkText, setBulkText] = useState("");
-  const [bulkSaving, setBulkSaving] = useState(false);
-  const [extracting, setExtracting] = useState(false);
   const [organizing, setOrganizing] = useState(false);
   const [applying, setApplying] = useState(false);
   // Helm's guess per task (original) and what Apply will save (draft, editable in the row).
@@ -41,38 +36,6 @@ export default function InboxPage() {
   const inbox = openItems.filter((item) => !item.due_date && !item.block_id);
   const items = showAll ? openItems.filter((item) => !areaFilter || item.area_id === areaFilter) : inbox;
   const proposed = openItems.filter((item) => suggestions[item.id]);
-
-  async function saveBulk(event: React.FormEvent) {
-    event.preventDefault();
-    const titles = bulkText.split("\n").map((line) => line.replace(/^\s*(?:[-•*]|\d+[.)])\s+/, "").trim()).filter(Boolean);
-    if (!titles.length || bulkSaving) return;
-    setBulkSaving(true);
-    try {
-      const saved = await mutate(db().from("items").insert(titles.map((title) => ({ title }))));
-      if (!saved) return;
-      setBulkText("");
-      setBulkOpen(false);
-    } finally {
-      setBulkSaving(false);
-    }
-  }
-
-  async function readPhoto(event: React.ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
-    setExtracting(true);
-    try {
-      const lines = await extractImageList(file);
-      if (lines.length) setBulkText((text) => [text, ...lines].filter(Boolean).join("\n"));
-      else showError("No tasks were found in the photo.");
-    } catch {
-      showError("Could not read the photo.");
-    } finally {
-      input.value = "";
-      setExtracting(false);
-    }
-  }
 
   // Quick Capture's "Organize" saves the tasks, then opens the Inbox with their ids to organize just those.
   const [organizeRequest, setOrganizeRequest] = useState<string[] | null>(null);
@@ -96,7 +59,6 @@ export default function InboxPage() {
 
   async function organize(item?: Item, only?: Item[]) {
     if (organizing || applying) return;
-    setMenuOpen(false);
     setOrganizing(true);
     try {
       const results = item ? [{ ...await suggestTriage(item.title), id: item.id }]
@@ -178,30 +140,23 @@ export default function InboxPage() {
   return (
     <div className="lg:-m-8 lg:grid lg:h-[calc(100dvh-64px)] lg:grid-cols-[minmax(420px,1fr)_minmax(460px,1.15fr)] lg:overflow-hidden">
     <div className="mx-auto max-w-3xl space-y-4 lg:w-full lg:max-w-none lg:overflow-y-auto lg:border-r lg:border-line lg:px-6 lg:py-6 md:pt-2 lg:pt-6">
-      <header className="relative flex items-center justify-between gap-3">
+      <header className="relative flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold leading-8 text-navy">{showAll ? "All Tasks" : "Inbox"}</h1>
-          <p className="text-[13px] text-muted">{showAll ? "Every open task" : items.length ? `${items.length} to process` : "Nothing to process"}</p>
+          <p className="text-[13px] text-muted">
+            {showAll ? "Every open task" : items.length ? `${items.length} to process` : "Nothing to process"}
+            <span aria-hidden="true"> · </span>
+            <button type="button" className="font-medium text-button hover:underline" onClick={() => setShowAll(!showAll)}>
+              {showAll ? "Show Inbox" : "All Tasks"}
+            </button>
+          </p>
         </div>
         <div className="flex items-center gap-2">
         <GroupToggle mode={groupMode} onChange={setGroupMode} />
-        <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}
-          className={buttonClass("secondary", "md", "h-11 md:h-10")}><SlidersHorizontal className="size-4" aria-hidden="true" />Options</button>
+        <button type="button" aria-label="Organize with Helm" disabled={!inbox.length || organizing || applying} onClick={() => void organize()}
+          className={buttonClass("secondary", "md", "h-11 md:h-10")}><HelmMark className="h-[18px] w-auto" />
+          {organizing ? "Organizing…" : <><span className="max-sm:hidden">Organize with Helm</span><span className="sm:hidden">Organize</span></>}</button>
         </div>
-        {menuOpen && (
-          <div className="absolute right-0 top-full z-20 mt-1 grid min-w-52 rounded-[var(--radius-card)] border border-line bg-white p-1 shadow-[0_12px_32px_rgba(11,36,54,0.14)]">
-            <button className="min-h-11 rounded-[var(--radius-control)] px-3 text-left text-sm font-medium text-navy hover:bg-surface-muted" type="button" onClick={() => {
-              setShowAll(!showAll);
-              setMenuOpen(false);
-            }}>{showAll ? "Show Inbox" : "All Tasks"}</button>
-            <button className="min-h-11 rounded-[var(--radius-control)] px-3 text-left text-sm font-medium text-navy hover:bg-surface-muted" type="button" onClick={() => {
-              setBulkOpen(true);
-              setMenuOpen(false);
-            }}>Bulk Capture</button>
-            <button className="min-h-11 rounded-[var(--radius-control)] px-3 text-left text-sm font-medium text-navy hover:bg-surface-muted disabled:opacity-50" type="button"
-              disabled={!inbox.length || organizing || applying} onClick={() => void organize()}>Organize Inbox with Helm</button>
-          </div>
-        )}
       </header>
 
       {showAll && (
@@ -210,28 +165,6 @@ export default function InboxPage() {
           <option value="">All areas</option>
           {areas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
         </select>
-      )}
-
-      {bulkOpen && (
-        <form onSubmit={saveBulk} className="space-y-3 rounded-[var(--radius-card)] border border-line bg-white p-4">
-          <label className="block text-sm font-semibold">
-            Bulk Capture
-            <textarea rows={5} value={bulkText} onChange={(event) => setBulkText(event.target.value)}
-              placeholder="One task per line" className="mt-2 w-full rounded-lg border border-line bg-bg p-3 text-base font-normal" />
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-line px-3 text-sm focus-within:outline">
-              {extracting ? <HelmWorkingLabel label="Reading photo…" /> : "Photo list"}
-              <input aria-label="Upload photo list" type="file" accept="image/*" capture="environment" disabled={extracting}
-                onChange={readPhoto} className="sr-only" />
-            </label>
-            <button type="button" disabled={bulkSaving} onClick={() => setBulkOpen(false)} className="min-h-11 px-3 text-sm">Close</button>
-            <button type="submit" disabled={bulkSaving || extracting || !bulkText.trim()}
-              className={buttonClass("primary", "lg")}>
-              {bulkSaving ? "Saving…" : "Add to Inbox"}
-            </button>
-          </div>
-        </form>
       )}
 
       {organizing && <HelmWorking label="Helm is organizing tasks…" />}

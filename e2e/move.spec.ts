@@ -111,7 +111,6 @@ test.describe("Mac: drag and drop", () => {
     await expect(inboxRow(page, title)).toHaveCount(0);
 
     // Show it in All Tasks, where the menu offers Back to Inbox and Delete.
-    await page.getByRole("button", { name: "Options" }).click();
     await page.getByRole("button", { name: "All Tasks" }).click();
     await page.getByRole("button", { name: `Move ${title}` }).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
