@@ -20,6 +20,8 @@ export type Item = {
   block_id: string | null;
   due_date: string | null; // YYYY-MM-DD
   due_time: string | null; // Local clock time, HH:MM[:SS]
+  /** due_date is the last day of a planned week or month, not a day ("This week"). */
+  due_window?: "week" | "month" | null;
   repeat: Repeat;
   repeat_days: number[] | null; // 0 = Sunday
   leverage: string | null; // who or what can help
@@ -29,6 +31,8 @@ export type Item = {
   /** The day this task was picked as one of Today's three, and its place (1-3). */
   picked_for?: string | null;
   pick_rank?: number | null;
+  /** Parked on purpose in Someday / Maybe; only counts while the task has no day or block. */
+  someday?: boolean;
   done_at: string | null;
   created_at: string;
 };

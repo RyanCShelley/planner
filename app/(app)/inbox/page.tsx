@@ -13,7 +13,7 @@ import { DayCalendar, useMediaQuery } from "@/components/day-calendar";
 import { changed, convertItemToNote, db, mutate, showError, useAreas, useGoals, useItems, useProjects, useTriageProfiles } from "@/lib/data";
 import { draftFromSuggestion, sameDraft, SuggestionRow, type TriageDraft } from "@/components/triage-suggestions";
 import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
-import { INBOX, moveTask, useTaskDrop } from "@/lib/task-moves";
+import { INBOX, isInbox, moveTask, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
 
 export default function InboxPage() {
@@ -39,7 +39,7 @@ export default function InboxPage() {
   // A task dragged here from the calendar (or elsewhere) goes back to the Inbox.
   const inboxDrop = useTaskDrop((item) => void moveTask(item, INBOX, "Moved to Inbox"), { ignoreOwn: true });
 
-  const inbox = openItems.filter((item) => !item.due_date && !item.block_id);
+  const inbox = openItems.filter(isInbox);
   const items = showAll ? openItems.filter((item) => !areaFilter || item.area_id === areaFilter) : inbox;
   const proposed = openItems.filter((item) => suggestions[item.id]);
 

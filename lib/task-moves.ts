@@ -6,13 +6,14 @@ import { changed, db, mutate, showError } from "./data";
 import { addDays, dayLabel, nextMonday, today } from "./dates";
 import { setPendingDelete } from "./pending-deletes";
 import type { Item } from "./types";
+import { windowLabel } from "./when";
 
 /**
  * Moving tasks around by drag (Mac), swipe or the row menu: every move can be undone from the toast,
  * and a delete waits for the toast to close before it reaches the database.
  */
 
-export type TaskPatch = Partial<Pick<Item, "due_date" | "due_time" | "block_id" | "area_id">>;
+export type TaskPatch = Partial<Pick<Item, "due_date" | "due_time" | "block_id" | "area_id" | "someday" | "due_window">>;
 
 // --- Action toast ("Moved to Inbox · Undo") ---------------------------------------------------------
 
@@ -22,14 +23,21 @@ export const notify = (toast: ActionToast) => window.dispatchEvent(new CustomEve
 
 // --- Moves ---------------------------------------------------------------------------------------------
 
-export const INBOX: TaskPatch = { due_date: null, due_time: null, block_id: null };
+export const INBOX: TaskPatch = { due_date: null, due_time: null, block_id: null, someday: false };
+export const SOMEDAY: TaskPatch = { due_date: null, due_time: null, block_id: null, someday: true };
+
+/** In the Inbox: open, with no day, no block, and not parked in Someday / Maybe. */
+export const isInbox = (i: Item) => !i.done_at && !i.due_date && !i.block_id && !i.someday;
+/** Parked in Someday / Maybe (scheduling it brings it back into play). */
+export const isSomeday = (i: Item) => !i.done_at && !i.due_date && !i.block_id && !!i.someday;
 export const onDay = (date: string): TaskPatch => ({ due_date: date, due_time: null, block_id: null });
 export const atTime = (date: string, hhmm: string): TaskPatch => ({ due_date: date, due_time: `${hhmm}:00`, block_id: null });
 
 /** "Wed, Dec 2 at 2:30pm", "Today", "Inbox". */
 export function describe(patch: TaskPatch) {
-  if ("due_date" in patch && !patch.due_date && !patch.block_id) return "Inbox";
+  if ("due_date" in patch && !patch.due_date && !patch.block_id) return patch.someday ? "Someday / Maybe" : "Inbox";
   if (!patch.due_date) return "";
+  if (patch.due_window) return windowLabel(patch.due_window, patch.due_date);
   const day = dayLabel(patch.due_date);
   return patch.due_time ? `${day} at ${fmtTime(toHours(patch.due_time))}` : day;
 }
@@ -54,7 +62,8 @@ export function quickMoves(item: Item): { label: string; patch: TaskPatch }[] {
     { label: "Today", patch: onDay(t) },
     { label: "Tomorrow", patch: onDay(addDays(t, 1)) },
     { label: "Next week", patch: onDay(nextMonday(t)) },
-    ...(item.due_date || item.block_id ? [{ label: "Back to Inbox", patch: INBOX }] : []),
+    ...(item.due_date || item.block_id || item.someday ? [{ label: "Back to Inbox", patch: INBOX }] : []),
+    ...(isSomeday(item) ? [] : [{ label: "Someday / Maybe", patch: SOMEDAY }]),
   ];
 }
 
