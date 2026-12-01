@@ -10,6 +10,7 @@ import { DaySwitcher, dayHeading } from "@/components/day-switcher";
 import { Segmented } from "@/components/ui/segmented";
 import { Moon, Plus, Sparkles, Sun } from "lucide-react";
 import { CloseDay, TodayThree } from "@/components/today-three";
+import { TodayDisciplines } from "@/components/disciplines";
 import { db, mutate, openAskHelm, useAreas, useDayPicks, useItems } from "@/lib/data";
 import { nextMonday, today } from "@/lib/dates";
 import { isInbox, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
@@ -137,6 +138,7 @@ export default function TodayPage() {
               </div>
             </div>}
             {!isToday && dayItems.length > 0 && <div className="flex justify-end"><GroupToggle mode={groupMode} onChange={setGroupMode} /></div>}
+            {isToday && <TodayDisciplines />}
             {isToday && <TodayThree day={t} picks={picks} candidates={[...overdue, ...todayItems]} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} />}
             {/* Grouped by area, today's tasks stay in time order (timed first) so the day can still be planned. */}
             {sections.filter(({ tasks }) => tasks.length > 0).map(({ label, tasks }) => (

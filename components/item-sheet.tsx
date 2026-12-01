@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
+import { makeDiscipline } from "@/lib/disciplines";
 import { completeItem, convertItemToNote, db, goalHref, mutate, pickForDay, undoItemCompletion, unpick, useAreaRoles, useBlocks, useDayPicks, useGoals, useProjects } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
 import { fmtLen, PARTS } from "@/lib/blocks";
@@ -12,7 +13,7 @@ import { whenLabel, whenOf } from "@/lib/when";
 import { RichText } from "./rich-text";
 import { useMobileDialog } from "./use-mobile-dialog";
 import { AreaIcon } from "@/lib/icons";
-import { CalendarDays, Ellipsis, Flag, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Shapes, Sparkles, Target, Timer, Trash2, UserRound, X } from "lucide-react";
+import { CalendarDays, Ellipsis, Flag, Flame, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Shapes, Sparkles, Target, Timer, Trash2, UserRound, X } from "lucide-react";
 
 const field = "min-h-10 min-w-0 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 py-1.5 text-sm outline-none focus:border-primary";
 const label = "mb-1 block text-xs font-medium text-muted";
@@ -179,6 +180,15 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
               {d.repeat === "days" && (
                 <div className="flex flex-wrap gap-1">
                   {WD.map((day, index) => <Chip key={day} on={!!d.repeat_days?.includes(index)} onClick={() => toggleDay(index)}>{day}</Chip>)}
+                </div>
+              )}
+              {d.repeat !== "never" && !d.done_at && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+                  <button type="button" disabled={busy} onClick={() => void makeDiscipline(d).then((ok) => { if (ok) onClose(); })}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-[13px] font-medium text-navy hover:bg-surface-muted">
+                    <Flame className="size-3.5 text-primary" aria-hidden="true" />Make it a discipline
+                  </button>
+                  <span className="text-xs text-muted">Tracks it as a streak in Disciplines and removes this repeating task.</span>
                 </div>
               )}
             </div>

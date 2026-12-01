@@ -67,6 +67,7 @@
   --color-surface: var(--surface);
   --color-card: var(--card);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-text: var(--text);
   --color-heading: var(--heading);
   --color-muted: var(--muted);

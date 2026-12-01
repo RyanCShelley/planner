@@ -155,6 +155,23 @@ export type LifePlanDoc = {
 export type GoalActivity = { goal_id: string; last_done_at: string };
 export type Review = { id: string; week_start: string; summary: string | null; notes: string | null };
 
+export type Discipline = {
+  id: string;
+  area_id: string | null;
+  role_id: string | null;
+  name: string;
+  icon: string;
+  cadence: "daily" | "weekdays" | "days" | "weekly";
+  days: number[] | null; // 0 = Sunday
+  times_per_week: number | null;
+  smallest: string | null;
+  why: string | null;
+  start_date: string;
+  sort: number;
+  archived_at: string | null;
+  created_at: string;
+};
+export type DisciplineCheck = { id: string; discipline_id: string; day: string; status: "done" | "excused" };
 export type TriageProfile = {
   id: string;
   version: number;
