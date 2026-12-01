@@ -11,7 +11,7 @@ import { Moon, Plus, Sparkles } from "lucide-react";
 import { CloseDay, TodayThree } from "@/components/today-three";
 import { db, mutate, openAskHelm, useAreas, useDayPicks, useItems } from "@/lib/data";
 import { nextMonday, today } from "@/lib/dates";
-import { moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
+import { isInbox, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
 
 export default function TodayPage() {
@@ -57,7 +57,7 @@ export default function TodayPage() {
   const todayItems = todayAll.filter((i) => !pickIds.has(i.id));
   const openPicks = picks.filter((p) => !p.done_at);
 
-  const inboxCount = useMemo(() => items.filter((i) => !i.done_at && !i.due_date && !i.block_id).length, [items]);
+  const inboxCount = useMemo(() => items.filter(isInbox).length, [items]);
   const timed = todayItems.filter((item) => item.due_time).sort((a, b) => a.due_time!.localeCompare(b.due_time!));
   const anytime = todayItems.filter((item) => !item.due_time);
 

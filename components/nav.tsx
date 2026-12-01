@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { BarChart3, BookOpen, CalendarDays, ChevronDown, ChevronRight, Compass, FolderKanban, Inbox, MoreHorizontal, Plus, X, type LucideIcon } from "lucide-react";
 import { db, mutate, openCapture, useAreaRoles, useAreas, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
-import { INBOX, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
+import { INBOX, isInbox, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
 import { AreaIcon } from "@/lib/icons";
 import { HelmLockup } from "./brand/helm-logo";
@@ -31,7 +31,7 @@ function useCounts() {
   const { items } = useItems();
   const t = today();
   return useMemo(() => ({
-    "/inbox": items.filter((i) => !i.done_at && !i.due_date && !i.block_id).length,
+    "/inbox": items.filter(isInbox).length,
     "/actions": items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t).length,
   }) as Record<string, number>, [items, t]);
 }
