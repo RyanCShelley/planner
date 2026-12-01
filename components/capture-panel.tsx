@@ -4,13 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { db, mutate, useAreas } from "@/lib/data";
 import { cleanDictation, extractImageList, transcribeAudio } from "@/lib/integrations";
 import { usePathname, useRouter } from "next/navigation";
-import { fmtTime, toHours } from "@/lib/blocks";
-import { dayLabel } from "@/lib/dates";
 import { Calendar, Camera, Mic, Sparkles, Square, Star, X } from "lucide-react";
 import { AreaBadge } from "./area-badge";
 import { buttonClass } from "./ui/button";
 import { RichText } from "./rich-text";
-import { TaskWhen } from "./task-when";
+import { SchedulePicker } from "./schedule-picker";
+import { INBOX_WHEN, whenLabel, type When } from "@/lib/when";
 import { useMobileDialog } from "./use-mobile-dialog";
 
 export const ORGANIZE_EVENT = "helm:organize";
@@ -54,8 +53,8 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   const [dictation, setDictation] = useState<{ clean: string; raw: string; showing: "clean" | "raw" } | null>(null);
   const [notes, setNotes] = useState("");
   const [notesKey, setNotesKey] = useState(0);
-  const [date, setDate] = useState<string | null>(null);
-  const [time, setTime] = useState<string | null>(null);
+  const [when, setWhen] = useState<When>(INBOX_WHEN);
+  const date = when.due_date;
   const [areaId, setAreaId] = useState<string | null>(null);
   const [must, setMust] = useState(false);
   const [saveAs, setSaveAs] = useState<SaveAs>("task");
@@ -189,14 +188,15 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
         ok = await mutate(db().from("notes").insert({ title, body, kind: saveAs, area_id: areaId }));
         message = saveAs === "quote" ? "Saved quote to Notes" : "Saved to Notes";
       } else {
-        const fields = { notes: notes || null, area_id: areaId, must, due_date: date, due_time: date ? time : null };
+        const fields = { notes: notes || null, area_id: areaId, must, ...when };
         const key = JSON.stringify([lines, fields]);
         if (pending.current?.key !== key) pending.current = { key, ids: lines.map(() => crypto.randomUUID()) };
         const ids = pending.current.ids;
         ok = await mutate(db().from("items").upsert(lines.map((title, index) => ({ id: ids[index], title, ...fields })),
           { onConflict: "id", ignoreDuplicates: true }));
         const count = lines.length === 1 ? "Task" : `${lines.length} tasks`;
-        message = date ? `${count} scheduled for ${dayLabel(date)}` : `${count === "Task" ? "Saved" : `Saved ${count}`} to Inbox`;
+        message = date ? `${count} scheduled for ${whenLabel({ ...when, due_time: null })}`
+          : `${count === "Task" ? "Saved" : `Saved ${count}`} to ${when.someday ? "Someday" : "Inbox"}`;
       }
       if (!ok) return; // The draft stays as it was; the error shows in the panel.
       const savedIds = pending.current?.ids ?? [];
@@ -205,8 +205,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
       setText("");
       setNotes("");
       setNotesKey((k) => k + 1);
-      setDate(null);
-      setTime(null);
+      setWhen(INBOX_WHEN);
       setAreaId(null);
       setMust(false);
       setSaveAs("task");
@@ -224,11 +223,11 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   }
 
   const toggle = (next: Exclude<Control, null>) => setControl((current) => (current === next ? null : next));
-  const scheduleLabel = date ? `${dayLabel(date)}${time ? ` · ${fmtTime(toHours(time))}` : ""}` : "Schedule";
+  const scheduleLabel = whenLabel(when) ?? "Schedule";
   const saveLabel = saving ? "Saving…"
     : toNotes ? "Save to Notes"
     : lines.length > 1 ? `Save ${lines.length} tasks`
-    : date ? "Schedule" : "Save to Inbox";
+    : date ? "Schedule" : when.someday ? "Save to Someday" : "Save to Inbox";
 
   if (!open) return null;
   return (
@@ -312,7 +311,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
 
           <div className="flex flex-wrap gap-2">
             {!toNotes && (
-              <button type="button" className={chip} aria-expanded={control === "schedule"} aria-label={`Schedule: ${date ? scheduleLabel : "not scheduled"}`}
+              <button type="button" className={chip} aria-expanded={control === "schedule"} aria-label={`Schedule: ${scheduleLabel !== "Schedule" ? scheduleLabel : "not scheduled"}`}
                 onClick={() => toggle("schedule")}>
                 <Calendar className="size-4 text-muted" aria-hidden="true" />{scheduleLabel}
               </button>
@@ -330,7 +329,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
           </div>
 
           {control === "schedule" && !toNotes && (
-            <TaskWhen date={date} time={time} onChange={(nextDate, nextTime) => { setDate(nextDate); setTime(nextTime); }} />
+            <SchedulePicker value={when} onPick={(next) => { setWhen(next); setControl(null); }} onTime={setWhen} />
           )}
           {control === "area" && (
             <div role="group" aria-label="Choose area" className="flex flex-wrap gap-2">
@@ -365,7 +364,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
                 <option value="quote">Quote</option>
               </select>
             </label>
-            {!toNotes && !date && (
+            {!toNotes && !date && !when.someday && (
               <button type="button" disabled={busy || !lines.length} onClick={() => void save(undefined, true)}
                 title="Save to Inbox, then let Helm suggest an area and project for each task"
                 className={buttonClass("secondary", "lg", "shrink-0 px-3")}>
