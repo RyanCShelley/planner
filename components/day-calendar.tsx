@@ -199,10 +199,12 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     return d.getHours() * 60 + d.getMinutes();
   });
   const calScrollRef = useRef<HTMLDivElement>(null);
-  // Sideways trackpad swipe, Shift + wheel, or a finger swipe steps a day, like the ‹ › arrows.
+  // Sideways trackpad swipe, Shift + wheel, or a finger swipe moves the days (several for a long swipe), like the ‹ › arrows.
   const calRef = useRef<HTMLElement>(null);
-  const stepDay = (dir: -1 | 1) => {
-    setStartDate((s) => addDays(s, dir));
+  const stepDay = (n: number) => {
+    if (!n) return;
+    const dir = Math.sign(n);
+    setStartDate((s) => addDays(s, n));
     // A short slide in the swipe's direction, so the change reads as movement (skipped under reduced motion).
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     calRef.current?.querySelectorAll<HTMLElement>("[data-cal-slide]").forEach((el) =>
@@ -213,22 +215,27 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     const el = calRef.current;
     if (!el) return;
     let wheel = initialWheel;
-    let touch: { x: number; y: number } | null = null;
+    let touch: { x: number; y: number; at: number } | null = null;
+    // One day column's width: sliding that far moves a day.
+    const dayPx = () => {
+      const col = el.querySelector<HTMLElement>("[data-day]");
+      return col ? col.offsetWidth : el.offsetWidth;
+    };
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return; // pinch-zoom
-      const r = wheelStep(wheel, { deltaX: e.deltaX, deltaY: e.deltaY, shiftKey: e.shiftKey, at: e.timeStamp });
+      const r = wheelStep(wheel, { deltaX: e.deltaX, deltaY: e.deltaY, shiftKey: e.shiftKey, at: e.timeStamp }, dayPx());
       wheel = r.state;
       if (!r.horizontal) return;
       e.preventDefault(); // keep the browser from swiping back a page
       if (r.step) stepDay(r.step);
     };
     const onTouchStart = (e: TouchEvent) => {
-      touch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+      touch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: e.timeStamp } : null;
     };
     const onTouchEnd = (e: TouchEvent) => {
       if (!touch) return;
       const p = e.changedTouches[0];
-      const step = touchStep(p.clientX - touch.x, p.clientY - touch.y);
+      const step = touchStep(p.clientX - touch.x, p.clientY - touch.y, dayPx(), e.timeStamp - touch.at);
       touch = null;
       if (step) stepDay(step);
     };

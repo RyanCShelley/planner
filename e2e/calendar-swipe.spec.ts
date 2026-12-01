@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { localToday, shiftDays } from "./helpers";
 
-// The 1/3/5-day calendar steps a day with a sideways gesture, not only the ‹ › arrows:
-// a trackpad swipe or Shift + wheel on a Mac, a finger swipe on iPhone. Vertical scrolling still scrolls the hours.
+// The 1/3/5-day calendar moves with a sideways gesture, not only the ‹ › arrows: a trackpad swipe or
+// Shift + wheel on a Mac, a finger swipe on iPhone. A short swipe moves one day, a long one several.
+// Vertical scrolling still scrolls the hours.
 
 const firstDay = (page: Page) => page.locator("[data-day]").first();
 const longDay = (iso: string) =>
@@ -22,6 +23,18 @@ test.describe("Mac: trackpad and wheel", () => {
     for (const dx of [8, 16, 24, 30, 22, 12, 6, 3, 1]) await page.mouse.wheel(dx, 0);
     await expect(firstDay(page)).toHaveAttribute("data-day", shiftDays(t, 1));
     await page.screenshot({ path: `test-results/screens/${info.project.name}-calendar-swiped.png` });
+
+    // A long swipe with momentum moves several days, one column of travel per day.
+    await page.waitForTimeout(300);
+    for (const dx of [20, 40, 60, 70, 70, 60, 50, 40, 30, 22, 16, 12, 8, 5, 3, 2, 1]) await page.mouse.wheel(dx, 0);
+    const colPx = await firstDay(page).evaluate((el) => (el as HTMLElement).offsetWidth);
+    const far = 1 + Math.floor((509 - Math.min(60, colPx / 2)) / colPx);
+    expect(far).toBeGreaterThan(1);
+    await expect(firstDay(page)).toHaveAttribute("data-day", shiftDays(t, 1 + far));
+    await cal.getByRole("button", { name: "Jump to today" }).click();
+    await cal.getByRole("button", { name: "Next day" }).click();
+    await expect(firstDay(page)).toHaveAttribute("data-day", shiftDays(t, 1));
+    await firstDay(page).hover();
 
     // After a pause, a swipe the other way goes back a day.
     await page.waitForTimeout(300);
@@ -61,11 +74,13 @@ test.describe("Mac: trackpad and wheel", () => {
 test.describe("iPhone: finger swipe", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "iphone", "Finger swipes are the iPhone interaction"));
 
-  async function swipe(page: Page, fromX: number, toX: number, y: number, dy = 0) {
+  /** A finger drag over `ms` milliseconds (slow by default; a short `ms` is a flick). */
+  async function swipe(page: Page, fromX: number, toX: number, y: number, dy = 0, ms = 600) {
     const cdp = await page.context().newCDPSession(page);
     const steps = 6;
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: fromX, y }] });
     for (let i = 1; i <= steps; i++) {
+      await page.waitForTimeout(ms / steps);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: fromX + ((toX - fromX) * i) / steps, y: y + (dy * i) / steps }] });
     }
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -85,6 +100,13 @@ test.describe("iPhone: finger swipe", () => {
     await page.screenshot({ path: `test-results/screens/${info.project.name}-calendar-swiped.png` });
 
     await swipe(page, box.x + 60, box.x + box.width - 40, y); // finger right: back
+    await expect(cal.getByRole("heading", { name: longDay(t), level: 3 })).toBeVisible();
+
+    // A quick flick carries on further, like momentum.
+    await swipe(page, box.x + box.width - 40, box.x + 40, y, 0, 60);
+    await expect(cal.getByRole("heading", { level: 3 })).not.toHaveText(longDay(shiftDays(t, 1)));
+    await expect(cal.getByRole("heading", { level: 3 })).not.toHaveText(longDay(t));
+    await cal.getByRole("button", { name: "Jump to today" }).click();
     await expect(cal.getByRole("heading", { name: longDay(t), level: 3 })).toBeVisible();
 
     // A mostly-vertical drag is a scroll, not a day change.
