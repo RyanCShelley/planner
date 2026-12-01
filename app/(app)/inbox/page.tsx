@@ -2,6 +2,7 @@
 
 import { SlidersHorizontal } from "lucide-react";
 import { buttonClass } from "@/components/ui/button";
+import { HelmWorking, HelmWorkingLabel } from "@/components/ui/helm-working";
 import { useEffect, useState } from "react";
 import { ORGANIZE_EVENT } from "@/components/capture-panel";
 import { CompletedTasks, ItemList } from "@/components/item-row";
@@ -187,7 +188,7 @@ export default function InboxPage() {
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-line px-3 text-sm focus-within:outline">
-              {extracting ? "Reading photo…" : "Photo list"}
+              {extracting ? <HelmWorkingLabel label="Reading photo…" /> : "Photo list"}
               <input aria-label="Upload photo list" type="file" accept="image/*" capture="environment" disabled={extracting}
                 onChange={readPhoto} className="sr-only" />
             </label>
@@ -200,7 +201,7 @@ export default function InboxPage() {
         </form>
       )}
 
-      {organizing && <p role="status" className="text-sm text-muted">Helm is organizing tasks…</p>}
+      {organizing && <HelmWorking label="Helm is organizing tasks…" />}
       {proposed.length > 0 && (
         <section className="space-y-2 rounded-[var(--radius-card)] border border-line bg-white p-4" aria-label="Helm suggestions">
           <div className="flex flex-wrap items-center justify-between gap-2">

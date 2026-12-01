@@ -7,6 +7,7 @@ import { db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useGoals, us
 import { addDays, today } from "@/lib/dates";
 import { askHelm, fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import { Scorecard } from "@/components/review-scorecard";
+import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
 
 const STEPS = [
   "Last Week's Scorecard",
@@ -396,9 +397,9 @@ export default function ReviewPage() {
                 <button
                   onClick={scanNotes}
                   disabled={scanning}
-                  className="rounded-full border border-[var(--sun-strong)] bg-[var(--primary-soft)] px-4 py-1.5 text-xs font-medium text-[var(--navy)] hover:opacity-90 disabled:opacity-50"
+                  className={`rounded-full border border-[var(--sun-strong)] bg-[var(--primary-soft)] px-4 py-1.5 text-xs font-medium text-[var(--navy)] hover:opacity-90 disabled:opacity-50 ${scanning ? HELM_BUSY : ""}`}
                 >
-                  {scanning ? "Scanning…" : "✦ Ask Helm to Scan Notes"}
+                  {scanning ? <HelmWorkingLabel label="Scanning notes…" /> : "✦ Ask Helm to Scan Notes"}
                 </button>
               </div>
               {aiActions.length > 0 && (
