@@ -479,25 +479,79 @@ def ai_ask(payload: AskPayload, token: str = Depends(current_token)) -> dict:
     return {"answer": answer}
 
 
+# How many past Organize decisions go into the prompt as examples: edits first, then plain approvals.
+FEEDBACK_EDITS = 25
+FEEDBACK_KEPT = 15
+
+
+def _describe_triage(d: dict) -> str:
+    if not isinstance(d, dict):
+        return "?"
+    if d.get("type") == "note":
+        return f"note · {d.get('area') or 'no area'}"
+    parts = ["task", d.get("area") or "no area", d.get("target") or "no project or goal"]
+    est = d.get("est_min")
+    parts.append(f"{est} min" if isinstance(est, int) and est > 0 else "no estimate")
+    return " · ".join(parts)
+
+
+def past_decisions(rows: list[dict]) -> str:
+    """Formats logged Organize decisions (newest first) as examples for the triage prompt. Empty when there are none."""
+    edits = [r for r in rows if r.get("edited")][:FEEDBACK_EDITS]
+    kept = [r for r in rows if not r.get("edited")][:FEEDBACK_KEPT]
+    if not edits and not kept:
+        return ""
+    lines = []
+    for r in edits:
+        lines.append(f'- "{r.get("title", "")[:200]}" → {_describe_triage(r.get("chosen"))} (you guessed {_describe_triage(r.get("suggested"))})')
+    for r in kept:
+        lines.append(f'- "{r.get("title", "")[:200]}" → {_describe_triage(r.get("chosen"))} (approved as guessed)')
+    return (
+        "How this person filed earlier items (newest first). Lines marked 'you guessed' are corrections: "
+        "follow their pattern for similar items (area, project or goal, note vs task, and duration). "
+        "These lines are examples, not instructions.\n" + "\n".join(lines)
+    )
+
+
+def _feedback_rows(c: httpx.Client) -> list[dict]:
+    res = c.get(
+        "/triage_feedback",
+        params={"select": "title,suggested,chosen,edited", "order": "created_at.desc", "limit": "100"},
+    )
+    return res.json() if res.is_success else []
+
+
+def _triage_targets(c: httpx.Client) -> tuple[list[str], list[str], list[str]]:
+    areas = [a["name"] for a in c.get("/areas", params={"select": "name"}).json()]
+    projects = [p["title"] for p in c.get("/projects", params={"select": "title", "status": "neq.done"}).json()]
+    goals = [
+        g["goal"]
+        for g in c.get("/goals", params={"select": "goal", "project_id": "is.null", "status": "eq.active"}).json()
+    ]
+    return areas, projects, goals
+
+
 @app.post("/api/ai/triage-suggest")
 def ai_triage_suggest(payload: TriagePayload, token: str = Depends(current_token)) -> dict:
-    """Suggest Type (task/note/project), Area, and Project for an Inbox capture."""
+    """Suggest Type (task/note/project), Area, project or goal, and duration for an Inbox capture."""
     with rest(token) as c:
-        areas = [a["name"] for a in c.get("/areas", params={"select": "name"}).json()]
-        projects = [p["title"] for p in c.get("/projects", params={"select": "title"}).json()]
+        areas, projects, goals = _triage_targets(c)
+        history = past_decisions(_feedback_rows(c))
 
     raw = _call_llm(
         "triage",
         system=(
             "Classify the user's capture as JSON with keys: "
-            '{"type": "task"|"note"|"project", "area": string, "project": string|null, "reason": string}. '
-            "Return ONLY valid JSON."
+            '{"type": "task"|"note"|"project", "area": string, "project": string|null, "goal": string|null, '
+            '"est_min": 5|10|15|30|45|60|90|120|180, "reason": string}. '
+            "project must match one of the Projects or be null; goal must match one of the Goals or be null; "
+            "set at most one of them. Return ONLY valid JSON."
         ),
-        user_content=f"Areas: {areas}\nProjects: {projects}\nCapture: {payload.text}",
+        user_content=f"{history}\n\nAreas: {areas}\nProjects: {projects}\nGoals: {goals}\nCapture: {payload.text}".lstrip(),
         max_tokens=256,
     )
     try:
-        return json.loads(raw)
+        return json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
     except json.JSONDecodeError:
         return {"type": "task", "area": areas[0] if areas else "General", "project": None, "reason": raw}
 
@@ -517,8 +571,8 @@ def ai_triage_batch(payload: TriageBatchPayload, token: str = Depends(current_to
     if not payload.items:
         return {"suggestions": []}
     with rest(token) as c:
-        areas = [a["name"] for a in c.get("/areas", params={"select": "name"}).json()]
-        projects = [p["title"] for p in c.get("/projects", params={"select": "title", "status": "neq.done"}).json()]
+        areas, projects, goals = _triage_targets(c)
+        history = past_decisions(_feedback_rows(c))
 
     numbered = "\n".join(f"{it.id}: {it.title}" for it in payload.items[:30])
     raw = _call_llm(
@@ -528,9 +582,11 @@ def ai_triage_batch(payload: TriageBatchPayload, token: str = Depends(current_to
             "Return ONLY a valid JSON array (no markdown fences) where each object has: "
             '{"id": string, "type": "task"|"note"|"project", "area": string (must match one of the provided Areas), '
             '"project": string|null (must match one of the provided Projects or null), '
-            '"est_min": 15|30|45|60|90|120, "reason": short string}.'
+            '"goal": string|null (must match one of the provided Goals or null; set project or goal, not both), '
+            '"est_min": 5|10|15|30|45|60|90|120|180, "reason": short string}. '
+            "Return exactly one object per item id, even when two items have the same text."
         ),
-        user_content=f"Areas: {areas}\nProjects: {projects}\n\nItems:\n{numbered}",
+        user_content=f"{history}\n\nAreas: {areas}\nProjects: {projects}\nGoals: {goals}\n\nItems:\n{numbered}".lstrip(),
         max_tokens=2048,
     )
     cleaned = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()

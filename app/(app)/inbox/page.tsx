@@ -9,7 +9,8 @@ import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { DayCalendar, useMediaQuery } from "@/components/day-calendar";
-import { changed, convertItemToNote, db, mutate, showError, useAreas, useItems, useProjects } from "@/lib/data";
+import { changed, convertItemToNote, db, mutate, showError, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
+import { draftFromSuggestion, sameDraft, SuggestionRow, type TriageDraft } from "@/components/triage-suggestions";
 import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import { INBOX, moveTask, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
@@ -17,6 +18,7 @@ import type { Item } from "@/lib/types";
 export default function InboxPage() {
   const { areas } = useAreas();
   const { projects } = useProjects();
+  const { goals } = useGoals();
   const { items: openItems, loading } = useItems();
   const [showAll, setShowAll] = useState(false);
   const [areaFilter, setAreaFilter] = useState("");
@@ -28,7 +30,8 @@ export default function InboxPage() {
   const [extracting, setExtracting] = useState(false);
   const [organizing, setOrganizing] = useState(false);
   const [applying, setApplying] = useState(false);
-  const [suggestions, setSuggestions] = useState<Record<string, TriageSuggestion>>({});
+  // Helm's guess per task (original) and what Apply will save (draft, editable in the row).
+  const [suggestions, setSuggestions] = useState<Record<string, { suggestion: TriageSuggestion; original: TriageDraft; draft: TriageDraft }>>({});
   const [groupMode, setGroupMode] = useGroupMode("inbox");
   // On a Mac-sized screen the Inbox sits beside the calendar, as in Akiflow.
   const wide = useMediaQuery("(min-width: 1024px)");
@@ -99,7 +102,16 @@ export default function InboxPage() {
       const results = item ? [{ ...await suggestTriage(item.title), id: item.id }]
         : await triageBatch((only ?? inbox).map(({ id, title }) => ({ id, title })));
       if (!results.length) showError("Helm did not return any suggestions.");
-      setSuggestions((existing) => ({ ...existing, ...Object.fromEntries(results.filter((result) => result.id).map((result) => [result.id, result])) }));
+      const byId = new Map(openItems.map((open) => [open.id, open]));
+      setSuggestions((existing) => ({
+        ...existing,
+        ...Object.fromEntries(results.flatMap((result) => {
+          const target = result.id ? byId.get(result.id) : undefined;
+          if (!target) return [];
+          const original = draftFromSuggestion(target, result, areas, projects, goals);
+          return [[target.id, { suggestion: result, original, draft: original }]];
+        })),
+      }));
     } catch {
       showError("Could not organize these tasks. Try again.");
     } finally {
@@ -107,35 +119,56 @@ export default function InboxPage() {
     }
   }
 
-  function suggestedValues(item: Item) {
-    const suggestion = suggestions[item.id];
-    const project = projects.find((candidate) => candidate.status !== "done" && candidate.title.toLowerCase() === suggestion.project?.toLowerCase());
-    const area = areas.find((candidate) => candidate.name.toLowerCase() === suggestion.area?.toLowerCase());
-    return {
-      suggestion,
-      areaId: project?.area_id ?? area?.id ?? item.area_id,
-      projectId: project?.id ?? item.project_id,
-    };
+  function editDraft(id: string, draft: TriageDraft) {
+    setSuggestions((existing) => (existing[id] ? { ...existing, [id]: { ...existing[id], draft } } : existing));
+  }
+
+  /** A draft as names, the way the model reads it back next time. */
+  function named(draft: TriageDraft) {
+    const [kind, id] = draft.target.split(":");
+    const area = areas.find((a) => a.id === draft.areaId)?.name ?? null;
+    if (draft.type === "note") return { type: "note", area };
+    const target = kind === "p" ? projects.find((p) => p.id === id)?.title : kind === "g" ? goals.find((g) => g.id === id)?.goal : null;
+    return { type: "task", area, target: target ?? null, est_min: draft.estMin };
   }
 
   async function applySuggestions(targets: Item[]) {
     if (applying) return;
     setApplying(true);
+    const applied: Record<string, unknown>[] = [];
     try {
       for (const item of targets) {
-        const { suggestion, areaId, projectId } = suggestedValues(item);
-        const ok = suggestion.type === "note"
-          ? await convertItemToNote(item.id, item.title, item.notes, areaId)
+        const entry = suggestions[item.id];
+        if (!entry) continue;
+        const { draft } = entry;
+        const [kind, targetId] = draft.target.split(":");
+        const projectId = kind === "p" ? targetId : null;
+        const goalId = kind === "g" ? targetId : projectId ? goals.find((goal) => goal.project_id === projectId)?.id ?? null : null;
+        const ok = draft.type === "note"
+          ? await convertItemToNote(item.id, item.title, item.notes, draft.areaId)
           : !(await db().from("items").update({
-              area_id: areaId,
-              ...(projectId !== item.project_id ? { project_id: projectId, goal_id: null } : {}),
-              est_min: suggestion.est_min ?? item.est_min,
+              area_id: draft.areaId,
+              project_id: projectId,
+              goal_id: goalId,
+              // A role belongs to one area, so it goes when the area changes.
+              ...(draft.areaId !== item.area_id ? { role_id: null } : {}),
+              est_min: draft.estMin,
             }).eq("id", item.id).is("done_at", null).then(({ error }) => {
               if (error) showError(error.message);
               return error;
             }));
-        if (ok) setSuggestions(({ [item.id]: _, ...remaining }) => remaining);
+        if (!ok) continue;
+        setSuggestions(({ [item.id]: _, ...remaining }) => remaining);
+        applied.push({
+          item_id: draft.type === "note" ? null : item.id,
+          title: item.title.slice(0, 500),
+          suggested: named(entry.original),
+          chosen: named(draft),
+          edited: !sameDraft(draft, entry.original),
+        });
       }
+      // Helm learns from these on the next Organize. Losing one is harmless, so a failure stays quiet.
+      if (applied.length) await db().from("triage_feedback").insert(applied);
       changed();
     } finally {
       setApplying(false);
@@ -210,26 +243,13 @@ export default function InboxPage() {
               onClick={() => void applySuggestions(proposed)}>Apply all</button>
             <button type="button" className="min-h-11 px-2 text-sm" disabled={applying} onClick={() => setSuggestions({})}>Dismiss</button>
           </div>
+          <p className="text-xs text-muted">Change anything before you apply it.</p>
           <ul className="divide-y divide-line">
-            {proposed.map((item) => {
-              const { suggestion, areaId, projectId } = suggestedValues(item);
-              return (
-                <li key={item.id} className="flex items-center justify-between gap-3 py-2">
-                  <div className="min-w-0 break-words text-sm">
-                    {item.title}
-                    <p className="text-xs text-muted">
-                      {suggestion.type === "note" ? "Convert to note" : [
-                        areas.find((area) => area.id === areaId)?.name,
-                        projects.find((project) => project.id === projectId)?.title,
-                        suggestion.est_min && `${suggestion.est_min} min`,
-                      ].filter(Boolean).join(" · ") || "Keep as task"}
-                    </p>
-                  </div>
-                  <button type="button" disabled={applying} className="min-h-11 px-2 text-sm font-semibold text-button"
-                    onClick={() => void applySuggestions([item])}>Apply</button>
-                </li>
-              );
-            })}
+            {proposed.map((item) => (
+              <SuggestionRow key={item.id} item={item} draft={suggestions[item.id].draft} original={suggestions[item.id].original}
+                areas={areas} projects={projects} goals={goals} disabled={applying}
+                onChange={(draft) => editDraft(item.id, draft)} onApply={() => void applySuggestions([item])} />
+            ))}
           </ul>
         </section>
       )}
