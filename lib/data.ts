@@ -50,6 +50,9 @@ function useTable<T>(table: string, load: () => PromiseLike<{ data: T[] | null }
   return { rows, reload };
 }
 
+/** For other modules' tables (disciplines). */
+export const useTableRows = useTable;
+
 export function useAreas() {
   const { rows, reload } = useTable<Area>("areas", () => db().from("areas").select("*").order("sort"));
   return { areas: rows ?? [], loading: rows === null, reload };

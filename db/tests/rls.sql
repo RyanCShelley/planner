@@ -522,5 +522,47 @@ begin
 end $$;
 reset role;
 
+-- Disciplines: own rows only; a check-in can't point at someone else's discipline; one check per day;
+-- a role from another area never sticks.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare fam uuid; faith uuid; dad uuid; d public.disciplines;
+begin
+  select id into fam from public.areas where name = 'Family';
+  select id into faith from public.areas where name = 'Faith';
+  insert into public.area_roles (area_id, name) values (fam, 'Coach') returning id into dad;
+  insert into public.disciplines (area_id, role_id, name, cadence, days) values (faith, dad, 'Scripture', 'days', '{0,2,4}') returning * into d;
+  if d.role_id is not null then raise exception 'a discipline took a role from another area'; end if;
+  insert into public.discipline_checks (discipline_id, day) values (d.id, '2026-11-30');
+  perform set_config('test.discipline', d.id::text, true);
+  begin
+    insert into public.discipline_checks (discipline_id, day, status) values (d.id, '2026-11-30', 'excused');
+    raise exception 'a discipline was checked twice on one day';
+  exception when unique_violation then null;
+  end;
+  begin
+    insert into public.disciplines (name, cadence) values ('Workout', 'weekly');
+    raise exception 'a times-a-week discipline was saved without a count';
+  exception when check_violation then null;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int; other uuid;
+begin
+  select count(*) into n from public.disciplines;
+  if n <> 0 then raise exception 'another user can read % disciplines', n; end if;
+  select count(*) into n from public.discipline_checks;
+  if n <> 0 then raise exception 'another user can read % discipline check-ins', n; end if;
+  other := current_setting('test.discipline')::uuid;
+  begin
+    execute format('insert into public.discipline_checks (discipline_id, day) values (%L, %L)', other, '2026-11-29');
+    raise exception 'a user checked off someone else''s discipline';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'
