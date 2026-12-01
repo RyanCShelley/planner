@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { SlidersHorizontal } from "lucide-react";
 import { buttonClass } from "@/components/ui/button";
 import { HelmWorking, HelmWorkingLabel } from "@/components/ui/helm-working";
@@ -9,7 +10,7 @@ import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { DayCalendar, useMediaQuery } from "@/components/day-calendar";
-import { changed, convertItemToNote, db, mutate, showError, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
+import { changed, convertItemToNote, db, mutate, showError, useAreas, useGoals, useItems, useProjects, useTriageProfiles } from "@/lib/data";
 import { draftFromSuggestion, sameDraft, SuggestionRow, type TriageDraft } from "@/components/triage-suggestions";
 import { extractImageList, suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import { INBOX, moveTask, useTaskDrop } from "@/lib/task-moves";
@@ -234,6 +235,7 @@ export default function InboxPage() {
         </form>
       )}
 
+      <RulesWaiting />
       {organizing && <HelmWorking label="Helm is organizing tasks…" />}
       {proposed.length > 0 && (
         <section className="space-y-2 rounded-[var(--radius-card)] border border-line bg-white p-4" aria-label="Helm suggestions">
@@ -266,5 +268,18 @@ export default function InboxPage() {
     </div>
     {wide && <DayCalendar className="flex h-full min-h-0" onOpenItem={setEditing} />}
     </div>
+  );
+}
+
+/** Nudge when Helm has drafted filing rules that are waiting for review (they do nothing until approved). */
+function RulesWaiting() {
+  const { profiles } = useTriageProfiles();
+  const draft = profiles.find((p) => p.status === "draft");
+  if (!draft) return null;
+  return (
+    <Link href="/settings" className="flex items-center justify-between gap-3 rounded-[var(--radius-card)] border border-primary/30 bg-primary-soft px-4 py-3 text-[13px] text-navy hover:border-primary">
+      <span>Helm drafted {draft.rules.length} filing {draft.rules.length === 1 ? "rule" : "rules"} from your choices. They do nothing until you approve them.</span>
+      <span className="shrink-0 font-semibold text-primary-hover">Review</span>
+    </Link>
   );
 }
