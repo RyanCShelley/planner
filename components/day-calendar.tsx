@@ -383,7 +383,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
       {/* Right Pane: Exact-Scale Sticky Scrollable 1/3/5-Day Calendar */}
       <section
         ref={calRef}
-        aria-label="Calendar"
+        data-calendar
         className={`${
           className
         } flex-col overflow-hidden overscroll-x-none bg-white`}

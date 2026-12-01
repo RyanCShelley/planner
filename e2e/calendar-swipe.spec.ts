@@ -15,7 +15,7 @@ test.describe("Mac: trackpad and wheel", () => {
   test("a sideways swipe on the Inbox calendar steps one day; vertical scroll still scrolls hours", async ({ page }, info) => {
     const t = localToday();
     await page.goto("/inbox");
-    const cal = page.getByRole("region", { name: "Calendar" });
+    const cal = page.locator("[data-calendar]");
     await expect(firstDay(page)).toHaveAttribute("data-day", t);
     await cal.locator("[data-day]").first().hover();
 
@@ -90,7 +90,7 @@ test.describe("iPhone: finger swipe", () => {
     const t = localToday();
     await page.goto("/actions");
     await page.getByRole("group", { name: "Today view" }).getByRole("button", { name: "Calendar" }).click();
-    const cal = page.getByRole("region", { name: "Calendar" });
+    const cal = page.locator("[data-calendar]");
     await expect(cal.getByRole("heading", { name: longDay(t), level: 3 })).toBeVisible();
     const box = (await cal.boundingBox())!;
     const y = box.y + box.height / 2;
