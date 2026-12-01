@@ -25,6 +25,7 @@ class FakeDB:
             "areas": [{"name": "Faith"}, {"name": "General"}],
             "projects": [{"title": "Sunday Music"}],
             "goals": [],
+            "helm_context": [],
         }
 
     def _match(self, row, params):

@@ -36,11 +36,12 @@ def test_parse_drops_empty_and_rejects_garbage():
 def test_paragraph_dump_is_sent_whole_and_chunked(monkeypatch):
     seen = {}
 
-    def fake_llm(task, system, user_content, max_tokens=1024):
+    def fake_llm(task, system, user_content, max_tokens=1024, **kw):
         seen["content"] = user_content
         return ANSWER
 
     monkeypatch.setattr(api, "_call_llm", fake_llm)
+    monkeypatch.setattr(api, "guidance_for", lambda *a, **k: "")
     app.dependency_overrides[current_token] = lambda: "t"
     try:
         r = TestClient(app).post("/api/ai/chunk", json={"project_title": "Church Fathers", "text": PARAGRAPH})
@@ -53,6 +54,7 @@ def test_paragraph_dump_is_sent_whole_and_chunked(monkeypatch):
 
 def test_unusable_answer_is_an_error_not_one_blob(monkeypatch):
     monkeypatch.setattr(api, "_call_llm", lambda *a, **k: "I can't do that")
+    monkeypatch.setattr(api, "guidance_for", lambda *a, **k: "")
     app.dependency_overrides[current_token] = lambda: "t"
     try:
         r = TestClient(app).post("/api/ai/chunk", json={"project_title": "p", "text": PARAGRAPH})
@@ -60,3 +62,21 @@ def test_unusable_answer_is_an_error_not_one_blob(monkeypatch):
         app.dependency_overrides.clear()
     assert r.status_code == 502
     assert "couldn't chunk" in r.json()["detail"]
+
+
+def test_chunk_reads_the_persons_instructions(monkeypatch):
+    seen = {}
+
+    def fake_llm(task, system, user_content, **kw):
+        seen["system"] = system
+        return ANSWER
+
+    monkeypatch.setattr(api, "_call_llm", fake_llm)
+    monkeypatch.setattr(api, "guidance_for", lambda *a, **k: "INSTRUCTIONS: start every action with a verb")
+    app.dependency_overrides[current_token] = lambda: "t"
+    try:
+        TestClient(app).post("/api/ai/chunk", json={"project_title": "p", "text": PARAGRAPH})
+    finally:
+        app.dependency_overrides.clear()
+    assert seen["system"].startswith(api.CHUNK_SYSTEM)
+    assert seen["system"].endswith("INSTRUCTIONS: start every action with a verb")

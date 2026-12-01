@@ -554,5 +554,35 @@ begin
 end $$;
 reset role;
 
+-- Helm instructions and context: own rows only, one instructions row each, docs capped at 20,000 characters.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+insert into public.helm_context (kind, body) values ('instructions', 'Sunday is for Faith and Family.');
+insert into public.helm_context (kind, title, body) values ('doc', 'Life plan', 'Faith first.');
+do $$
+begin
+  begin
+    insert into public.helm_context (kind, body) values ('instructions', 'second');
+    raise exception 'a user got two instruction rows';
+  exception when unique_violation then null;
+  end;
+  begin
+    insert into public.helm_context (kind, title, body) values ('doc', 'big', repeat('x', 20001));
+    raise exception 'a context doc went over 20,000 characters';
+  exception when check_violation then null;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.helm_context;
+  if n <> 0 then raise exception 'another user can read % context rows', n; end if;
+  delete from public.helm_context;
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'another user deleted someone else''s context'; end if;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

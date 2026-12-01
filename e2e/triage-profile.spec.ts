@@ -18,7 +18,7 @@ const shot = (page: Page, project: string, name: string) =>
 
 test("Ryan can write his own filing rules before Helm has learned anything", async ({ page, context }, info) => {
   const { call, next } = await freshProfile(context);
-  await page.goto("/settings");
+  await page.goto("/settings#rules");
   await expect(page.getByRole("heading", { name: "How Helm files your Inbox" })).toBeVisible();
   await page.getByRole("button", { name: "Write your rules" }).click();
 
@@ -66,7 +66,7 @@ test("a draft from Helm is flagged in the Inbox, and only becomes active after r
   await expect(page.getByRole("link", { name: /Helm drafted 3 filing rules/ })).toBeVisible();
   await page.screenshot({ path: `test-results/screens/${info.project.name === "mac" ? "mac" : "iphone"}-profile-inbox-banner.png` });
   await page.getByRole("link", { name: /Helm drafted 3 filing rules/ }).click();
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(/\/settings#rules$/);
 
   const draft = page.getByTestId("draft-rules");
   await expect(draft.getByText("from your last 42 decisions")).toBeVisible();
@@ -102,7 +102,7 @@ test("discarding a draft keeps the current rules", async ({ page, context }) => 
   await call("triage_profiles", { version: next, rules: ["Keep me → General"], status: "approved", approved_at: new Date().toISOString() });
   await call("triage_profiles", { version: next + 1, rules: ["Throw me away → General"] });
 
-  await page.goto("/settings");
+  await page.goto("/settings#rules");
   await page.getByTestId("draft-rules").getByRole("button", { name: "Discard" }).click();
   await expect(page.getByTestId("draft-rules")).toHaveCount(0);
   await expect(page.getByTestId("current-rules").getByText("Keep me → General")).toBeVisible();

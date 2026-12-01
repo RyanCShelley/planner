@@ -165,3 +165,6 @@ export type TriageProfile = {
 /** One logged Organize decision: Helm's guess and what was applied (names, as the model reads them). */
 export type TriageDecision = { type?: string; area?: string | null; target?: string | null; est_min?: number | null };
 export type TriageFeedback = { id: string; title: string; suggested: TriageDecision; chosen: TriageDecision; edited: boolean; created_at: string };
+
+/** Settings → Instructions / Context: what every Helm AI call reads (see guidance_block in api/index.py). */
+export type HelmContext = { id: string; kind: "instructions" | "doc"; title: string; body: string; enabled: boolean; created_at: string; updated_at: string };

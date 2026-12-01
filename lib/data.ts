@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings } from "./types";
+import type { Area, AreaFocus, AreaRole, Block, Capture, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings } from "./types";
 
 export const db = () => createClient();
 
@@ -369,3 +369,30 @@ export const saveEditedProfile = (latestVersion: number, rules: string[]) =>
   mutate(db().from("triage_profiles").insert({
     version: latestVersion + 1, rules: cleanRules(rules), status: "approved", source: "edited", approved_at: new Date().toISOString(),
   }));
+
+// --- Instructions and context docs (Settings) -------------------------------------
+
+export const INSTRUCTIONS_MAX = 8000; // GUIDANCE_INSTRUCTIONS_MAX in api/index.py
+export const DOC_MAX = 20000; // per doc, as the database allows
+export const DOCS_BUDGET = 16000; // GUIDANCE_DOCS_MAX: all enabled docs together
+
+export function useHelmContext() {
+  const { rows } = useTable<HelmContext>("helm_context", () => db().from("helm_context").select("*").order("created_at"));
+  const all = rows ?? [];
+  return { instructions: all.find((r) => r.kind === "instructions") ?? null, docs: all.filter((r) => r.kind === "doc"), loading: rows === null };
+}
+
+const now = () => new Date().toISOString();
+
+export const saveInstructions = (existing: HelmContext | null, body: string) =>
+  existing
+    ? mutate(db().from("helm_context").update({ body, updated_at: now() }).eq("id", existing.id))
+    : mutate(db().from("helm_context").insert({ kind: "instructions", body }));
+
+export const addContextDoc = (title: string, body: string) =>
+  mutate(db().from("helm_context").insert({ kind: "doc", title: title.slice(0, 120), body: body.slice(0, DOC_MAX) }));
+
+export const updateContextDoc = (id: string, patch: Partial<Pick<HelmContext, "title" | "body" | "enabled">>) =>
+  mutate(db().from("helm_context").update({ ...patch, updated_at: now() }).eq("id", id));
+
+export const deleteContextDoc = (id: string) => mutate(db().from("helm_context").delete().eq("id", id));

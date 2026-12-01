@@ -277,7 +277,7 @@ function RulesWaiting() {
   const draft = profiles.find((p) => p.status === "draft");
   if (!draft) return null;
   return (
-    <Link href="/settings" className="flex items-center justify-between gap-3 rounded-[var(--radius-card)] border border-primary/30 bg-primary-soft px-4 py-3 text-[13px] text-navy hover:border-primary">
+    <Link href="/settings#rules" className="flex items-center justify-between gap-3 rounded-[var(--radius-card)] border border-primary/30 bg-primary-soft px-4 py-3 text-[13px] text-navy hover:border-primary">
       <span>Helm drafted {draft.rules.length} filing {draft.rules.length === 1 ? "rule" : "rules"} from your choices. They do nothing until you approve them.</span>
       <span className="shrink-0 font-semibold text-primary-hover">Review</span>
     </Link>
