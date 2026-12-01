@@ -12,6 +12,7 @@ import { RoleSelect } from "@/components/role-ui";
 import { CHUNK_MAX_CHARS, chunkProject, transcribeAudio } from "@/lib/integrations";
 import type { Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
+import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
 
 type ChunkGroup = { title: string; items: string[] };
 /** Key for one planned action: its chunk and place in it (titles can repeat across chunks). */
@@ -393,9 +394,9 @@ export default function ProjectPage() {
                   type="button"
                   onClick={runChunking}
                   disabled={chunking || !dumpText.trim() || tooLong}
-                  className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40"
+                  className={`rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40 ${chunking ? HELM_BUSY : ""}`}
                 >
-                  {chunking ? "Chunking…" : "Next: Chunk with Helm →"}
+                  {chunking ? <HelmWorkingLabel label="Chunking…" /> : "Next: Chunk with Helm →"}
                 </button>
               </div>
             </div>

@@ -11,6 +11,7 @@ import { RichText } from "./rich-text";
 import { SchedulePicker } from "./schedule-picker";
 import { INBOX_WHEN, whenLabel, type When } from "@/lib/when";
 import { useMobileDialog } from "./use-mobile-dialog";
+import { HELM_BUSY, HelmWheel } from "./ui/helm-working";
 
 export const ORGANIZE_EVENT = "helm:organize";
 
@@ -34,6 +35,8 @@ export function transcriptLines(text: string) {
 
 const chip = "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium text-navy hover:bg-surface-muted aria-expanded:border-primary aria-expanded:bg-primary-soft md:min-h-10";
 const tool = "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium text-navy hover:bg-surface-muted disabled:opacity-50 md:min-h-10";
+/** A tool button while Helm works on its result: full strength, in Helm blue, so the turning wheel reads clearly. */
+const working = `border-primary/30 bg-primary-soft text-primary ${HELM_BUSY}`;
 
 /**
  * Quick Capture: one draft holding task lines, notes and links, filled by typing, voice or a photo of a list.
@@ -290,12 +293,13 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
             <div className="flex flex-wrap items-center gap-2">
               <button ref={voiceRef} type="button" onClick={() => void toggleVoice()} disabled={saving || reading || voice === "transcribing" || voice === "cleaning"}
                 aria-label={voice === "recording" ? "Stop recording" : "Start voice recording"}
-                className={`${tool} ${voice === "recording" ? "border-danger bg-danger-bg text-danger" : ""}`}>
-                {voice === "recording" ? <Square className="size-4 fill-current" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}
+                className={`${tool} ${voice === "recording" ? "border-danger bg-danger-bg text-danger" : voice === "transcribing" || voice === "cleaning" ? working : ""}`}>
+                {voice === "recording" ? <Square className="size-4 fill-current" aria-hidden="true" />
+                  : voice === "transcribing" || voice === "cleaning" ? <HelmWheel className="size-4" /> : <Mic className="size-4" aria-hidden="true" />}
                 {voice === "recording" ? `Stop · 0:${String(recordSecs).padStart(2, "0")}` : voice === "transcribing" ? "Transcribing…" : voice === "cleaning" ? "Cleaning up…" : "Voice"}
               </button>
-              <label className={`${tool} cursor-pointer focus-within:outline ${saving || voice !== "idle" ? "pointer-events-none opacity-50" : ""}`}>
-                <Camera className="size-4" aria-hidden="true" />
+              <label className={`${tool} cursor-pointer focus-within:outline ${reading ? `pointer-events-none ${working}` : saving || voice !== "idle" ? "pointer-events-none opacity-50" : ""}`}>
+                {reading ? <HelmWheel className="size-4" /> : <Camera className="size-4" aria-hidden="true" />}
                 {reading ? "Reading photo…" : "Photo"}
                 <input ref={photoRef} type="file" accept="image/*" capture="environment" onChange={readPhoto}
                   disabled={saving || reading || voice !== "idle"} aria-label="Upload photo list" className="sr-only" />
