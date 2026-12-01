@@ -36,7 +36,7 @@ test("Past Meetings lists only real meetings with dates, and Add Follow-up confi
   await mockCalendar(page);
   await page.goto("/review");
   await page.getByRole("button", { name: /Past Meetings/ }).click();
-  await expect(page.getByRole("heading", { name: /5\. Past Week/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /6\. Past Week/ })).toBeVisible();
 
   const rows = page.getByText(`Ryan<>Haley ${stamp}`);
   await expect(rows).toHaveCount(1);
@@ -57,7 +57,7 @@ test("Upcoming Meetings covers from now on, with dates, and Add Prep Task confir
   await mockCalendar(page);
   await page.goto("/review");
   await page.getByRole("button", { name: /Upcoming Meetings/ }).click();
-  await expect(page.getByRole("heading", { name: /6\. Upcoming/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /7\. Upcoming/ })).toBeVisible();
 
   await expect(page.getByText(`Cato <> SMA ${stamp}`)).toBeVisible();
   await expect(page.getByText(`Ryan<>Haley ${stamp}`)).toHaveCount(0);
