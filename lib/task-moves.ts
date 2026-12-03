@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fmtTime, toHours } from "./blocks";
 import { changed, db, mutate, showError } from "./data";
 import { addDays, dayLabel, nextMonday, today } from "./dates";
@@ -122,15 +122,22 @@ export function taskDragProps(item: Item, enabled = true) {
 
 const isTaskDrag = (event: React.DragEvent) => event.dataTransfer.types.includes(TASK_MIME);
 
+/** Where a task was dropped: the element under the pointer (a mouse drop event, or the finger's spot on touch). */
+export type DropAt = { target: EventTarget | null };
+type DropFn = (item: Item, at: DropAt) => void;
+/** Lists: a task dragged from inside the list and dropped back on it stays as it is (true, or per task). */
+type IgnoreOwn = boolean | ((item: Item) => boolean);
+const ignores = (ignoreOwn: IgnoreOwn | undefined, item: Item | null) =>
+  !!item && (typeof ignoreOwn === "function" ? ignoreOwn(item) : !!ignoreOwn);
+
 /** Drop handlers (no state) for an element that accepts dragged tasks. */
 export function taskDropHandlers(on: {
   drop: (item: Item, event: React.DragEvent) => void;
   over?: (event: React.DragEvent) => void;
   leave?: () => void;
-  /** Lists: a task dropped back on the list it came from stays as it is. */
-  ignoreOwn?: boolean;
+  ignoreOwn?: IgnoreOwn;
 }) {
-  const own = (event: React.DragEvent) => !!on.ignoreOwn && !!draggedFrom && event.currentTarget.contains(draggedFrom);
+  const own = (event: React.DragEvent) => ignores(on.ignoreOwn, dragged) && !!draggedFrom && event.currentTarget.contains(draggedFrom);
   return {
     onDragOver: (event: React.DragEvent) => {
       if (!isTaskDrag(event) || own(event)) return;
@@ -156,9 +163,14 @@ export function taskDropHandlers(on: {
   };
 }
 
-/** Makes an element accept dropped tasks; `over` is true while a task hovers it, for highlighting. */
-export function useTaskDrop(onDrop: (item: Item, event: React.DragEvent) => void, { ignoreOwn = false } = {}) {
+/**
+ * Makes an element accept dropped tasks; `over` is true while a task hovers it, for highlighting.
+ * With `touch`, it also takes tasks dragged by a long press on a touch screen (see startTouchDrag).
+ */
+export function useTaskDrop(onDrop: DropFn, { ignoreOwn = false, touch = false }: { ignoreOwn?: IgnoreOwn; touch?: boolean } = {}) {
   const [over, setOver] = useState(false);
+  const latest = useRef({ onDrop, ignoreOwn });
+  latest.current = { onDrop, ignoreOwn };
   useEffect(() => {
     if (!over) return;
     const clear = () => setOver(false);
@@ -169,11 +181,117 @@ export function useTaskDrop(onDrop: (item: Item, event: React.DragEvent) => void
       window.removeEventListener("drop", clear);
     };
   }, [over]);
+  const ref = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    touchTargets.set(el, {
+      drop: (item, at) => latest.current.onDrop(item, at),
+      ignores: (item) => ignores(latest.current.ignoreOwn, item),
+      setOver,
+    });
+    return () => void touchTargets.delete(el);
+  }, []);
   return {
     over,
     props: {
       "data-drop-over": over ? "true" : undefined,
+      ...(touch ? { ref } : {}),
       ...taskDropHandlers({ drop: onDrop, over: () => setOver(true), leave: () => setOver(false), ignoreOwn }),
     },
   };
+}
+
+// --- Drag and drop (touch: long press, then drag) ----------------------------------------------------
+
+type TouchTarget = { drop: DropFn; ignores: (item: Item) => boolean; setOver: (over: boolean) => void };
+const touchTargets = new Map<Element, TouchTarget>();
+
+/** True when this page has somewhere to drop a task by touch, so a long press should start a drag. */
+export const touchDragAvailable = () => touchTargets.size > 0;
+
+/** The innermost drop target under a point, skipping a list the task came from when that list ignores it. */
+function touchTargetAt(x: number, y: number, item: Item, from: Element) {
+  for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+    const target = touchTargets.get(el);
+    if (target && !(target.ignores(item) && el.contains(from))) return { el, target, under: document.elementFromPoint(x, y) };
+  }
+  return null;
+}
+
+/** The nearest ancestor that scrolls vertically, else the page. */
+function scroller(el: Element): Element {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const { overflowY } = getComputedStyle(p);
+    if ((overflowY === "auto" || overflowY === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return document.scrollingElement ?? document.documentElement;
+}
+
+/**
+ * Touch: after a long press, the task follows the finger as a small card; lifting it over a drop target
+ * drops it there, anywhere else cancels. Page scrolling is held while dragging, and the page scrolls
+ * when the finger nears the top or bottom edge.
+ */
+export function startTouchDrag(item: Item, from: HTMLElement, x: number, y: number) {
+  const ghost = document.createElement("div");
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.dataset.touchGhost = "true";
+  ghost.textContent = item.title;
+  ghost.className = "pointer-events-none fixed z-[100] max-w-[80vw] truncate rounded-[var(--radius-control)] border border-primary bg-white px-3 py-2 text-sm font-medium text-navy shadow-lg";
+  document.body.appendChild(ghost);
+  document.body.dataset.taskDrag = "true";
+  from.dataset.touchDragging = "true";
+  const box = scroller(from);
+  let point = { x, y };
+  let current: { el: Element; target: TouchTarget } | null = null;
+  let frame = 0;
+
+  const place = () => {
+    ghost.style.left = `${Math.max(8, point.x - 40)}px`;
+    ghost.style.top = `${point.y - 48}px`;
+    const hit = touchTargetAt(point.x, point.y, item, from);
+    if (hit?.el !== current?.el) {
+      current?.target.setOver(false);
+      hit?.target.setOver(true);
+      current = hit;
+    }
+  };
+  const autoscroll = () => {
+    const edge = 72;
+    const rect = box === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : box.getBoundingClientRect();
+    const top = Math.max(rect.top, 0);
+    const bottom = Math.min(rect.bottom, window.innerHeight);
+    const step = point.y < top + edge ? -Math.ceil((top + edge - point.y) / 6) : point.y > bottom - edge ? Math.ceil((point.y - bottom + edge) / 6) : 0;
+    if (step) {
+      box.scrollTop += step;
+      place();
+    }
+    frame = requestAnimationFrame(autoscroll);
+  };
+  const move = (event: TouchEvent) => {
+    event.preventDefault(); // hold the page still: the finger is carrying a task
+    const touch = event.touches[0];
+    if (!touch) return;
+    point = { x: touch.clientX, y: touch.clientY };
+    place();
+  };
+  const finish = (drop: boolean) => () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener("touchmove", move);
+    window.removeEventListener("touchend", end);
+    window.removeEventListener("touchcancel", cancel);
+    ghost.remove();
+    delete document.body.dataset.taskDrag;
+    delete from.dataset.touchDragging;
+    const hit = drop ? touchTargetAt(point.x, point.y, item, from) : null;
+    current?.target.setOver(false);
+    current = null;
+    if (hit) hit.target.drop(item, { target: hit.under });
+  };
+  const end = finish(true);
+  const cancel = finish(false);
+  window.addEventListener("touchmove", move, { passive: false });
+  window.addEventListener("touchend", end);
+  window.addEventListener("touchcancel", cancel);
+  place();
+  frame = requestAnimationFrame(autoscroll);
 }

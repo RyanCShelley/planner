@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CalendarClock, CalendarDays, MoreHorizontal, Trash2, type LucideIcon } from "lucide-react";
 import type { Area, AreaRole, Goal, Item } from "@/lib/types";
-import { deleteTask, moveTask, quickMoves, taskDragProps } from "@/lib/task-moves";
+import { deleteTask, moveTask, quickMoves, startTouchDrag, taskDragProps, touchDragAvailable } from "@/lib/task-moves";
 import { whenOf, windowLabel } from "@/lib/when";
 import { SchedulePicker } from "./schedule-picker";
 import { useFinePointer, useTouch } from "@/lib/use-media-query";
@@ -55,7 +55,8 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
     }
   }
 
-  // Mac: drag the row onto the calendar, Inbox, Today or an area. iPhone: swipe right to schedule, left to delete.
+  // Mac: drag the row onto the calendar, Inbox, Today or an area. iPhone: swipe right to schedule, left to delete,
+  // and on a page with somewhere to drop it (Today's three), hold the row to pick it up and drag it.
   const fine = useFinePointer();
   const touch = useTouch();
   const movable = !select && !item.done_at;
@@ -63,11 +64,12 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
   const { dx, swipeProps } = useSwipe(movable && touch, {
     right: () => setScheduling(true),
     left: () => deleteTask(item),
+    hold: (x, y, row) => startTouchDrag(item, row, x, y),
   });
 
   return (
     <li aria-current={active ? "true" : undefined} {...taskDragProps(item, movable && fine)} data-task-row={item.id}
-      className={`relative first:rounded-t-xl last:rounded-b-xl ${dx ? "overflow-hidden" : ""} ${movable && fine ? "cursor-grab active:cursor-grabbing" : ""}`}>
+      className={`relative first:rounded-t-xl last:rounded-b-xl data-[touch-dragging]:opacity-40 ${dx ? "overflow-hidden" : ""} ${movable && fine ? "cursor-grab active:cursor-grabbing" : ""} ${movable && touch ? "select-none [-webkit-touch-callout:none]" : ""}`}>
       {dx !== 0 && (
         <div aria-hidden="true" className={`absolute inset-0 flex items-center px-5 text-sm font-semibold text-white ${dx > 0 ? "justify-start bg-primary" : "justify-end bg-danger"}`}>
           {dx > 0
@@ -143,18 +145,26 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
 const SWIPE_AT = 80; // px past which a released swipe acts
 const SWIPE_MAX = 140;
 
+const HOLD_MS = 450; // a still press this long picks the task up for dragging
+
 /**
  * Horizontal swipe on a touch screen. The gesture only claims the touch once it is clearly sideways,
  * so vertical scrolling is untouched; a short swipe snaps back, and a swipe never also opens the task.
+ * With `hold`, a press that stays still for HOLD_MS starts a drag instead.
  */
-function useSwipe(enabled: boolean, on: { left: () => void; right: () => void }) {
+function useSwipe(enabled: boolean, on: { left: () => void; right: () => void; hold?: (x: number, y: number, row: HTMLElement) => void }) {
   const [dx, setDx] = useState(0);
-  const start = useRef<{ x: number; y: number; mode: "?" | "h" | "v" } | null>(null);
+  const start = useRef<{ x: number; y: number; mode: "?" | "h" | "v" | "drag" } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const swiped = useRef(false);
   const dxRef = useRef(0);
   const set = (value: number) => {
     dxRef.current = value;
     setDx(value);
+  };
+  const suppressClick = () => {
+    swiped.current = true;
+    setTimeout(() => (swiped.current = false), 350);
   };
   if (!enabled) return { dx: 0, swipeProps: {} };
   return {
@@ -162,34 +172,49 @@ function useSwipe(enabled: boolean, on: { left: () => void; right: () => void })
     swipeProps: {
       onTouchStart: (event: React.TouchEvent) => {
         const touch = event.touches[0];
-        start.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, mode: "?" } : null;
+        clearTimeout(timer.current);
+        const s = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, mode: "?" as const } : null;
+        start.current = s;
+        const hold = on.hold;
+        const row = (event.currentTarget as HTMLElement).closest("li");
+        if (s && hold && row && touchDragAvailable()) timer.current = setTimeout(() => {
+          if (start.current !== s || s.mode !== "?") return;
+          start.current = { ...s, mode: "drag" };
+          hold(s.x, s.y, row);
+        }, HOLD_MS);
       },
       onTouchMove: (event: React.TouchEvent) => {
         const s = start.current;
-        if (!s) return;
+        if (!s || s.mode === "drag") return;
         const touch = event.touches[0];
         const mx = touch.clientX - s.x;
         const my = touch.clientY - s.y;
         if (s.mode === "?") {
           if (Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.5) s.mode = "h";
           else if (Math.abs(my) > 10) s.mode = "v";
+          if (s.mode !== "?") clearTimeout(timer.current);
         }
         if (s.mode === "h") set(Math.max(-SWIPE_MAX, Math.min(SWIPE_MAX, mx)));
       },
       onTouchEnd: () => {
+        clearTimeout(timer.current);
         const s = start.current;
         start.current = null;
+        if (s?.mode === "drag") return suppressClick(); // the drag handles its own drop
         if (s?.mode !== "h") return;
-        swiped.current = true;
-        setTimeout(() => (swiped.current = false), 350);
+        suppressClick();
         const final = dxRef.current;
         set(0);
         if (final >= SWIPE_AT) on.right();
         else if (final <= -SWIPE_AT) on.left();
       },
       onTouchCancel: () => {
+        clearTimeout(timer.current);
         start.current = null;
         set(0);
+      },
+      onContextMenu: (event: React.MouseEvent) => {
+        if (on.hold && touchDragAvailable()) event.preventDefault(); // a long press drags; no callout menu
       },
       onClickCapture: (event: React.MouseEvent) => {
         if (swiped.current) {

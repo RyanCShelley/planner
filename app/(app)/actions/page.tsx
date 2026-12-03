@@ -9,7 +9,7 @@ import { TodaySummary } from "@/components/today-summary";
 import { DaySwitcher, dayHeading } from "@/components/day-switcher";
 import { Segmented } from "@/components/ui/segmented";
 import { Moon, Plus, Sparkles, Sun } from "lucide-react";
-import { CloseDay, TodayThree } from "@/components/today-three";
+import { CloseDay, dropOutOfThree, TodayThree } from "@/components/today-three";
 import { TodayDisciplines } from "@/components/disciplines";
 import { db, mutate, openAskHelm, useAreas, useDayPicks, useItems } from "@/lib/data";
 import { nextMonday, today } from "@/lib/dates";
@@ -45,12 +45,14 @@ export default function TodayPage() {
 
   const { areas } = useAreas();
   const { items } = useItems();
-  // A task dragged onto the list (say, from the calendar) becomes "today, any time".
-  const todayDrop = useTaskDrop((item) => void moveTask(item, onDay(day), `Moved to ${dayHeading(day)}`), { ignoreOwn: true });
-
   // Today's three sit at the top and nowhere else on the page.
   const picks = useDayPicks(t);
   const pickIds = useMemo(() => new Set(picks.map((p) => p.id)), [picks]);
+
+  // A task dragged onto the list (say, from the calendar) becomes "today, any time";
+  // one of Today's three dragged down to the list leaves the three.
+  const todayDrop = useTaskDrop((item) => void (pickIds.has(item.id) ? dropOutOfThree(item) : moveTask(item, onDay(day), `Moved to ${dayHeading(day)}`)),
+    { ignoreOwn: (item) => !pickIds.has(item.id), touch: isToday });
   const overdueAll = useMemo(
     () => items.filter((i) => !i.done_at && i.due_date && i.due_date < t),
     [items, t],
