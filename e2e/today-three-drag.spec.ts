@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { localToday, rest, uid } from "./helpers";
+import { localToday, rest, shiftDays, uid } from "./helpers";
 
 // Today's three by drag: on a Mac drag a row in, onto a pick to swap, between picks to reorder, and back
 // out to the list. On iPhone hold a row, then drag it. The dropdown stays as the fallback.
@@ -12,6 +12,8 @@ const noErrors = async (page: Page) => expect(page.getByText("Something went wro
 test.beforeEach(async ({ context }) => {
   const call = await rest(context);
   await call(`items?picked_for=eq.${localToday()}`, { picked_for: null, pick_rank: null }, "PATCH");
+  // Earlier specs leave many open tasks on today; move them on so the rows being dragged sit near the box.
+  await call(`items?done_at=is.null&due_date=lte.${localToday()}`, { due_date: shiftDays(localToday(), 1), block_id: null }, "PATCH");
 });
 
 async function fourTasks(page: Page, names: string[]) {
