@@ -77,6 +77,8 @@ test("ASAP puts the task in the next Focus Slot today", async ({ page, context }
   const slot = uid("Deep work");
   const t = localToday();
   await call("items", { title });
+  // Other specs leave slots on today (e.g. 3 PM); before they end, ASAP would rightly pick them. Move them off today.
+  await call(`blocks?date=eq.${t}`, { date: shiftDays(t, 1) }, "PATCH");
   const [block] = await call<{ id: string }>("blocks", { date: t, name: slot, part_of_day: "evening", length_min: 60, start_time: "23:00:00" });
   await page.goto("/inbox");
   await openPicker(page, title, false);
