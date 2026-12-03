@@ -9,6 +9,7 @@ import { addDays, today } from "@/lib/dates";
 import { Milestones, WeeklyRhythm } from "@/components/goal-progress";
 import { EditText } from "@/components/plan-ui";
 import { RoleSelect } from "@/components/role-ui";
+import { AddProjectAction } from "@/components/add-project-action";
 import { CHUNK_MAX_CHARS, chunkProject, transcribeAudio } from "@/lib/integrations";
 import type { Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
@@ -525,7 +526,7 @@ export default function ProjectPage() {
       <section className="rounded-2xl border border-[var(--line)] bg-white p-5">
         <h2 className="mb-3 text-sm font-semibold text-[var(--navy)]">Project Actions ({totalCount})</h2>
         {projectItems.length === 0 ? (
-          <p className="text-xs text-[var(--muted)]">No actions yet. Use the Brain Dump above to add and schedule actions.</p>
+          <p className="text-xs text-[var(--muted)]">No actions yet. Add one below, or use the Brain Dump above for a batch.</p>
         ) : (
           <div className="space-y-4">
             {actionGroups.map(([chunk, groupItems]) => (
@@ -556,6 +557,7 @@ export default function ProjectPage() {
             ))}
           </div>
         )}
+        <AddProjectAction project={project} />
       </section>
 
       <div className="border-t border-[var(--line)] pt-4 text-xs">
