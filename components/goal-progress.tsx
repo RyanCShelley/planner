@@ -1,15 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { PaceOwner } from "@/lib/types";
+import { useEffect, useRef, useState } from "react";
+import type { Item, Milestone, PaceOwner } from "@/lib/types";
+import { notify } from "@/lib/task-moves";
+import { ActionRow, QuickAdd, type ActionOwner } from "./project-actions";
 import { db, mutate, useCompletions, useMilestones, useWeekFreezes } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { canFreeze, freezesLeft, lastFiveWeeks, paceRead, timeUsed, weekStates, type WeekState } from "@/lib/pacing";
 import { EditText, field, fmtDate, ghost, small } from "./plan-ui";
 
-/** Milestones and a plain read of pace: milestones done against time used from start to target. */
-export function Milestones({ owner }: { owner: PaceOwner }) {
-  const { milestones } = useMilestones(owner.goalId);
+/**
+ * Milestones and a plain read of pace: milestones done against time used from start to target.
+ * With `actions`, each milestone lists the actions attached to it. When the last of them is done, Helm asks
+ * (a toast, and a button on the milestone) before marking the milestone done; it never ticks one by itself.
+ */
+export function Milestones({ owner, actions, actionOwner }: { owner: PaceOwner; actions?: Item[]; actionOwner?: ActionOwner }) {
+  const { milestones, loading } = useMilestones(owner.goalId);
+  const tick = (id: string) => mutate(db().from("milestones").update({ done_at: new Date().toISOString() }).eq("id", id));
+  const ready = actions
+    ? milestones.filter((m) => {
+      const attached = actions.filter((a) => a.milestone_id === m.id);
+      return !m.done_at && attached.length > 0 && attached.every((a) => a.done_at);
+    })
+    : [];
+  useAskWhenReady(ready, tick, !!actions && !loading);
   const [title, setTitle] = useState("");
   const done = milestones.filter((m) => m.done_at).length;
   const used = timeUsed(owner.start, owner.target, today());
@@ -42,11 +56,22 @@ export function Milestones({ owner }: { owner: PaceOwner }) {
         {!milestones.length && used !== null && <p className="text-xs text-muted">Add milestones to see whether you&apos;re on pace.</p>}
       </div>
       <ul className="space-y-2">
-        {milestones.map((m, index) => (
-          <li key={m.id} aria-label={m.title} className={`flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-2 ${m.done_at ? "opacity-60" : ""}`}>
+        {milestones.map((m, index) => {
+          const attached = actions?.filter((a) => a.milestone_id === m.id) ?? [];
+          const attachedDone = attached.filter((a) => a.done_at).length;
+          const loose = actions?.filter((a) => !a.milestone_id && !a.done_at) ?? [];
+          return (
+          <li key={m.id} aria-label={m.title} className="overflow-hidden rounded-xl border border-line bg-surface">
+          <div className={`flex flex-wrap items-center gap-2 p-2 ${m.done_at && !attached.length ? "opacity-60" : ""}`}>
             <DoneBox title={m.title} done={!!m.done_at} onChange={(done) => save(m.id, { done_at: done ? new Date().toISOString() : null })} />
-            <EditText value={m.title} onSave={(v) => v.trim() && save(m.id, { title: v.trim() })} label="Milestone"
-              className={`min-w-0 flex-1 bg-transparent text-sm outline-none ${m.done_at ? "line-through" : ""}`} />
+            <EditText wrap value={m.title} onSave={(v) => v.trim() && save(m.id, { title: v.trim() })} label="Milestone"
+              className={`min-w-[10rem] flex-1 resize-none bg-transparent text-sm font-medium outline-none ${m.done_at ? "line-through" : ""}`} />
+            {ready.some((r) => r.id === m.id) && (
+              <button type="button" onClick={() => void tick(m.id)}
+                className="min-h-9 rounded-lg bg-[var(--success-bg)] px-2.5 text-xs font-semibold text-[var(--success)]">
+                All actions done · Mark done
+              </button>
+            )}
             <input type="date" value={m.due_date ?? ""} onChange={(e) => save(m.id, { due_date: e.target.value || null })}
               aria-label={`Due date for ${m.title}`} className={small} />
             <span className="flex">
@@ -54,8 +79,36 @@ export function Milestones({ owner }: { owner: PaceOwner }) {
               <button type="button" onClick={() => void move(index, 1)} disabled={index === milestones.length - 1} aria-label={`Move ${m.title} down`} className="min-h-11 min-w-9 rounded-lg text-muted hover:bg-bg disabled:opacity-30">↓</button>
               <button type="button" onClick={() => void mutate(db().from("milestones").delete().eq("id", m.id))} aria-label={`Delete ${m.title}`} className="min-h-11 min-w-9 rounded-lg text-muted hover:bg-bg hover:text-area-coral">×</button>
             </span>
+          </div>
+          {actions && (
+            <div className="border-t border-line bg-white px-3 pb-2">
+              {attached.length > 0 && (
+                <div className="flex items-center gap-2 pt-2">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--primary-soft)]" aria-hidden="true">
+                    <div className="h-full rounded-full bg-[var(--primary)]" style={{ width: `${Math.round((attachedDone / attached.length) * 100)}%` }} />
+                  </div>
+                  <span className={`text-[11px] ${attachedDone === attached.length ? "font-semibold text-[var(--success)]" : "text-muted"}`}>
+                    {attachedDone}/{attached.length} actions
+                  </span>
+                </div>
+              )}
+              <div className="divide-y divide-line">
+                {attached.map((a) => <ActionRow key={a.id} item={a} milestones={milestones} chunks={chunkNames(actions)} show={{ chunk: true }} />)}
+              </div>
+              {actionOwner && <QuickAdd owner={actionOwner} fields={{ milestone_id: m.id }} label={`Add an action to ${m.title}`} />}
+              {loose.length > 0 && (
+                <select aria-label={`Attach an action to ${m.title}`} value=""
+                  onChange={(e) => e.target.value && void mutate(db().from("items").update({ milestone_id: m.id }).eq("id", e.target.value))}
+                  className="mt-1 min-h-9 max-w-full rounded-lg border border-line bg-white px-2 text-xs text-muted outline-none">
+                  <option value="">Attach an existing action…</option>
+                  {loose.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
+                </select>
+              )}
+            </div>
+          )}
           </li>
-        ))}
+          );
+        })}
       </ul>
       <form onSubmit={add} className="flex gap-2">
         <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a milestone…" aria-label="New milestone" className={field + " min-w-0 flex-1"} />
@@ -63,6 +116,22 @@ export function Milestones({ owner }: { owner: PaceOwner }) {
       </form>
     </section>
   );
+}
+
+const chunkNames = (items: Item[]) => [...new Set(items.map((i) => i.chunk).filter((c): c is string => !!c))];
+
+/** When a milestone's last action gets done while the page is open, asks in a toast whether to mark it done. */
+function useAskWhenReady(ready: Milestone[], tick: (id: string) => Promise<boolean>, loaded: boolean) {
+  const seen = useRef<Set<string> | null>(null);
+  const key = ready.map((m) => m.id).join(",");
+  useEffect(() => {
+    if (!loaded) return; // pass actions only once they have loaded, so a page opening never asks
+    const before = seen.current;
+    seen.current = new Set(ready.map((m) => m.id));
+    if (!before) return; // already ready when the page opened: the button on the milestone is enough
+    const fresh = ready.find((m) => !before.has(m.id));
+    if (fresh) notify({ message: `All actions on ${fresh.title} are done. Mark the milestone done?`, actionLabel: "Mark done", undo: () => void tick(fresh.id) });
+  }, [key, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Ticks at once; the saved value takes over when it arrives (or puts it back if the save failed). */

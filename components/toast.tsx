@@ -76,7 +76,7 @@ export function Toast() {
     return (
       <div role="status" className="fixed inset-x-4 bottom-36 z-[60] mx-auto flex max-w-sm items-center justify-between gap-2 rounded-xl bg-text px-4 py-2 text-sm text-bg shadow-lg md:bottom-6">
         <p className="min-w-0 flex-1 break-words font-medium">{action.message}</p>
-        {action.undo && <button className="min-h-11 shrink-0 px-3 font-semibold underline" onClick={() => closeAction(true)}>Undo</button>}
+        {action.undo && <button className="min-h-11 shrink-0 px-3 font-semibold underline" onClick={() => closeAction(true)}>{action.actionLabel ?? "Undo"}</button>}
       </div>
     );
   }

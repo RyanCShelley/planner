@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RichText } from "@/components/rich-text";
-import { completeItem, db, mutate, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
+import { db, mutate, useAreas, useGoals, useItems, useMilestones, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
 import { Milestones, WeeklyRhythm } from "@/components/goal-progress";
 import { EditText } from "@/components/plan-ui";
 import { RoleSelect } from "@/components/role-ui";
 import { AddProjectAction } from "@/components/add-project-action";
+import { ProjectActionGroups } from "@/components/project-actions";
 import { CHUNK_MAX_CHARS, chunkProject, transcribeAudio } from "@/lib/integrations";
 import type { Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
@@ -25,11 +26,13 @@ export default function ProjectPage() {
   const { areas } = useAreas();
   const { projects, loading } = useProjects();
   const { goals } = useGoals();
-  const { items: allItems } = useItems({ open: false });
+  const { items: allItems, loading: itemsLoading } = useItems({ open: false });
 
   const project = projects.find((x) => x.id === id);
   // Every project has exactly one goal (made with the project); it is what the Goal box edits.
   const goal = goals.find((g) => g.project_id === id);
+  const { milestones: allMilestones } = useMilestones(goal?.id);
+  const milestones = useMemo(() => allMilestones.filter((m) => m.goal_id === goal?.id), [allMilestones, goal?.id]);
 
   const [title, setTitle] = useState("");
   const [purpose, setPurpose] = useState("");
@@ -194,15 +197,6 @@ export default function ProjectPage() {
   }
 
   const flatScheduled = chunks.flatMap((c) => c.items);
-  // Open project actions grouped by chunk; ones without a chunk go last under "Other".
-  const actionGroups = (() => {
-    const groups = new Map<string, typeof projectItems>();
-    for (const item of projectItems) {
-      const key = item.chunk ?? "";
-      groups.set(key, [...(groups.get(key) ?? []), item]);
-    }
-    return [...groups.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : 0));
-  })();
   const tooLong = dumpText.trim().length > CHUNK_MAX_CHARS;
 
   return (
@@ -317,7 +311,10 @@ export default function ProjectPage() {
       </div>
 
       <div className="space-y-6 rounded-xl border border-[var(--line)] bg-white p-5">
-        {paceOwner && <Milestones owner={paceOwner} />}
+        {paceOwner && (
+          <Milestones owner={paceOwner} actions={itemsLoading ? undefined : projectItems}
+            actionOwner={{ area_id: project.area_id, project_id: project.id }} />
+        )}
         {paceOwner && <WeeklyRhythm owner={paceOwner} />}
       </div>
 
@@ -524,38 +521,14 @@ export default function ProjectPage() {
 
       {/* Active & Completed Project Actions */}
       <section className="rounded-2xl border border-[var(--line)] bg-white p-5">
-        <h2 className="mb-3 text-sm font-semibold text-[var(--navy)]">Project Actions ({totalCount})</h2>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-[var(--navy)]">Project Actions ({totalCount})</h2>
+          {totalCount > 0 && <span className="text-[11px] text-[var(--muted)]">Click a title to edit it</span>}
+        </div>
         {projectItems.length === 0 ? (
           <p className="text-xs text-[var(--muted)]">No actions yet. Add one below, or use the Brain Dump above for a batch.</p>
         ) : (
-          <div className="space-y-4">
-            {actionGroups.map(([chunk, groupItems]) => (
-              <div key={chunk || "other"}>
-                {(chunk || actionGroups.length > 1) && (
-                  <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">{chunk || "Other"}</h3>
-                )}
-                <div className="divide-y divide-[var(--line)]">
-                  {groupItems.map((item) => (
-                    <div key={item.id} className="flex items-center gap-3 py-2.5">
-                      <input
-                        type="checkbox"
-                        checked={!!item.done_at}
-                        onChange={() => !item.done_at && completeItem(item.id)}
-                        aria-label={`Mark ${item.title} complete`}
-                        className="size-4 cursor-pointer accent-[var(--primary)]"
-                      />
-                      <span className={`flex-1 text-sm ${item.done_at ? "text-[var(--muted)] line-through" : "text-[var(--text)]"}`}>
-                        {item.title}
-                      </span>
-                      {item.due_date && (
-                        <span className="rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{item.due_date}</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+          <ProjectActionGroups project={project} items={projectItems} milestones={milestones} />
         )}
         <AddProjectAction project={project} />
       </section>

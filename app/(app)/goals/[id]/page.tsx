@@ -19,7 +19,7 @@ export default function GoalPage() {
   const router = useRouter();
   const { areas } = useAreas();
   const { goals, loading } = useGoals();
-  const { items } = useItems({ goalId: id, open: false });
+  const { items, loading: itemsLoading } = useItems({ goalId: id, open: false });
   const { blocks } = useBlocks(addDays(today(), -60), addDays(today(), 60));
   const [text, setText] = useState("");
   const [open, setOpen] = useState<Item | null>(null);
@@ -100,7 +100,8 @@ export default function GoalPage() {
         </label>
       </div>
 
-      <Milestones owner={{ goalId: g.id, noun: "goal", start: g.start_date, target: g.target_date, weeklyTarget: g.weekly_target }} />
+      <Milestones owner={{ goalId: g.id, noun: "goal", start: g.start_date, target: g.target_date, weeklyTarget: g.weekly_target }}
+        actions={itemsLoading ? undefined : items} actionOwner={{ area_id: g.area_id, goal_id: g.id }} />
       <WeeklyRhythm owner={{ goalId: g.id, noun: "goal", start: g.start_date, target: g.target_date, weeklyTarget: g.weekly_target }} />
 
       <section className="space-y-3">
