@@ -1,7 +1,12 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { localToday, rest, shiftDays } from "./helpers";
 
 const uid = (p: string) => `${p} ${Date.now().toString(36)}`;
+/** A planned action as Helm returns it; most mocks only care about the title. */
+const act = (title: string, extra: Record<string, unknown> = {}) => ({ title, detail: "", from: "", added: false, est_min: null, ...extra });
+/** The action titles in step 2, which are editable inputs. */
+const actionTitles = (scope: Page | Locator) => scope.getByLabel("Action", { exact: true }).evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value));
 const noErrors = async (page: Page) => expect(page.getByText("Something went wrong")).toHaveCount(0);
 
 test("a project can be created, given a title, and run through the 3-step Brain Dump -> Chunk -> Schedule flow", async ({
@@ -25,9 +30,9 @@ test("a project can be created, given a title, and run through the 3-step Brain 
   let sent: { text?: string } = {};
   await page.route("**/api/ai/chunk", async (route) => {
     sent = route.request().postDataJSON();
-    await route.fulfill({ json: { chunks: [{ title: "Prep", items: [action1, action2] }] } });
+    await route.fulfill({ json: { chunks: [{ title: "Prep", items: [act(action1), act(action2)] }] } });
   });
-  await page.getByPlaceholder(/Helm pulls out the actions/).fill(`${action1}\n${action2}`);
+  await page.getByPlaceholder(/real next actions/).fill(`${action1}\n${action2}`);
   await page.getByRole("button", { name: /Next: Chunk with Helm/ }).click();
   await expect(page.getByRole("heading", { name: "2. Chunk Related Actions" })).toBeVisible();
 
@@ -70,21 +75,21 @@ test("a paragraph brain dump comes back as separate actions in labeled chunks", 
         chunks: [
           {
             title: "Early Church study",
-            items: ["Keep reading the Didache", "Keep reading Acts", "Read the Apostolic Fathers book", "Compare what the early Christians did"],
+            items: ["Keep reading the Didache", "Keep reading Acts", "Read the Apostolic Fathers book", "Compare what the early Christians did"].map((t) => act(t)),
           },
-          { title: "Books to finish", items: ["Finish Chad's book on joy", "Look at his book on happiness"] },
-          { title: "Make it a habit", items: ["Put together a reading plan", "Set up repeating actions in Helm"] },
+          { title: "Books to finish", items: ["Finish Chad's book on joy", "Look at his book on happiness"].map((t) => act(t)) },
+          { title: "Make it a habit", items: ["Put together a reading plan", "Set up repeating actions in Helm"].map((t) => act(t)) },
         ],
       },
     });
   });
-  await page.getByPlaceholder(/Helm pulls out the actions/).fill(PARAGRAPH);
+  await page.getByPlaceholder(/real next actions/).fill(PARAGRAPH);
   await page.getByRole("button", { name: /Next: Chunk with Helm/ }).click();
 
   await expect(page.getByRole("heading", { name: "2. Chunk Related Actions" })).toBeVisible();
   expect(sent.text).toBe(PARAGRAPH);
-  for (const label of ["Early Church study", "Books to finish", "Make it a habit"]) await expect(page.getByText(label)).toBeVisible();
-  await expect(page.getByText("Finish Chad's book on joy")).toBeVisible();
+  for (const label of ["Early Church study", "Books to finish", "Make it a habit"]) await expect(page.getByRole("region", { name: label })).toBeVisible();
+  expect(await actionTitles(page.getByRole("region", { name: "Books to finish" }))).toEqual(["Finish Chad's book on joy", "Look at his book on happiness"]);
   await expect(page.getByText(PARAGRAPH)).toHaveCount(0);
   await page.screenshot({ path: `test-results/screens/${info.project.name}-chunked.png`, fullPage: true });
   await noErrors(page);
@@ -95,7 +100,7 @@ test("when Helm can't chunk, the error shows and the dump stays put", async ({ p
   await page.route("**/api/ai/chunk", (route) =>
     route.fulfill({ status: 502, json: { detail: "Helm couldn't chunk that. Try again." } }),
   );
-  const dump = page.getByPlaceholder(/Helm pulls out the actions/);
+  const dump = page.getByPlaceholder(/real next actions/);
   await dump.fill(PARAGRAPH);
   await page.getByRole("button", { name: /Next: Chunk with Helm/ }).click();
 
@@ -113,9 +118,9 @@ test("chunks stay visible on Review & Schedule and carry onto the scheduled task
   await newProject(page, uid("Get stronger"));
   const [ride, lift, read] = [uid("Ride my bike"), uid("Lift weights"), uid("Read a book")];
   await page.route("**/api/ai/chunk", (route) =>
-    route.fulfill({ json: { chunks: [{ title: "Physical activity", items: [ride, lift] }, { title: "Reading", items: [read] }] } }),
+    route.fulfill({ json: { chunks: [{ title: "Physical activity", items: [act(ride), act(lift)] }, { title: "Reading", items: [act(read)] }] } }),
   );
-  await page.getByPlaceholder(/Helm pulls out the actions/).fill(`${ride}, ${lift}, ${read}`);
+  await page.getByPlaceholder(/real next actions/).fill(`${ride}, ${lift}, ${read}`);
   await page.getByRole("button", { name: /Next: Chunk with Helm/ }).click();
   await page.getByRole("button", { name: /Next: Review & Schedule/ }).click();
   const call = await rest(context);
@@ -163,5 +168,56 @@ test("chunks stay visible on Review & Schedule and carry onto the scheduled task
   const row = page.locator("li", { hasText: read });
   await expect(row.getByTitle("Chunk: Reading")).toBeVisible();
   await page.screenshot({ path: `test-results/screens/${info.project.name}-today-chunk-pill.png`, fullPage: true });
+  await noErrors(page);
+});
+
+test("Helm expands rough points into defined actions that can be edited, unticked and added to before scheduling", async ({ page, context }, info) => {
+  await newProject(page, uid("Church Fathers"));
+  const expanded = JSON.parse(readFileSync("e2e/fixtures/church-fathers-expanded.json", "utf8"));
+  await page.route("**/api/ai/chunk", (route) => route.fulfill({ json: expanded }));
+  await page.getByPlaceholder(/real next actions/).fill(PARAGRAPH);
+  await page.getByRole("button", { name: /Next: Chunk with Helm/ }).click();
+
+  // Every action carries its definition, where it came from, and whether Helm worked it out.
+  await expect(page.getByText("9 actions, 3 worked out by Helm.", { exact: false })).toBeVisible();
+  const compare = page.getByRole("region", { name: "Compare early practice" });
+  await expect(compare.getByText("Turns the reading into one picture")).toBeVisible();
+  await expect(compare.getByText("Helm added")).toHaveCount(2);
+  await expect(compare.getByText("from “synchronize those”")).toBeVisible();
+  await expect(page.getByLabel("What Finish Chad's book on joy means")).toHaveValue("Read the remaining chapters. Done = last page read.");
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-expand-2-actions.png`, fullPage: true });
+
+  // Edit a title, untick one, remove one, add one of his own.
+  const reading = page.getByRole("region", { name: "Early Church reading" });
+  await reading.getByLabel("Action", { exact: true }).first().fill("Read chapter 4 of the Didache");
+  await page.getByLabel("Keep Decide whether to read his book on happiness next").uncheck();
+  await page.getByLabel("Remove Set up a comparison note for the three sources").click();
+  const mine = uid("Ask Pastor Dan for a reading list");
+  const habit = page.getByRole("region", { name: "Make it a habit" });
+  await habit.getByRole("button", { name: "Add action" }).click();
+  await page.keyboard.type(mine);
+  await expect(page.getByText("8 actions, 2 worked out by Helm.", { exact: false })).toBeVisible();
+
+  await page.getByRole("button", { name: /Next: Review & Schedule/ }).click();
+  await expect(page.getByText(/^8 actions, about 4h 15m in all\./)).toBeVisible();
+  await expect(page.getByText("Read the remaining chapters. Done = last page read.")).toBeVisible();
+  await expect(page.getByText("Decide whether to read his book on happiness next")).toHaveCount(0);
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-expand-3-review.png`, fullPage: true });
+
+  await page.getByRole("button", { name: "Schedule actions" }).click();
+  await expect(page.getByRole("heading", { name: "1. Brain Dump" })).toBeVisible();
+  const call = await rest(context);
+  const projectId = new URL(page.url()).pathname.split("/").pop();
+  const saved = await call<{ title: string; notes: string | null; est_min: number | null; chunk: string }>(
+    `items?project_id=eq.${projectId}&select=title,notes,est_min,chunk&order=created_at`,
+  );
+  const byTitle = Object.fromEntries(saved.map((r) => [r.title, r]));
+  expect(saved).toHaveLength(8);
+  expect(byTitle["Read chapter 4 of the Didache"]).toMatchObject({ chunk: "Early Church reading", est_min: 30 });
+  expect(byTitle["Finish Chad's book on joy"]).toMatchObject({ notes: "Read the remaining chapters. Done = last page read.", est_min: 60 });
+  expect(byTitle[mine]).toMatchObject({ chunk: "Make it a habit", notes: null, est_min: null });
+  expect(byTitle["Decide whether to read his book on happiness next"]).toBeUndefined();
+  expect(byTitle["Set up a comparison note for the three sources"]).toBeUndefined();
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-expand-4-scheduled.png`, fullPage: true });
   await noErrors(page);
 });

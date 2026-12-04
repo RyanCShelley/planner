@@ -44,16 +44,16 @@ test("Organize Inbox shows a moving Helm banner with a running timer until sugge
 });
 
 test("Chunk with Helm turns the wheel inside the button while it works", async ({ page }, info) => {
-  const ai = hold((route) => route.fulfill({ json: { chunks: [{ title: "Prep", items: ["Measure boards"] }] } }));
+  const ai = hold((route) => route.fulfill({ json: { chunks: [{ title: "Prep", items: [{ title: "Measure boards", detail: "", from: "", added: false, est_min: null }] }] } }));
   await page.route("**/api/ai/chunk", ai.handler);
 
   await page.goto("/projects");
   await page.getByRole("button", { name: /^New project in/ }).first().click();
   await page.waitForURL("**/projects/*");
-  await page.getByPlaceholder(/Helm pulls out the actions/).fill("Measure boards");
+  await page.getByPlaceholder(/real next actions/).fill("Measure boards");
   await page.getByRole("button", { name: /Next: Chunk with Helm/ }).click();
 
-  const busy = page.getByRole("button", { name: "Chunking…" });
+  const busy = page.getByRole("button", { name: "Turning points into actions…" });
   await expect(busy).toBeDisabled();
   await expect(busy.locator("[data-helm-working]")).toHaveCount(1);
   await page.screenshot({ path: `test-results/screens/${info.project.name}-helm-chunking.png` });

@@ -1,0 +1,37 @@
+{
+  "chunks": [
+    {
+      "title": "Early Church reading",
+      "why": "Gets the three sources read so the comparison has something to stand on.",
+      "items": [
+        { "title": "Read the next chapter of the Didache", "detail": "Pick up where you left off and read one chapter. Jot 2 or 3 notes on what it says the church did.", "from": "I've been reading the Didache", "added": false, "est_min": 30 },
+        { "title": "Read the next chapter of Acts", "detail": "Read one chapter and note any practice of the early church it describes.", "from": "I've been reading the Book of Acts", "added": false, "est_min": 30 },
+        { "title": "Read the first writing in the Apostolic Fathers book", "detail": "Read the introduction and the first writing. Note who wrote it and roughly when.", "from": "another book on writings of the Apostolic Fathers", "added": true, "est_min": 45 }
+      ]
+    },
+    {
+      "title": "Compare early practice",
+      "why": "Turns the reading into one picture of what the early Christians actually did.",
+      "items": [
+        { "title": "Set up a comparison note for the three sources", "detail": "One note with a column each for the Didache, Acts and the Apostolic Fathers. Done = the note exists with those headings.", "from": "synchronize those", "added": true, "est_min": 15 },
+        { "title": "Fill in one practice across all three sources", "detail": "Pick one practice you have seen in your notes and write what each source says about it.", "from": "see what the early Christians did", "added": true, "est_min": 45 }
+      ]
+    },
+    {
+      "title": "Finish the open books",
+      "why": "Clears the books already started before adding new ones.",
+      "items": [
+        { "title": "Finish Chad's book on joy", "detail": "Read the remaining chapters. Done = last page read.", "from": "finish that book on joy from Chad", "added": false, "est_min": 60 },
+        { "title": "Decide whether to read his book on happiness next", "detail": "Skim the contents, then either schedule it after the joy book or park it in Someday.", "from": "Maybe look at the other book on happiness", "added": false, "est_min": 15 }
+      ]
+    },
+    {
+      "title": "Make it a habit",
+      "why": "Puts the reading on rails in Helm so it happens without deciding each day.",
+      "items": [
+        { "title": "Write a weekly reading plan", "detail": "Decide which book on which days and how much each time, like 'Mon, Wed, Fri: one chapter of Acts'.", "from": "put together a plan", "added": false, "est_min": 30 },
+        { "title": "Set up repeating reading actions in Helm", "detail": "Create one repeating action per book from the plan, on the days you picked.", "from": "repeatable habits within Helm", "added": false, "est_min": 15 }
+      ]
+    }
+  ]
+}

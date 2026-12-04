@@ -1139,15 +1139,56 @@ def ai_suggest_areas(payload: AreaSuggestPayload, token: str = Depends(current_t
 
 
 CHUNK_SYSTEM = (
-    "You help plan a project from a brain dump. The dump may be a list, a rambling paragraph, or both. "
-    "First pull out every distinct action the person intends to take: one short, clear line per action, "
-    "starting with a verb, keeping their names, titles and wording as close as possible. "
-    "Turn statements of what they have already done (\"I've been reading X\") into the next action only when they "
-    "imply one (\"Keep reading X\"); drop pure background. Never add actions, details or dates they did not say. "
+    "You help a person turn a project brain dump into real, doable actions. The dump may be a list, a rambling "
+    "paragraph, or both. Most points are rough: a topic, a worry, a wish (\"website stuff\", \"get healthier\"). "
+    "Your job is to expand each point into the concrete next actions it implies.\n"
+    "For every point in the dump:\n"
+    "- Write 1 to 3 actions. Each title starts with a verb, names exactly what to do, and can be done in one sitting "
+    "(15 to 90 minutes). \"Work on website\" is not an action; \"List the 5 pages the website needs\" is.\n"
+    "- When a point is already a clear action, keep it as one action, in the person's own words.\n"
+    "- Keep their names, titles and wording. Never invent facts: no made-up people, dates, prices, products or "
+    "places. When a step depends on something they did not say, make deciding it the action "
+    "(\"Decide which gym to join\"), not a guess.\n"
+    "- Turn what they have already done (\"I've been reading X\") into the next action only when it implies one "
+    "(\"Read the next chapter of X\"); drop pure background.\n"
+    "- detail: one or two plain sentences that define the action: what exactly to do and what done looks like. "
+    "No filler, no motivation.\n"
+    "- from: the few words of the dump this action came from, quoted exactly.\n"
+    "- added: false when the person said this action themselves (even reworded); true when it is a step you "
+    "worked out from a rougher point.\n"
+    "- est_min: your honest estimate in minutes: 15, 30, 45, 60 or 90.\n"
     "Then group related actions into chunks: 1 to 5 chunks, each with a short label (2 to 4 words) naming what "
-    "ties its actions together, ordered so earlier chunks come first. Every action appears in exactly one chunk. "
-    'Return ONLY valid JSON (no markdown): {"chunks": [{"title": string, "items": [string]}]}.'
+    "ties its actions together, and why: one short sentence on what finishing the chunk gets them. Order chunks, "
+    "and actions within each chunk, in the order they should be done. Every action appears in exactly one chunk. "
+    "At most 15 actions in all; if the dump holds more, keep the most important first steps.\n"
+    'Return ONLY valid JSON (no markdown): {"chunks": [{"title": string, "why": string, "items": '
+    '[{"title": string, "detail": string, "from": string, "added": boolean, "est_min": number}]}]}.'
 )
+
+EST_STEPS = (15, 30, 45, 60, 90)
+
+
+def _chunk_item(raw) -> dict | None:
+    """One planned action from the model; plain strings (older answers) are the person's own action."""
+    if isinstance(raw, str):
+        raw = {"title": raw}
+    if not isinstance(raw, dict):
+        return None
+    title = str(raw.get("title") or "").strip()[:MAX_LINE]
+    if not title:
+        return None
+    try:
+        est = int(raw.get("est_min"))
+        est = min(EST_STEPS, key=lambda m: abs(m - est))
+    except (TypeError, ValueError):
+        est = None
+    return {
+        "title": title,
+        "detail": str(raw.get("detail") or "").strip()[:400],
+        "from": str(raw.get("from") or "").strip()[:160],
+        "added": raw.get("added") is True,
+        "est_min": est,
+    }
 
 
 def parse_chunks(raw: str) -> list[dict]:
@@ -1160,9 +1201,13 @@ def parse_chunks(raw: str) -> list[dict]:
     for c in data.get("chunks", []) if isinstance(data, dict) else []:
         if not isinstance(c, dict):
             continue
-        items = [str(i).strip() for i in c.get("items", []) if str(i).strip()][:MAX_LINES]
+        items = [i for i in (_chunk_item(x) for x in c.get("items", []) or []) if i][:MAX_LINES]
         if items:
-            chunks.append({"title": str(c.get("title") or "Actions").strip()[:80], "items": items})
+            chunks.append({
+                "title": str(c.get("title") or "Actions").strip()[:80],
+                "why": str(c.get("why") or "").strip()[:200],
+                "items": items,
+            })
     return chunks
 
 
@@ -1177,7 +1222,8 @@ def ai_chunk(payload: ChunkPayload, token: str = Depends(current_token)) -> dict
         "chunk",
         system=with_guidance(CHUNK_SYSTEM, guidance),
         user_content=f"Project: {payload.project_title}\nBrain dump:\n{dump}",
-        max_tokens=1500,
+        max_tokens=4000,
+        timeout=60,
     )
     chunks = parse_chunks(raw)
     if not chunks:
