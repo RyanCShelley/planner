@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { db, mutate, useAreas } from "@/lib/data";
 import { cleanDictation, extractImageList, transcribeAudio } from "@/lib/integrations";
+import { fileAreas } from "@/lib/auto-area";
 import { usePathname, useRouter } from "next/navigation";
 import { Calendar, Camera, Mic, Sparkles, Square, Star, X } from "lucide-react";
 import { AreaBadge } from "./area-badge";
@@ -215,6 +216,8 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
       setControl(null);
       onSaved(organize ? `${message}. Helm is organizing…` : message);
       onClose();
+      // Saved without an area and not sent to Organize: Helm files it now (Undo in the toast).
+      if (!toNotes && !organize && !areaId && savedIds.length) void fileAreas(savedIds);
       if (organize && savedIds.length) {
         // Already on the Inbox: tell it directly. Anywhere else: open it with the ids to organize.
         if (pathname === "/inbox") window.dispatchEvent(new CustomEvent(ORGANIZE_EVENT, { detail: savedIds }));
