@@ -4,7 +4,7 @@ import { useState } from "react";
 import { parseMany } from "@/lib/parse";
 import { repeatLabel } from "@/lib/repeat";
 import { dayLabel } from "@/lib/dates";
-import { db, mutate } from "@/lib/data";
+import { addTasks } from "@/lib/auto-area";
 
 // Type or dictate (iPhone keyboard mic). Several things at once are split into separate items.
 export function QuickAdd({ areaId = null }: { areaId?: string | null }) {
@@ -13,9 +13,7 @@ export function QuickAdd({ areaId = null }: { areaId?: string | null }) {
 
   async function add() {
     if (!drafts.length) return;
-    const ok = await mutate(db()
-      .from("items")
-      .insert(drafts.map((d) => ({ ...d, area_id: areaId }))));
+    const ok = await addTasks(drafts.map((d) => ({ ...d, area_id: areaId })));
     if (ok) setText("");
   }
 

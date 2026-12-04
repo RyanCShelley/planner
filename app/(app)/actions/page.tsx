@@ -12,6 +12,7 @@ import { Moon, Plus, Sparkles, Sun } from "lucide-react";
 import { CloseDay, dropOutOfThree, TodayThree } from "@/components/today-three";
 import { TodayDisciplines } from "@/components/disciplines";
 import { db, mutate, openAskHelm, useAreas, useDayPicks, useItems } from "@/lib/data";
+import { addTasks } from "@/lib/auto-area";
 import { nextMonday, today } from "@/lib/dates";
 import { isInbox, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
@@ -88,7 +89,7 @@ export default function TodayPage() {
     e.preventDefault();
     const title = quickText.trim();
     if (!title) return;
-    if (await mutate(db().from("items").insert({ title, due_date: day }))) setQuickText("");
+    if (await addTasks({ title, due_date: day })) setQuickText("");
   }
 
   return (
