@@ -18,7 +18,13 @@ export type TaskPatch = Partial<Pick<Item, "due_date" | "due_time" | "block_id" 
 // --- Action toast ("Moved to Inbox · Undo") ---------------------------------------------------------
 
 export const ACTION_TOAST = "planner:action-toast";
-export type ActionToast = { message: string; undo?: () => void; onExpire?: () => void };
+export type ActionToast = {
+  message: string;
+  undo?: () => void;
+  onExpire?: () => void;
+  /** A "Change" button that opens these choices in the toast (e.g. the areas Helm could have picked). */
+  choices?: { label: string; pick: () => void }[];
+};
 export const notify = (toast: ActionToast) => window.dispatchEvent(new CustomEvent<ActionToast>(ACTION_TOAST, { detail: toast }));
 
 // --- Moves ---------------------------------------------------------------------------------------------

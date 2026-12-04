@@ -2,7 +2,7 @@
 
 import { db, showError } from "./data";
 
-async function authHeaders(): Promise<HeadersInit> {
+export async function authHeaders(): Promise<HeadersInit> {
   const { data } = await db().auth.getSession();
   return { Authorization: `Bearer ${data.session?.access_token ?? ""}` };
 }

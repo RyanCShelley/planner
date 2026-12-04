@@ -72,9 +72,9 @@ export default function ProjectsPage() {
       </header>
 
       {activeProjects.length ? (
-        <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {activeProjects.map((p) => (
-            <li key={p.id}><ProjectCard project={p} area={areaById.get(p.area_id)!} items={byProject.get(p.id) ?? []} goal={goals.find((g) => g.project_id === p.id)} /></li>
+            <li key={p.id} className="min-w-0"><ProjectCard project={p} area={areaById.get(p.area_id)!} items={byProject.get(p.id) ?? []} goal={goals.find((g) => g.project_id === p.id)} /></li>
           ))}
         </ul>
       ) : (
