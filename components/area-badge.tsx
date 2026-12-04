@@ -22,7 +22,7 @@ export function AreaPill({ area, role, roleOnly, id }: { area: Area; role?: Area
   const text = roleOnly ? role?.name ?? "" : role ? `${area.name} · ${role.name}` : area.name;
   return (
     <span id={id} title={text}
-      className="inline-flex max-w-[12rem] shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium leading-5 text-navy"
+      className="inline-flex min-w-0 max-w-[12rem] items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium leading-5 text-navy"
       style={{ backgroundColor: `color-mix(in srgb, var(--area-${area.color}) 16%, white)` }}>
       {role && <AreaIcon icon={role.icon} className="size-3 shrink-0" />}
       <span className="truncate">{text}</span>

@@ -114,8 +114,10 @@ function ContextDocs() {
   }
 
   async function saveNew() {
-    if (!adding || !adding.body.trim()) return;
-    if (await addContextDoc(adding.title.trim() || "Untitled", adding.body)) setAdding(null);
+    const draft = adding;
+    if (!draft || !draft.body.trim()) return;
+    // Close only the draft that was saved: a new one opened while saving (Paste text) stays open.
+    if (await addContextDoc(draft.title.trim() || "Untitled", draft.body)) setAdding((current) => (current === draft ? null : current));
   }
 
   if (loading) return null;

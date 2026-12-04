@@ -95,11 +95,11 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
         <span className={`line-clamp-2 min-w-[min(100%,12rem)] flex-1 break-words text-sm md:line-clamp-1 ${hasMetadata || goal || area ? "max-md:basis-full" : ""} ${item.done_at ? "text-muted line-through" : "text-text"}`}>
           {item.title}{item.must && <span aria-hidden="true" className="ml-1 text-area-amber">★</span>}
         </span>
-        {(hasMetadata || goal || area) && <span className="flex shrink-0 items-center gap-2">
+        {(hasMetadata || goal || area) && <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1">
         {(hasMetadata || goal) && (
-          <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
+          <span className="flex min-w-0 max-w-full items-center gap-2 text-xs text-muted">
             {goal && (
-              <span id={`${metadataId}-goal`} title={goal.goal} className="hidden max-w-40 items-center gap-1 lg:inline-flex">
+              <span id={`${metadataId}-goal`} title={goal.goal} className="hidden min-w-0 max-w-40 items-center gap-1 lg:inline-flex">
                 <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full"
                   style={{ backgroundColor: goalArea ? `var(--area-${goalArea.color})` : "var(--muted)" }} />
                 <span className="sr-only">Toward goal:</span>
@@ -107,10 +107,10 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
               </span>
             )}
             {hasMetadata && (
-              <span id={metadataId} className="flex items-center gap-2 whitespace-nowrap">
+              <span id={metadataId} className="flex min-w-0 items-center gap-2 whitespace-nowrap">
                 {item.must && <span className="sr-only">Must do</span>}
                 {item.chunk && (
-                  <span title={`Chunk: ${item.chunk}`} className="max-w-28 truncate rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-navy">
+                  <span title={`Chunk: ${item.chunk}`} className="min-w-0 max-w-28 truncate rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-navy">
                     <span className="sr-only">Chunk: </span>{item.chunk}
                   </span>
                 )}
