@@ -676,5 +676,63 @@ exception when foreign_key_violation then null;
 end $$;
 reset role;
 
+-- Attachments: own rows only, only on your own tasks, under your own folder; the task keeps a count.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare a uuid; n int;
+begin
+  insert into public.items (title) values ('Receipt for the trip') returning id into a;
+  perform set_config('test.attach_item', a::text, true);
+  insert into public.item_attachments (item_id, path, name, mime, size)
+    values (a, '00000000-0000-0000-0000-0000000000a0/' || a || '/x-receipt.jpg', 'receipt.jpg', 'image/jpeg', 1200);
+  insert into public.item_attachments (item_id, path, name, mime, size)
+    values (a, '00000000-0000-0000-0000-0000000000a0/' || a || '/y-plan.pdf', 'plan.pdf', 'application/pdf', 9000);
+  select attachment_count into n from public.items where id = a;
+  if n <> 2 then raise exception 'task shows % attachments, expected 2', n; end if;
+  delete from public.item_attachments where name = 'plan.pdf';
+  select attachment_count into n from public.items where id = a;
+  if n <> 1 then raise exception 'task shows % attachments after a delete, expected 1', n; end if;
+  begin
+    insert into public.item_attachments (item_id, path, name, mime, size)
+      values (a, '00000000-0000-0000-0000-0000000000b0/' || a || '/z.jpg', 'z.jpg', 'image/jpeg', 1);
+    raise exception 'an attachment was saved outside its owner''s folder';
+  exception when check_violation then null;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int; a uuid := current_setting('test.attach_item')::uuid;
+begin
+  select count(*) into n from public.item_attachments;
+  if n <> 0 then raise exception 'user B can see % of user A''s attachments', n; end if;
+  begin
+    insert into public.item_attachments (item_id, path, name, mime, size)
+      values (a, '00000000-0000-0000-0000-0000000000b0/' || a || '/z.jpg', 'z.jpg', 'image/jpeg', 1);
+    raise exception 'user B attached a file to user A''s task';
+  exception when insufficient_privilege then null;
+  end;
+  -- Where Storage exists, B can't write into A's folder.
+  if to_regclass('storage.objects') is not null then
+    begin
+      execute format('insert into storage.objects (bucket_id, name) values (%L, %L)', 'attachments',
+        '00000000-0000-0000-0000-0000000000a0/' || a || '/evil.jpg');
+      raise exception 'user B wrote into user A''s attachments folder';
+    exception when insufficient_privilege then null;
+    end;
+  end if;
+end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  delete from public.items where id = current_setting('test.attach_item')::uuid;
+  select count(*) into n from public.item_attachments;
+  if n <> 0 then raise exception 'deleting a task left % attachment rows', n; end if;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

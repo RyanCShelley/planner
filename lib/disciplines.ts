@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { changed, db, mutate, showError, useTableRows } from "./data";
 import { today } from "./dates";
 import { setPendingDelete } from "./pending-deletes";
+import { removeItemFiles } from "./attachments";
 import { notify } from "./task-moves";
 import type { CheckStatus, Checks, Rule } from "./streaks";
 import type { Discipline, DisciplineCheck, Item } from "./types";
@@ -92,7 +93,7 @@ export async function makeDiscipline(item: Item, icon = "flame") {
     onExpire: () => {
       if (settled) return;
       settled = true;
-      void db().from("items").delete().eq("id", item.id).then(({ error: e }) => {
+      void removeItemFiles(item.id).then(() => db().from("items").delete().eq("id", item.id)).then(({ error: e }) => {
         if (e) {
           showError(e.message);
           setPendingDelete(item.id, false);
