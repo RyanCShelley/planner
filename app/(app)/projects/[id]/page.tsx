@@ -11,6 +11,7 @@ import { EditText } from "@/components/plan-ui";
 import { RoleSelect } from "@/components/role-ui";
 import { AddProjectAction } from "@/components/add-project-action";
 import { ProjectActionGroups } from "@/components/project-actions";
+import { CoachShareDialog } from "@/components/coach-share";
 import { CHUNK_MAX_CHARS, chunkProject, transcribeAudio } from "@/lib/integrations";
 import type { Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
@@ -48,6 +49,7 @@ export default function ProjectPage() {
   const [recording, setRecording] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -240,7 +242,16 @@ export default function ProjectPage() {
             <option value="paused">Paused</option>
             <option value="done">Done</option>
           </select>
+          <Link href={`/print/projects/${project.id}`} target="_blank"
+            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 font-medium text-[var(--navy)] hover:border-[var(--primary)]">
+            Export PDF
+          </Link>
+          <button type="button" onClick={() => setSharing(true)}
+            className={`rounded-lg px-2.5 py-1.5 font-semibold ${project.coach_shared ? "border border-[var(--success)] bg-[var(--success-bg)] text-[var(--success)]" : "bg-[var(--primary)] text-white"}`}>
+            {project.coach_shared ? "✓ Shared with coach" : "Share with coach"}
+          </button>
         </div>
+        {sharing && <CoachShareDialog project={project} onClose={() => setSharing(false)} />}
       </div>
 
       {/* Project Title */}
