@@ -12,6 +12,8 @@ import { SchedulePicker } from "./schedule-picker";
 import { whenLabel, whenOf } from "@/lib/when";
 import { RichText } from "./rich-text";
 import { useMobileDialog } from "./use-mobile-dialog";
+import { AttachButton, AttachmentList, useAttachUpload } from "./attachments";
+import { removeItemFiles, useAttachments } from "@/lib/attachments";
 import { AreaIcon } from "@/lib/icons";
 import { CalendarDays, Ellipsis, Flag, Flame, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Shapes, Sparkles, Target, Timer, Trash2, UserRound, X } from "lucide-react";
 
@@ -62,6 +64,9 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
   const day = today();
   const picks = useDayPicks(day);
   const picked = picks.some((p) => p.id === d.id);
+  const { attachments, urls } = useAttachments(item.id);
+  const files = useAttachUpload(item.id);
+  const [dropping, setDropping] = useState(false);
 
   // A role belongs to the task's area; linking a goal brings the goal's role when none is set.
   function fitRole(next: Item, prev: Item): Item {
@@ -126,7 +131,12 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
       ref={ref}
       aria-labelledby={headingId}
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
-      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:z-40 md:bottom-auto md:left-auto md:right-6 md:top-20 md:max-h-[calc(100dvh-7rem)] md:w-[30rem] md:rounded-2xl md:border md:border-line md:shadow-2xl"
+      // Mac: drop files onto the card, or paste a screenshot.
+      onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDropping(true); } }}
+      onDragLeave={(event) => { if (event.currentTarget === event.target) setDropping(false); }}
+      onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); setDropping(false); void files.add([...event.dataTransfer.files]); }}
+      onPaste={(event) => { const pasted = [...event.clipboardData.files]; if (pasted.length) { event.preventDefault(); void files.add(pasted); } }}
+      className={`${dropping ? "ring-4 ring-primary/40" : ""} fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-text shadow-2xl backdrop:bg-black/40 open:flex md:z-40 md:bottom-auto md:left-auto md:right-6 md:top-20 md:max-h-[calc(100dvh-7rem)] md:w-[30rem] md:rounded-2xl md:border md:border-line md:shadow-2xl`}
     >
       <h2 id={headingId} className="sr-only">Task</h2>
       <form onSubmit={(event) => { event.preventDefault(); void run(persist); }} className="flex min-h-0 flex-1 flex-col">
@@ -209,6 +219,12 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
           <div className="pl-10">
             <RichText value={d.notes ?? ""} onChange={(notes) => set("notes", notes || null)} label="Task notes" placeholder="Description" minimal />
           </div>
+          {(attachments.length > 0 || files.uploading.length > 0) && (
+            <div className="pl-10">
+              <AttachmentList attachments={attachments} urls={urls} uploading={files.uploading} />
+            </div>
+          )}
+          {dropping && <p className="pl-10 text-xs font-medium text-primary">Drop to attach</p>}
 
           {panel === "area" && (
             <div role="group" aria-label="Area" className={panelBox + " flex flex-wrap gap-1.5"}>
@@ -259,7 +275,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
                     return true;
                   })}><Sparkles className="size-3.5" aria-hidden="true" />Ask Helm to organize</button>
                 )}
-                {!d.done_at && (
+                {!d.done_at && !attachments.length && (
                   <button type="button" disabled={busy} className={`${chip} ${chipOff}`}
                     onClick={() => void run(() => convertItemToNote(d.id, title, d.notes, d.area_id))}><NotebookPen className="size-3.5" aria-hidden="true" />Convert to note</button>
                 )}
@@ -272,7 +288,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
                   <span>Delete this task permanently?</span>
                   <button type="button" className={`${chip} ${chipOff}`} onClick={() => setConfirmDelete(false)}>Cancel</button>
                   <button type="button" disabled={busy} className={`${chip} border-transparent bg-danger text-white`}
-                    onClick={() => void run(() => mutate(db().from("items").delete().eq("id", d.id)))}>Delete</button>
+                    onClick={() => void run(async () => { await removeItemFiles(d.id); return mutate(db().from("items").delete().eq("id", d.id)); })}>Delete</button>
                 </div>
               )}
             </div>
@@ -307,6 +323,7 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
                 <FolderKanban className="size-3.5" aria-hidden="true" />
                 {project && <span className="max-w-28 truncate">{project.title}</span>}
               </ChipButton>
+              <AttachButton count={attachments.length} onFiles={(picked) => void files.add(picked)} className={`${chip} ${attachments.length ? chipOn : chipOff}`} />
               <ChipButton active={panel === "more"} onClick={() => toggle("more")} label="More actions">
                 <Ellipsis className="size-3.5" aria-hidden="true" />
               </ChipButton>

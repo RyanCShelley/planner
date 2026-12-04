@@ -35,6 +35,8 @@ export type Item = {
   pick_rank?: number | null;
   /** Parked on purpose in Someday / Maybe; only counts while the task has no day or block. */
   someday?: boolean;
+  /** How many files are attached (kept by the database). */
+  attachment_count?: number;
   done_at: string | null;
   created_at: string;
 };
@@ -202,3 +204,14 @@ export type TriageFeedback = { id: string; title: string; suggested: TriageDecis
 
 /** Settings → Instructions / Context: what every Helm AI call reads (see guidance_block in api/index.py). */
 export type HelmContext = { id: string; kind: "instructions" | "doc"; title: string; body: string; enabled: boolean; created_at: string; updated_at: string };
+
+/** A file attached to a task; the file is in the private "attachments" storage bucket at `path`. */
+export type Attachment = {
+  id: string;
+  item_id: string;
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  created_at: string;
+};

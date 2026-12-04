@@ -40,7 +40,7 @@ jobs:
       - name: Start a local Supabase
         run: |
           supabase init < /dev/null
-          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,storage-api,postgres-meta
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta
           supabase status -o env | grep "=" | sed -e 's/"//g' -e 's/^/SB_/' | tee -a "$GITHUB_ENV" | sed 's/=.*/=…/'
 
       - name: Migrations and database checks (same script production runs)

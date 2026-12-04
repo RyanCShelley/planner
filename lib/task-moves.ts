@@ -5,6 +5,7 @@ import { fmtTime, toHours } from "./blocks";
 import { changed, db, mutate, showError } from "./data";
 import { addDays, dayLabel, nextMonday, today } from "./dates";
 import { setPendingDelete } from "./pending-deletes";
+import { removeItemFiles } from "./attachments";
 import type { Item } from "./types";
 import { windowLabel } from "./when";
 
@@ -89,7 +90,7 @@ export function deleteTask(item: Item) {
     onExpire: () => {
       if (settled) return;
       settled = true;
-      void db().from("items").delete().eq("id", item.id).then(({ error }) => {
+      void removeItemFiles(item.id).then(() => db().from("items").delete().eq("id", item.id)).then(({ error }) => {
         // On success the id stays hidden; the row is gone after the next reload anyway.
         if (error) {
           showError(error.message);

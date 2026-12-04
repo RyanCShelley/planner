@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { CalendarClock, CalendarDays, MoreHorizontal, Trash2, type LucideIcon } from "lucide-react";
+import { CalendarClock, CalendarDays, MoreHorizontal, Paperclip, Trash2, type LucideIcon } from "lucide-react";
 import type { Area, AreaRole, Goal, Item } from "@/lib/types";
 import { deleteTask, moveTask, quickMoves, startTouchDrag, taskDragProps, touchDragAvailable } from "@/lib/task-moves";
 import { whenOf, windowLabel } from "@/lib/when";
@@ -41,7 +41,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
   const active = activeId === item.id;
   const goalArea = goal && areas.find((candidate) => candidate.id === goal.area_id);
   const overdue = !item.done_at && item.due_date && item.due_date < today();
-  const hasMetadata = !!(item.chunk || item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must);
+  const hasMetadata = !!(item.chunk || item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must || item.attachment_count);
 
   async function act(kind: "complete" | "schedule", action: () => Promise<unknown>) {
     if (busy) return;
@@ -119,6 +119,11 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
                 {!item.done_at && item.due_time && <span className="font-semibold text-primary">{fmtTime(toHours(item.due_time))}</span>}
                 {item.est_min ? <span>{fmtLen(item.est_min)}</span> : null}
                 {item.repeat !== "never" && <span title="Repeats"><span aria-hidden="true">↻</span><span className="sr-only">Repeats</span></span>}
+                {item.attachment_count ? (
+                  <span title={`${item.attachment_count} attached`} className="inline-flex items-center gap-0.5">
+                    <Paperclip className="size-3" aria-hidden="true" />{item.attachment_count}<span className="sr-only"> attached</span>
+                  </span>
+                ) : null}
               </span>
             )}
           </span>
