@@ -26,8 +26,9 @@ def test_parse_strips_fences_and_keeps_groups():
 
 
 def test_parse_drops_empty_and_rejects_garbage():
+    # Plain strings (older answers) still parse, as the person's own actions.
     assert parse_chunks('{"chunks": [{"title": "A", "items": ["  "]}, {"items": ["Do it"]}]}') == [
-        {"title": "Actions", "items": ["Do it"]}
+        {"title": "Actions", "why": "", "items": [{"title": "Do it", "detail": "", "from": "", "added": False, "est_min": None}]}
     ]
     assert parse_chunks("Sure! Here are your chunks") == []
     assert parse_chunks('["not", "an", "object"]') == []
@@ -80,3 +81,36 @@ def test_chunk_reads_the_persons_instructions(monkeypatch):
         app.dependency_overrides.clear()
     assert seen["system"].startswith(api.CHUNK_SYSTEM)
     assert seen["system"].endswith("INSTRUCTIONS: start every action with a verb")
+
+
+# The expanded shape: Helm turns rough points into defined actions and marks the ones it worked out.
+EXPANDED = """{"chunks": [{"title": "Website basics", "why": "Know what the site needs before anyone builds it.",
+ "items": [
+  {"title": "List the 5 pages the site needs", "detail": "Write page names and one line each. Done = a list of 5.",
+   "from": "website stuff", "added": true, "est_min": 30},
+  {"title": "Email Mark about the logo", "detail": "Ask for the final files.", "from": "email Mark about the logo",
+   "added": false, "est_min": 10},
+  {"title": "Pick a theme", "detail": "", "from": "", "added": "yes", "est_min": "lots"},
+  {"title": "", "detail": "no title is dropped"}
+ ]}]}"""
+
+
+def test_parse_keeps_definitions_source_and_flags():
+    [chunk] = parse_chunks(EXPANDED)
+    assert chunk["why"] == "Know what the site needs before anyone builds it."
+    first, second, third = chunk["items"]
+    assert first == {
+        "title": "List the 5 pages the site needs",
+        "detail": "Write page names and one line each. Done = a list of 5.",
+        "from": "website stuff",
+        "added": True,
+        "est_min": 30,
+    }
+    assert second["added"] is False and second["est_min"] == 15  # snapped to the nearest step
+    assert third["added"] is False and third["est_min"] is None  # only a real true counts; junk estimate dropped
+
+
+def test_prompt_asks_for_expansion_without_invented_facts():
+    s = api.CHUNK_SYSTEM
+    for phrase in ("expand each point", "Never invent facts", "detail", "added", "est_min", "why"):
+        assert phrase in s

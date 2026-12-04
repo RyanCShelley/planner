@@ -179,7 +179,13 @@ export async function refreshTriageProfile(): Promise<void> {
 /** Max brain-dump length the chunk endpoint accepts (matches MAX_TEXT in api/index.py). */
 export const CHUNK_MAX_CHARS = 4000;
 
-export async function chunkProject(projectTitle: string, text: string): Promise<{ chunks: { title: string; items: string[] }[] }> {
+/** One action Helm worked out of a brain dump, with a plain definition and where it came from. */
+export type ChunkAction = { title: string; detail: string; from: string; added: boolean; est_min: number | null };
+
+export async function chunkProject(
+  projectTitle: string,
+  text: string,
+): Promise<{ chunks: { title: string; why?: string; items: ChunkAction[] }[] }> {
   const res = await fetch("/api/ai/chunk", {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
