@@ -21,6 +21,8 @@ export const ACTION_TOAST = "planner:action-toast";
 export type ActionToast = {
   message: string;
   undo?: () => void;
+  /** Renames the undo button when it does something else ("Mark done"). */
+  actionLabel?: string;
   onExpire?: () => void;
   /** A "Change" button that opens these choices in the toast (e.g. the areas Helm could have picked). */
   choices?: { label: string; pick: () => void }[];

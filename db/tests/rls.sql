@@ -649,5 +649,32 @@ begin
 end $$;
 reset role;
 
+-- Actions on milestones: an action can point at its owner's milestone, never another user's; deleting the milestone frees it.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare g uuid; m uuid; a uuid; left_on uuid;
+begin
+  insert into public.goals (area_id, goal) select id, 'Ship the portal' from public.areas where name = 'General' limit 1 returning id into g;
+  insert into public.milestones (goal_id, title) values (g, 'Beta live') returning id into m;
+  insert into public.items (title, goal_id, milestone_id) values ('Build upload', g, m) returning id into a;
+  update public.items set done_at = now() where id = a;
+  if (select done_at from public.milestones where id = m) is not null then raise exception 'milestone ticked without asking'; end if;
+  perform set_config('test.milestone', m::text, true);
+  insert into public.milestones (goal_id, title) values (g, 'Throwaway') returning id into m;
+  update public.items set milestone_id = m where id = a;
+  delete from public.milestones where id = m;
+  select milestone_id into left_on from public.items where id = a;
+  if left_on is not null then raise exception 'deleting a milestone left its actions pointing at it'; end if;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+begin
+  insert into public.items (title, milestone_id) values ('sneaky', current_setting('test.milestone')::uuid);
+  raise exception 'user B attached a task to user A''s milestone';
+exception when foreign_key_violation then null;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

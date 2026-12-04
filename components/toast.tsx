@@ -94,7 +94,7 @@ export function Toast() {
         <p className="min-w-0 flex-1 break-words font-medium">{action.message}</p>
         {action.choices && <button className="min-h-11 shrink-0 px-3 font-semibold underline"
           onClick={() => { clearTimeout(actionTimer.current); setChoosing(true); }}>Change</button>}
-        {action.undo && <button className="min-h-11 shrink-0 px-3 font-semibold underline" onClick={() => closeAction(true)}>Undo</button>}
+        {action.undo && <button className="min-h-11 shrink-0 px-3 font-semibold underline" onClick={() => closeAction(true)}>{action.actionLabel ?? "Undo"}</button>}
       </div>
     );
   }
