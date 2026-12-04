@@ -676,5 +676,55 @@ exception when foreign_key_violation then null;
 end $$;
 reset role;
 
+-- Coach link: the anon page sees only shared projects, without notes, and nothing once revoked or expired.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare a uuid; shared uuid; hidden uuid; tok text;
+begin
+  select id into a from public.areas where name = 'General' limit 1;
+  insert into public.projects (area_id, title, coach_shared) values (a, 'Coach sees this', true) returning id into shared;
+  insert into public.projects (area_id, title) values (a, 'Private project') returning id into hidden;
+  insert into public.items (title, project_id, area_id, notes) values ('Shared action', shared, a, 'secret note');
+  insert into public.coach_links default values returning token into tok;
+  if length(tok) < 60 then raise exception 'coach token too short: %', length(tok); end if;
+  perform set_config('test.coach_token', tok, true);
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+begin
+  if exists (select 1 from public.coach_links) then raise exception 'another user can read coach links'; end if;
+end $$;
+reset role;
+set local role anon;
+do $$
+declare v jsonb;
+begin
+  v := public.coach_view(current_setting('test.coach_token'));
+  if v is null then raise exception 'valid coach link returned nothing'; end if;
+  if jsonb_array_length(v->'projects') <> 1 or v->'projects'->0->>'title' <> 'Coach sees this' then
+    raise exception 'coach view shows the wrong projects: %', v->'projects';
+  end if;
+  if v::text like '%secret note%' then raise exception 'coach view leaks action notes'; end if;
+  if public.coach_view('nope') is not null then raise exception 'unknown token returned data'; end if;
+  begin
+    if exists (select 1 from public.projects) then raise exception 'anon can read projects directly'; end if;
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+update public.coach_links set expires_at = now() - interval '1 minute' where token = current_setting('test.coach_token');
+set local role anon;
+do $$ begin
+  if public.coach_view(current_setting('test.coach_token')) is not null then raise exception 'expired coach link still works'; end if;
+end $$;
+reset role;
+update public.coach_links set expires_at = now() + interval '1 day', revoked_at = now() where token = current_setting('test.coach_token');
+set local role anon;
+do $$ begin
+  if public.coach_view(current_setting('test.coach_token')) is not null then raise exception 'revoked coach link still works'; end if;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

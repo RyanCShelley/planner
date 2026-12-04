@@ -11,6 +11,7 @@ import { RoleSelect } from "@/components/role-ui";
 import { AddProjectAction } from "@/components/add-project-action";
 import { BrainDumpPlanner } from "@/components/brain-dump-planner";
 import { ProjectActionGroups } from "@/components/project-actions";
+import { CoachShareDialog } from "@/components/coach-share";
 import type { Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
 
@@ -34,6 +35,7 @@ export default function ProjectPage() {
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     if (!project) return;
@@ -144,7 +146,16 @@ export default function ProjectPage() {
             <option value="paused">Paused</option>
             <option value="done">Done</option>
           </select>
+          <Link href={`/print/projects/${project.id}`} target="_blank"
+            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 font-medium text-[var(--navy)] hover:border-[var(--primary)]">
+            Export PDF
+          </Link>
+          <button type="button" onClick={() => setSharing(true)}
+            className={`rounded-lg px-2.5 py-1.5 font-semibold ${project.coach_shared ? "border border-[var(--success)] bg-[var(--success-bg)] text-[var(--success)]" : "bg-[var(--primary)] text-white"}`}>
+            {project.coach_shared ? "✓ Shared with coach" : "Share with coach"}
+          </button>
         </div>
+        {sharing && <CoachShareDialog project={project} onClose={() => setSharing(false)} />}
       </div>
 
       {/* Project Title */}
