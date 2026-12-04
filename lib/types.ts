@@ -81,6 +81,8 @@ export type Project = {
   finish_date: string | null;
   created_at: string;
   status: ProjectStatus;
+  /** Shown on the coach link (one private, view-only link for all shared projects). */
+  coach_shared?: boolean;
 };
 
 export type Goal = {
