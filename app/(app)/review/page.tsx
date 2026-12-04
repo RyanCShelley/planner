@@ -4,6 +4,7 @@ import { stripHtml } from "@/lib/text";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useGoals, useItems, useLifePlanDocs, useMilestones, useNotes, useProjects } from "@/lib/data";
+import { addTasks } from "@/lib/auto-area";
 import { addDays, today } from "@/lib/dates";
 import { askHelm, fetchCalendarEvents, syncSlot, type CalendarEvent } from "@/lib/integrations";
 import { Scorecard } from "@/components/review-scorecard";
@@ -61,7 +62,7 @@ function MeetingRow({ event, label, verb }: { event: CalendarEvent; label: strin
   async function add() {
     setState("saving");
     const when = new Date(event.start).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    const ok = await mutate(db().from("items").insert({ title: `${verb}: ${event.title} (${when})` }));
+    const ok = await addTasks({ title: `${verb}: ${event.title} (${when})` });
     setState(ok ? "added" : "idle");
   }
   return (
@@ -169,7 +170,7 @@ export default function ReviewPage() {
     const title = looseText.trim();
     if (!title) return;
     setLooseText("");
-    await mutate(db().from("items").insert({ title }));
+    await addTasks({ title });
   }
 
   async function scanNotes() {
@@ -463,7 +464,7 @@ export default function ReviewPage() {
                       <div className="flex shrink-0 gap-1.5">
                         <button
                           onClick={async () => {
-                            await mutate(db().from("items").insert({ title: act }));
+                            await addTasks({ title: act });
                             setAiActions((prev) => prev.filter((_, i) => i !== idx));
                           }}
                           className="rounded-lg bg-[var(--primary)] px-2.5 py-1 text-xs font-medium text-white"
