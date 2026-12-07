@@ -950,8 +950,13 @@ begin
   exception when insufficient_privilege then null;
   end;
   begin
-    perform public.capture_token_owner(repeat('ab', 32));
+    perform public.capture_token_use(repeat('ab', 32), 30);
     raise exception 'a signed-in user can resolve capture tokens';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform window_count from public.capture_tokens;
+    raise exception 'a signed-in user can read the capture rate counter';
   exception when insufficient_privilege then null;
   end;
   begin
@@ -970,17 +975,33 @@ end $$;
 reset role;
 set local role anon;
 do $$ begin
-  perform public.capture_token_owner(repeat('ab', 32));
+  perform public.capture_token_use(repeat('ab', 32), 30);
   raise exception 'anon can resolve capture tokens';
 exception when insufficient_privilege then null;
 end $$;
 reset role;
 set local role service_role;
-do $$ begin
-  if public.capture_token_owner(repeat('ab', 32)) is distinct from '00000000-0000-0000-0000-0000000000a0' then
+do $$
+declare r record;
+begin
+  select * into r from public.capture_token_use(repeat('ab', 32), 2);
+  if r.user_id is distinct from '00000000-0000-0000-0000-0000000000a0' or not r.allowed then
     raise exception 'the server cannot resolve a live capture token';
   end if;
-  if public.capture_token_owner(repeat('cd', 32)) is not null then raise exception 'an unknown capture token resolved'; end if;
+  if (select last_used_at from public.capture_tokens where token_hash = repeat('ab', 32)) is null then
+    raise exception 'using a capture token does not record last use';
+  end if;
+  select * into r from public.capture_token_use(repeat('ab', 32), 2);
+  if not r.allowed then raise exception 'second capture refused under a limit of 2'; end if;
+  select * into r from public.capture_token_use(repeat('ab', 32), 2);
+  if r.allowed then raise exception 'third capture in an hour allowed past a limit of 2'; end if;
+  -- An hour later the window starts over.
+  update public.capture_tokens set window_start = now() - interval '61 minutes' where token_hash = repeat('ab', 32);
+  select * into r from public.capture_token_use(repeat('ab', 32), 2);
+  if not r.allowed then raise exception 'capture limit did not reset after an hour'; end if;
+  if exists (select 1 from public.capture_token_use(repeat('cd', 32), 30)) then
+    raise exception 'an unknown capture token resolved';
+  end if;
 end $$;
 reset role;
 set local role authenticated;
@@ -989,7 +1010,9 @@ update public.capture_tokens set revoked_at = now() where label = 'Watch';
 reset role;
 set local role service_role;
 do $$ begin
-  if public.capture_token_owner(repeat('ab', 32)) is not null then raise exception 'a revoked capture token still resolves'; end if;
+  if exists (select 1 from public.capture_token_use(repeat('ab', 32), 30)) then
+    raise exception 'a revoked capture token still resolves';
+  end if;
 end $$;
 reset role;
 
