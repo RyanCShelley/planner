@@ -8,6 +8,7 @@ row-level security applies exactly as it does in the browser. Exceptions use the
 import base64
 import calendar
 import hashlib
+import html as html_lib
 import hmac
 import json
 import re
@@ -26,8 +27,9 @@ import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field
 
@@ -384,26 +386,31 @@ def health() -> dict:
 def complete_item(item_id: str, token: str = Depends(current_token)) -> dict:
     """Mark an item done. A repeating item gets its next instance, so no series is pre-filled."""
     with rest(token) as c:
-        r = c.get("/items", params={"id": f"eq.{item_id}", "done_at": "is.null", "select": "due_date,repeat,repeat_days,updated_at"})
-        r.raise_for_status()
-        rows = r.json()
-        if not rows:
-            raise HTTPException(404, "Item not found or already done")
-        item = rows[0]
-
-        today = datetime.now(TZ).date()
-        base = max(date.fromisoformat(item["due_date"]), today) if item["due_date"] else today
-        nxt = next_due(item["repeat"], item["repeat_days"], base)
-        response = c.post("/rpc/finish_item", json={
-            "item_id": item_id,
-            "expected_update": item["updated_at"],
-            "next_date": nxt.isoformat() if nxt else None,
-        })
-        response.raise_for_status()
-        if not response.json():
-            raise HTTPException(409, "The task changed. Try again.")
-
+        nxt = finish_item(c, item_id)
     return {"next_due": nxt.isoformat() if nxt else None}
+
+
+def finish_item(c: httpx.Client, item_id: str) -> date | None:
+    """Complete an open item as the caller (logged in item_completions); returns a repeat's next date."""
+    r = c.get("/items", params={"id": f"eq.{item_id}", "done_at": "is.null", "select": "due_date,repeat,repeat_days,updated_at"})
+    r.raise_for_status()
+    rows = r.json()
+    if not rows:
+        raise HTTPException(404, "Item not found or already done")
+    item = rows[0]
+
+    today = datetime.now(TZ).date()
+    base = max(date.fromisoformat(item["due_date"]), today) if item["due_date"] else today
+    nxt = next_due(item["repeat"], item["repeat_days"], base)
+    response = c.post("/rpc/finish_item", json={
+        "item_id": item_id,
+        "expected_update": item["updated_at"],
+        "next_date": nxt.isoformat() if nxt else None,
+    })
+    response.raise_for_status()
+    if not response.json():
+        raise HTTPException(409, "The task changed. Try again.")
+    return nxt
 
 
 # --- Google Calendar ---------------------------------------------------------
@@ -1751,3 +1758,678 @@ def push_reminders(request: Request) -> dict:
                 else:
                     failed += 1
     return {"sent": sent, "failed": failed}
+
+
+# --- Helm MCP server (Claude reads and changes Helm) ---------------------------
+# A remote MCP server (streamable HTTP, stateless, JSON responses) at /api/mcp. Claude signs in through
+# Supabase Auth's OAuth 2.1 server: the access token is an ordinary Supabase token for Ryan (plus a
+# client_id claim), so every tool runs through rest(token) and row-level security, never the service role.
+# Claude asks Ryan before each write or delete; the tools only do what Helm's own screens do.
+
+MCP_PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
+MCP_SOURCE = "Claude"  # items.source / notes.source for what Claude adds
+MCP_LIST_LIMIT = 200
+MCP_NOTE_MAX = 100_000  # a long recording's transcript fits
+MCP_INSTRUCTIONS = (
+    "Helm is Ryan's personal planner. Areas (Faith, Fortitude, Family, Field & Function, General) hold "
+    "projects, goals and tasks; every project has exactly one goal. A task with no date, no time slot and "
+    "not parked in Someday is in the Inbox. Dates are America/New_York. Use list_areas and search to find "
+    "ids before changing anything. Note bodies accept plain text or simple Markdown (# headings, - bullets)."
+)
+
+
+def public_base_url(request: Request) -> str:
+    """The origin Claude used to reach Helm (Vercel puts it in the forwarded headers)."""
+    configured = os.environ.get("HELM_PUBLIC_URL", "").rstrip("/")
+    if configured:
+        return configured
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    return f"{proto.split(',')[0].strip()}://{host.split(',')[0].strip()}"
+
+
+@app.get("/api/oauth-protected-resource")
+def oauth_protected_resource(request: Request) -> dict:
+    """RFC 9728 metadata: tells Claude that Supabase Auth signs people in for /api/mcp."""
+    return {
+        "resource": f"{public_base_url(request)}/api/mcp",
+        "authorization_servers": [f"{_supabase_url()}/auth/v1"],
+        "bearer_methods_supported": ["header"],
+        "resource_name": "Helm",
+    }
+
+
+def _mcp_unauthorized(request: Request, detail: str) -> JSONResponse:
+    meta = f"{public_base_url(request)}/api/oauth-protected-resource"
+    return JSONResponse({"detail": detail}, status_code=401,
+                        headers={"WWW-Authenticate": f'Bearer resource_metadata="{meta}"'})
+
+
+class ToolError(Exception):
+    """A problem Claude should see and can fix (bad id, missing field): returned as a tool result, not a crash."""
+
+
+def _today() -> date:
+    return datetime.now(TZ).date()
+
+
+def _as_date(value, field: str) -> str | None:
+    if value in (None, ""):
+        return None
+    text = str(value).strip().lower()
+    if text == "today":
+        return _today().isoformat()
+    if text == "tomorrow":
+        return (_today() + timedelta(days=1)).isoformat()
+    try:
+        return date.fromisoformat(text).isoformat()
+    except ValueError as e:
+        raise ToolError(f"{field} must be a date like 2026-12-08 (or 'today', 'tomorrow').") from e
+
+
+def _as_time(value) -> str | None:
+    if value in (None, ""):
+        return None
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", str(value).strip())
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        raise ToolError("time must be 24-hour HH:MM, e.g. 14:30.")
+    return f"{int(m.group(1)):02d}:{m.group(2)}"
+
+
+def _uuid(value, field: str) -> str:
+    text = str(value or "").strip()
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", text):
+        raise ToolError(f"{field} must be an id from Helm (a UUID). Use search or list_areas to find it.")
+    return text
+
+
+def _ilike(query: str) -> str:
+    """A PostgREST ilike pattern, quoted so commas and parentheses in the query can't change the filter."""
+    q = re.sub(r'["\\*]', " ", query).strip()[:100]
+    if not q:
+        raise ToolError("query is empty.")
+    return f'"*{q}*"'
+
+
+def html_to_text(markup: str | None) -> str:
+    """Rich text (Tiptap HTML) as plain text with line breaks, for Claude to read."""
+    if not markup:
+        return ""
+    text = re.sub(r"(?i)<br\s*/?>|</(p|li|h[1-6]|blockquote)>", "\n", markup)
+    text = re.sub(r"(?i)<li[^>]*>", "- ", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    return re.sub(r"\n\s*\n+", "\n", html_lib.unescape(text)).strip()
+
+
+def text_to_html(text: str) -> str:
+    """Plain text or simple Markdown (# headings, - bullets, blank-line paragraphs) as the HTML Helm's editor stores."""
+    _html = html_lib
+    out: list[str] = []
+    for block in re.split(r"\n\s*\n", (text or "").strip()):
+        lines = [line.rstrip() for line in block.splitlines() if line.strip()]
+        if not lines:
+            continue
+        if all(re.match(r"\s*[-*•]\s+", line) for line in lines):
+            items = "".join(f"<li><p>{_html.escape(re.sub(r'^\s*[-*•]\s+', '', line))}</p></li>" for line in lines)
+            out.append(f"<ul>{items}</ul>")
+            continue
+        heading = re.match(r"(#{1,3})\s+(.*)", lines[0])
+        if heading and len(lines) == 1:
+            level = min(len(heading.group(1)) + 1, 3)
+            out.append(f"<h{level}>{_html.escape(heading.group(2))}</h{level}>")
+            continue
+        out.append("<p>" + "<br>".join(_html.escape(line) for line in lines) + "</p>")
+    return "".join(out)
+
+
+def _get(c: httpx.Client, path: str, params: dict) -> list[dict]:
+    r = c.get(path, params=params)
+    if not r.is_success:
+        logger.warning("mcp read %s failed %s: %s", path, r.status_code, r.text[:200])
+        raise ToolError(f"Helm couldn't read {path.strip('/')}: {r.status_code}.")
+    return r.json()
+
+
+def _one(c: httpx.Client, path: str, item_id: str, select: str, what: str) -> dict:
+    rows = _get(c, path, {"id": f"eq.{item_id}", "select": select})
+    if not rows:
+        raise ToolError(f"No {what} with id {item_id}.")
+    return rows[0]
+
+
+def _write(c: httpx.Client, method: str, path: str, params: dict | None = None, json_body=None) -> list[dict]:
+    r = c.request(method, path, params=params, json=json_body)
+    if not r.is_success:
+        logger.warning("mcp write %s %s failed %s: %s", method, path, r.status_code, r.text[:200])
+        hint = r.json().get("message", "") if r.headers.get("content-type", "").startswith("application/json") else ""
+        raise ToolError(f"Helm couldn't save that ({r.status_code}). {hint}".strip())
+    return r.json() if r.content else []
+
+
+ITEM_FIELDS = ("id,title,notes,area_id,project_id,goal_id,milestone_id,role_id,due_date,due_time,due_window,"
+               "someday,block_id,est_min,repeat,repeat_days,priority,must,picked_for,pick_rank,source,done_at,created_at")
+
+
+def _task_patch(args: dict) -> dict:
+    """The task fields Claude may set, validated."""
+    patch: dict = {}
+    if "title" in args:
+        title = str(args["title"] or "").strip()
+        if not title:
+            raise ToolError("title can't be empty.")
+        patch["title"] = title[:MAX_LINE]
+    if "notes" in args:
+        patch["notes"] = (str(args["notes"]).strip()[:MAX_TEXT] or None) if args["notes"] is not None else None
+    for key in ("area_id", "project_id", "goal_id", "milestone_id", "role_id"):
+        if key in args:
+            patch[key] = _uuid(args[key], key) if args[key] else None
+    if "est_min" in args:
+        est = args["est_min"]
+        if est is not None and (not isinstance(est, int) or not 0 < est <= 1440):
+            raise ToolError("est_min must be minutes between 1 and 1440.")
+        patch["est_min"] = est
+    if "repeat" in args:
+        if args["repeat"] not in ("none", "daily", "weekdays", "weekly", "days"):
+            raise ToolError("repeat must be none, daily, weekdays, weekly or days.")
+        patch["repeat"] = args["repeat"]
+    if "repeat_days" in args:
+        days = args["repeat_days"]
+        if days is not None and (not isinstance(days, list) or any(not isinstance(d, int) or not 0 <= d <= 6 for d in days)):
+            raise ToolError("repeat_days is a list of weekdays, 0 = Sunday ... 6 = Saturday.")
+        patch["repeat_days"] = days
+    if "must" in args:
+        patch["must"] = bool(args["must"])
+    return patch
+
+
+def _schedule_patch(args: dict) -> dict:
+    """Where a task sits in time: a day (and time), this week/month, Someday, or back to the Inbox."""
+    when = str(args.get("when") or "").strip().lower()
+    if when == "inbox":
+        return {"due_date": None, "due_time": None, "due_window": None, "someday": False, "block_id": None}
+    if when == "someday":
+        return {"due_date": None, "due_time": None, "due_window": None, "someday": True, "block_id": None}
+    if when in ("this_week", "next_week", "this_month"):
+        today = _today()
+        if when == "this_month":
+            end = date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
+            return {"due_date": end.isoformat(), "due_time": None, "due_window": "month", "someday": False}
+        sunday = today + timedelta(days=6 - today.weekday())  # Helm's weeks run Monday to Sunday
+        if when == "next_week":
+            sunday += timedelta(days=7)
+        return {"due_date": sunday.isoformat(), "due_time": None, "due_window": "week", "someday": False}
+    day = _as_date(args.get("date"), "date")
+    if not day:
+        raise ToolError("Give date (YYYY-MM-DD), or when = inbox, someday, this_week, next_week or this_month.")
+    return {"due_date": day, "due_time": _as_time(args.get("time")), "due_window": None, "someday": False}
+
+
+def _area_names(c: httpx.Client) -> dict[str, str]:
+    return {a["id"]: a["name"] for a in _get(c, "/areas", {"select": "id,name"})}
+
+
+def _with_area(rows: list[dict], areas: dict[str, str]) -> list[dict]:
+    for row in rows:
+        if "area_id" in row:
+            row["area"] = areas.get(row.get("area_id") or "", None)
+    return rows
+
+
+def _pick(row: dict, *keys: str) -> dict:
+    return {k: row[k] for k in keys if row.get(k) not in (None, [], "")}
+
+
+# Each tool: (description, JSON schema properties, required, annotations, handler(c, args) -> result).
+def t_list_areas(c, args):
+    areas = _get(c, "/areas", {"select": "id,name,icon,context,sort", "order": "sort"})
+    roles = _get(c, "/area_roles", {"select": "id,area_id,name", "order": "sort"})
+    focus = _get(c, "/area_focuses", {"select": "area_id,body,started_on", "ended_on": "is.null"})
+    out = []
+    for a in areas:
+        f = next((x for x in focus if x["area_id"] == a["id"]), None)
+        out.append({**_pick(a, "id", "name", "icon"), "context": html_to_text(a.get("context")) or None,
+                    "current_focus": html_to_text(f["body"]) if f else None,
+                    "roles": [_pick(r, "id", "name") for r in roles if r["area_id"] == a["id"]]})
+    return out
+
+
+def t_search(c, args):
+    pattern = _ilike(str(args.get("query") or ""))
+    limit = min(int(args.get("limit") or 20), 50)
+    areas = _area_names(c)
+    include_done = bool(args.get("include_done"))
+    item_params = {"select": ITEM_FIELDS, "or": f"(title.ilike.{pattern},notes.ilike.{pattern})", "limit": limit,
+                   "order": "created_at.desc"}
+    if not include_done:
+        item_params["done_at"] = "is.null"
+    return {
+        "tasks": _with_area([_pick(i, "id", "title", "notes", "area_id", "project_id", "due_date", "due_time", "someday", "done_at")
+                             for i in _get(c, "/items", item_params)], areas),
+        "projects": _with_area([_pick(p, "id", "title", "area_id", "status", "finish_date") for p in _get(c, "/projects", {
+            "select": "id,title,area_id,status,finish_date", "limit": limit,
+            "or": f"(title.ilike.{pattern},purpose.ilike.{pattern},goal.ilike.{pattern})"})], areas),
+        "goals": _with_area([_pick(g, "id", "goal", "area_id", "project_id", "status", "target_date") for g in _get(c, "/goals", {
+            "select": "id,goal,area_id,project_id,status,target_date", "limit": limit,
+            "or": f"(goal.ilike.{pattern},purpose.ilike.{pattern})"})], areas),
+        "notes": _with_area([{**_pick(n, "id", "title", "kind", "area_id", "updated_at"),
+                              "excerpt": html_to_text(n["body"])[:300]} for n in _get(c, "/notes", {
+            "select": "id,title,kind,area_id,body,updated_at", "limit": limit, "order": "updated_at.desc",
+            "or": f"(title.ilike.{pattern},body.ilike.{pattern})"})], areas),
+    }
+
+
+def t_get_inbox(c, args):
+    rows = _get(c, "/items", {"select": ITEM_FIELDS, "done_at": "is.null", "due_date": "is.null", "block_id": "is.null",
+                              "someday": "is.false", "order": "created_at", "limit": MCP_LIST_LIMIT})
+    return _with_area([_pick(i, "id", "title", "notes", "area_id", "project_id", "est_min", "source", "created_at") for i in rows],
+                      _area_names(c))
+
+
+def _local_midnight(day: str) -> str:
+    """Start of a New York day as a UTC timestamp, for filtering timestamptz columns."""
+    return datetime.combine(date.fromisoformat(day), datetime.min.time(), TZ).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _day_items(c, start: str, end: str) -> tuple[list[dict], list[dict], list[dict]]:
+    """Open tasks dated in [start, end], plus tasks in time slots on those days."""
+    dated = _get(c, "/items", {"select": ITEM_FIELDS, "done_at": "is.null", "and": f"(due_date.gte.{start},due_date.lte.{end})",
+                               "order": "due_date,due_time.nullsfirst", "limit": MCP_LIST_LIMIT})
+    blocks = _get(c, "/blocks", {"select": "id,date,name,start_time,length_min,area_id,project_id",
+                                 "and": f"(date.gte.{start},date.lte.{end})", "order": "date,start_time"})
+    in_slots = _get(c, "/items", {"select": ITEM_FIELDS, "done_at": "is.null",
+                                  "block_id": f"in.({','.join(b['id'] for b in blocks)})"}) if blocks else []
+    return dated, blocks, in_slots
+
+
+def t_get_day(c, args):
+    day = _as_date(args.get("date"), "date") or _today().isoformat()
+    areas = _area_names(c)
+    dated, blocks, in_slots = _day_items(c, day, day)
+    three = _get(c, "/items", {"select": "id,title,pick_rank,done_at", "picked_for": f"eq.{day}", "order": "pick_rank"})
+    done = _get(c, "/item_completions", {"select": "item_id,completed_at,items(title)",
+                                         "and": f"(completed_at.gte.{_local_midnight(day)},completed_at.lt.{_local_midnight((date.fromisoformat(day) + timedelta(days=1)).isoformat())})"})
+    fields = ("id", "title", "due_time", "due_window", "est_min", "area_id", "project_id", "block_id")
+    return {
+        "date": day,
+        "todays_three": [_pick(t, "id", "title", "pick_rank", "done_at") for t in three],
+        "tasks": _with_area([_pick(i, *fields) for i in dated + in_slots], areas),
+        "time_slots": _with_area([_pick(b, "id", "name", "start_time", "length_min", "area_id", "project_id") for b in blocks], areas),
+        "completed": [{"item_id": d["item_id"], "title": (d.get("items") or {}).get("title"), "at": d["completed_at"]} for d in done],
+        "note": "Google Calendar meetings are not included.",
+    }
+
+
+def t_get_week(c, args):
+    start = date.fromisoformat(_as_date(args.get("start"), "start") or _today().isoformat())
+    start -= timedelta(days=start.weekday())  # back to Monday, as in Helm
+    end = start + timedelta(days=6)
+    areas = _area_names(c)
+    dated, blocks, in_slots = _day_items(c, start.isoformat(), end.isoformat())
+    slot_day = {b["id"]: b["date"] for b in blocks}
+    days = []
+    for n in range(7):
+        d = (start + timedelta(days=n)).isoformat()
+        tasks = [i for i in dated if i["due_date"] == d and not i.get("due_window")]
+        tasks += [i for i in in_slots if slot_day.get(i["block_id"]) == d]
+        days.append({"date": d, "planned_min": sum(i.get("est_min") or 0 for i in tasks),
+                     "tasks": _with_area([_pick(i, "id", "title", "due_time", "est_min", "area_id") for i in tasks], areas),
+                     "time_slots": [_pick(b, "id", "name", "start_time", "length_min") for b in blocks if b["date"] == d]})
+    week_tasks = [_pick(i, "id", "title", "due_window", "due_date") for i in dated if i.get("due_window")]
+    return {"week_of": start.isoformat(), "days": days, "this_week_or_month_tasks": week_tasks}
+
+
+def t_list_projects(c, args):
+    params = {"select": "id,title,area_id,status,start_date,finish_date", "order": "finish_date.nullslast", "limit": MCP_LIST_LIMIT}
+    if args.get("area_id"):
+        params["area_id"] = f"eq.{_uuid(args['area_id'], 'area_id')}"
+    if args.get("status"):
+        params["status"] = f"eq.{args['status']}"
+    return _with_area(_get(c, "/projects", params), _area_names(c))
+
+
+def t_get_project(c, args):
+    pid = _uuid(args.get("id"), "id")
+    p = _one(c, "/projects", pid, "id,title,area_id,purpose,goal,status,start_date,finish_date,created_at", "project")
+    goals = _get(c, "/goals", {"select": "id,goal,purpose,status,start_date,target_date,weekly_target", "project_id": f"eq.{pid}"})
+    goal = goals[0] if goals else None
+    milestones = _get(c, "/milestones", {"select": "id,title,due_date,done_at", "goal_id": f"eq.{goal['id']}", "order": "sort"}) if goal else []
+    link = f"(project_id.eq.{pid},goal_id.eq.{goal['id']})" if goal else f"(project_id.eq.{pid})"
+    actions = _get(c, "/items", {"select": ITEM_FIELDS, "or": link, "order": "done_at.nullsfirst,created_at", "limit": MCP_LIST_LIMIT})
+    return {
+        **_pick(p, "id", "title", "status", "start_date", "finish_date"),
+        "area": _area_names(c).get(p.get("area_id") or ""),
+        "area_id": p.get("area_id"),
+        "why": html_to_text(p.get("purpose")) or None,
+        "goal": {**_pick(goal, "id", "goal", "status", "start_date", "target_date", "weekly_target"),
+                 "purpose": goal.get("purpose")} if goal else None,
+        "milestones": [_pick(m, "id", "title", "due_date", "done_at") for m in milestones],
+        "open_actions": [_pick(i, "id", "title", "due_date", "est_min", "milestone_id") for i in actions if not i["done_at"]],
+        "done_actions": [_pick(i, "id", "title", "done_at") for i in actions if i["done_at"]],
+    }
+
+
+def t_list_goals(c, args):
+    params = {"select": "id,goal,purpose,area_id,project_id,status,start_date,target_date,weekly_target", "order": "target_date.nullslast"}
+    if args.get("area_id"):
+        params["area_id"] = f"eq.{_uuid(args['area_id'], 'area_id')}"
+    if not args.get("include_done"):
+        params["status"] = "neq.done"
+    goals = _get(c, "/goals", params)
+    since = (_today() - timedelta(days=28)).isoformat()
+    done = _get(c, "/item_completions", {"select": "goal_id", "completed_at": f"gte.{since}", "goal_id": "not.is.null"})
+    counts: dict[str, int] = {}
+    for d in done:
+        counts[d["goal_id"]] = counts.get(d["goal_id"], 0) + 1
+    for g in goals:
+        g["done_last_28_days"] = counts.get(g["id"], 0)
+    return _with_area(goals, _area_names(c))
+
+
+def t_get_completions(c, args):
+    start = _as_date(args.get("from"), "from") or (_today() - timedelta(days=7)).isoformat()
+    end = _as_date(args.get("to"), "to") or _today().isoformat()
+    after = (date.fromisoformat(end) + timedelta(days=1)).isoformat()
+    params = {"select": "completed_at,area_id,project_id,goal_id,items(title)",
+              "and": f"(completed_at.gte.{_local_midnight(start)},completed_at.lt.{_local_midnight(after)})",
+              "order": "completed_at", "limit": 1000}
+    if args.get("area_id"):
+        params["area_id"] = f"eq.{_uuid(args['area_id'], 'area_id')}"
+    rows = _get(c, "/item_completions", params)
+    areas = _area_names(c)
+    return {"from": start, "to": end, "count": len(rows),
+            "completed": [{"title": (r.get("items") or {}).get("title"), "at": r["completed_at"],
+                           "area": areas.get(r.get("area_id") or ""), "project_id": r.get("project_id")} for r in rows]}
+
+
+def t_get_note(c, args):
+    n = _one(c, "/notes", _uuid(args.get("id"), "id"), "id,title,kind,area_id,body,source,created_at,updated_at", "note")
+    return {**_pick(n, "id", "title", "kind", "area_id", "source", "created_at", "updated_at"), "body": html_to_text(n["body"])}
+
+
+def t_add_task(c, args):
+    row = {**_task_patch(args), "source": MCP_SOURCE}
+    if "title" not in row:
+        raise ToolError("title is required.")
+    if args.get("date") or args.get("when"):
+        row.update({k: v for k, v in _schedule_patch(args).items() if k != "block_id"})
+    if row.get("project_id") and not row.get("area_id"):
+        row["area_id"] = _one(c, "/projects", row["project_id"], "area_id", "project")["area_id"]
+    saved = _write(c, "POST", "/items", {"select": "id,title,due_date,area_id,project_id"}, row)
+    return {"added": saved[0]}
+
+
+def t_update_task(c, args):
+    tid = _uuid(args.get("id"), "id")
+    patch = _task_patch({k: v for k, v in args.items() if k != "id"})
+    if not patch:
+        raise ToolError("Nothing to change: pass at least one field.")
+    saved = _write(c, "PATCH", "/items", {"id": f"eq.{tid}", "select": "id,title"}, patch)
+    if not saved:
+        raise ToolError(f"No task with id {tid}.")
+    return {"updated": saved[0], "fields": sorted(patch)}
+
+
+def t_complete_task(c, args):
+    tid = _uuid(args.get("id"), "id")
+    try:
+        nxt = finish_item(c, tid)
+    except HTTPException as e:
+        raise ToolError(str(e.detail)) from e
+    return {"completed": tid, "next_repeat": nxt.isoformat() if nxt else None}
+
+
+def t_schedule_task(c, args):
+    tid = _uuid(args.get("id"), "id")
+    patch = _schedule_patch(args)
+    patch["block_id"] = None  # a new date replaces any time slot
+    saved = _write(c, "PATCH", "/items", {"id": f"eq.{tid}", "select": "id,title,due_date,due_time,due_window,someday"}, patch)
+    if not saved:
+        raise ToolError(f"No task with id {tid}.")
+    return {"scheduled": saved[0]}
+
+
+def t_delete_task(c, args):
+    tid = _uuid(args.get("id"), "id")
+    task = _one(c, "/items", tid, "id,title", "task")
+    files = [f["path"] for f in _get(c, "/item_attachments", {"select": "path", "item_id": f"eq.{tid}"})]
+    if files:  # same as Helm's own delete: attachments first, so no orphaned files stay in storage
+        r = c.request("DELETE", f"{_supabase_url()}/storage/v1/object/attachments", json={"prefixes": files})
+        if not r.is_success:
+            raise ToolError("Helm couldn't remove the task's attachments, so the task was kept.")
+    _write(c, "DELETE", "/items", {"id": f"eq.{tid}"})
+    return {"deleted": task}
+
+
+def t_create_project(c, args):
+    title = str(args.get("title") or "").strip()
+    if not title:
+        raise ToolError("title is required.")
+    start = _as_date(args.get("start_date"), "start_date") or _today().isoformat()
+    finish = _as_date(args.get("finish_date"), "finish_date") or (date.fromisoformat(start) + timedelta(days=90)).isoformat()
+    row = {"title": title[:MAX_LINE], "area_id": _uuid(args.get("area_id"), "area_id"), "start_date": start, "finish_date": finish}
+    if args.get("why"):
+        row["purpose"] = text_to_html(str(args["why"])[:MAX_TEXT])
+    if args.get("goal"):
+        row["goal"] = text_to_html(str(args["goal"])[:MAX_LINE])
+    project = _write(c, "POST", "/projects", {"select": "id,title,area_id,start_date,finish_date"}, row)[0]
+    if args.get("goal"):  # the project's goal row was made by a trigger, named after the project
+        _write(c, "PATCH", "/goals", {"project_id": f"eq.{project['id']}"}, {"goal": str(args["goal"]).strip()[:MAX_LINE]})
+    return {"created": project}
+
+
+def t_delete_project(c, args):
+    pid = _uuid(args.get("id"), "id")
+    project = _one(c, "/projects", pid, "id,title", "project")
+    _write(c, "DELETE", "/projects", {"id": f"eq.{pid}"})
+    return {"deleted": project, "note": "Its goal and milestones went with it; its tasks stay, without a project."}
+
+
+NOTE_KINDS = ("note", "quote", "reflection", "recording")
+
+
+def t_create_note(c, args):
+    title = str(args.get("title") or "").strip()[:200] or "Untitled note"
+    body = str(args.get("body") or "")
+    if len(body) > MCP_NOTE_MAX:
+        raise ToolError(f"body is longer than {MCP_NOTE_MAX:,} characters.")
+    kind = args.get("kind") or "note"
+    if kind not in NOTE_KINDS:
+        raise ToolError(f"kind must be one of {', '.join(NOTE_KINDS)}.")
+    external = str(args.get("external_id") or "").strip()[:200] or None
+    if external:  # filing the same recording twice returns the first note instead of a copy
+        found = _get(c, "/notes", {"select": "id,title", "external_id": f"eq.{external}"})
+        if found:
+            return {"already_in_helm": found[0]}
+    row = {"title": title, "body": text_to_html(body), "kind": kind,
+           "source": str(args.get("source") or MCP_SOURCE).strip()[:40], "external_id": external}
+    if args.get("area_id"):
+        row["area_id"] = _uuid(args["area_id"], "area_id")
+    return {"created": _write(c, "POST", "/notes", {"select": "id,title,kind"}, row)[0]}
+
+
+def t_update_note(c, args):
+    nid = _uuid(args.get("id"), "id")
+    patch: dict = {}
+    if args.get("title"):
+        patch["title"] = str(args["title"]).strip()[:200]
+    if "body" in args or "append" in args:
+        current = _one(c, "/notes", nid, "body", "note")["body"] if args.get("append") else ""
+        added = text_to_html(str(args.get("append") or args.get("body") or ""))
+        if len(current) + len(added) > MCP_NOTE_MAX * 2:
+            raise ToolError("That would make the note too long.")
+        patch["body"] = current + added
+    if args.get("kind"):
+        if args["kind"] not in NOTE_KINDS:
+            raise ToolError(f"kind must be one of {', '.join(NOTE_KINDS)}.")
+        patch["kind"] = args["kind"]
+    if "area_id" in args:
+        patch["area_id"] = _uuid(args["area_id"], "area_id") if args["area_id"] else None
+    if not patch:
+        raise ToolError("Nothing to change.")
+    saved = _write(c, "PATCH", "/notes", {"id": f"eq.{nid}", "select": "id,title"}, patch)
+    if not saved:
+        raise ToolError(f"No note with id {nid}.")
+    return {"updated": saved[0]}
+
+
+def t_delete_note(c, args):
+    nid = _uuid(args.get("id"), "id")
+    note = _one(c, "/notes", nid, "id,title", "note")
+    _write(c, "DELETE", "/notes", {"id": f"eq.{nid}"})
+    return {"deleted": note}
+
+
+_ID = {"type": "string", "description": "Helm id (UUID)"}
+_DATE = {"type": "string", "description": "YYYY-MM-DD, or 'today' / 'tomorrow'"}
+_TASK_FIELDS = {
+    "title": {"type": "string"}, "notes": {"type": "string"},
+    "area_id": _ID, "project_id": _ID, "goal_id": _ID, "milestone_id": _ID, "role_id": _ID,
+    "est_min": {"type": "integer", "description": "Time estimate in minutes"},
+    "repeat": {"type": "string", "enum": ["none", "daily", "weekdays", "weekly", "days"]},
+    "repeat_days": {"type": "array", "items": {"type": "integer"}, "description": "For repeat=days: 0 = Sunday ... 6 = Saturday"},
+    "must": {"type": "boolean"},
+}
+_WHEN = {
+    "when": {"type": "string", "enum": ["inbox", "someday", "this_week", "next_week", "this_month"],
+             "description": "Instead of a date: back to the Inbox, park in Someday, or plan for a week or month"},
+    "date": _DATE, "time": {"type": "string", "description": "HH:MM, 24-hour, with date"},
+}
+READ = {"readOnlyHint": True, "openWorldHint": False}
+WRITE = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}
+DELETE = {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False}
+
+MCP_TOOLS: dict[str, tuple] = {
+    "list_areas": ("Ryan's areas with their ids, roles, current focus and context.", {}, [], READ, t_list_areas),
+    "search": ("Find tasks, projects, goals and notes by words in their title or text.",
+               {"query": {"type": "string"}, "limit": {"type": "integer", "description": "Per kind, at most 50"},
+                "include_done": {"type": "boolean", "description": "Also finished tasks"}}, ["query"], READ, t_search),
+    "get_inbox": ("Open tasks in the Inbox (no date, no time slot, not in Someday).", {}, [], READ, t_get_inbox),
+    "get_day": ("One day: Today's three, tasks, time slots and what was completed.", {"date": _DATE}, [], READ, t_get_day),
+    "get_week": ("A Monday-to-Sunday week: tasks and time slots per day with planned minutes.",
+                 {"start": {**_DATE, "description": "Any day in the week; defaults to this week"}}, [], READ, t_get_week),
+    "list_projects": ("Projects, optionally in one area or with one status (active, done, ...).",
+                      {"area_id": _ID, "status": {"type": "string"}}, [], READ, t_list_projects),
+    "get_project": ("A project with its goal, why, milestones and actions.", {"id": _ID}, ["id"], READ, t_get_project),
+    "list_goals": ("Goals with target dates and how many tasks toward each were finished in the last 28 days.",
+                   {"area_id": _ID, "include_done": {"type": "boolean"}}, [], READ, t_list_goals),
+    "get_completions": ("What Ryan finished in a date range (default: the last 7 days).",
+                        {"from": _DATE, "to": _DATE, "area_id": _ID}, [], READ, t_get_completions),
+    "get_note": ("A note's full text.", {"id": _ID}, ["id"], READ, t_get_note),
+    "add_task": ("Add a task. With no date it lands in the Inbox; give project_id to make it a project action.",
+                 {**_TASK_FIELDS, **_WHEN}, ["title"], WRITE, t_add_task),
+    "update_task": ("Change a task's title, notes, area, project, goal, milestone, role, estimate or repeat.",
+                    {"id": _ID, **_TASK_FIELDS}, ["id"], {**WRITE, "idempotentHint": True}, t_update_task),
+    "complete_task": ("Mark a task done (a repeating task gets its next date).", {"id": _ID}, ["id"], WRITE, t_complete_task),
+    "schedule_task": ("Set when a task happens: a date (and time), this/next week, this month, Someday, or back to the Inbox.",
+                      {"id": _ID, **_WHEN}, ["id"], {**WRITE, "idempotentHint": True}, t_schedule_task),
+    "delete_task": ("Delete a task and its attachments.", {"id": _ID}, ["id"], DELETE, t_delete_task),
+    "create_project": ("Create a project in an area, with its goal and why (Helm makes the project's goal).",
+                       {"title": {"type": "string"}, "area_id": _ID, "goal": {"type": "string"}, "why": {"type": "string"},
+                        "start_date": _DATE, "finish_date": _DATE}, ["title", "area_id"], WRITE, t_create_project),
+    "delete_project": ("Delete a project with its goal and milestones. Its tasks stay, without a project.",
+                       {"id": _ID}, ["id"], DELETE, t_delete_project),
+    "create_note": ("Create a note. For a Plaud recording use kind 'recording', source 'Plaud' and its file id as external_id.",
+                    {"title": {"type": "string"}, "body": {"type": "string", "description": "Plain text or simple Markdown"},
+                     "kind": {"type": "string", "enum": list(NOTE_KINDS)}, "area_id": _ID,
+                     "source": {"type": "string", "description": "Where it came from, e.g. Plaud"},
+                     "external_id": {"type": "string", "description": "The source's id, so the same item is never filed twice"}},
+                    ["title", "body"], WRITE, t_create_note),
+    "update_note": ("Change a note: new title, replace the body, or append text to it.",
+                    {"id": _ID, "title": {"type": "string"}, "body": {"type": "string"}, "append": {"type": "string"},
+                     "kind": {"type": "string", "enum": list(NOTE_KINDS)}, "area_id": _ID}, ["id"], WRITE, t_update_note),
+    "delete_note": ("Delete a note.", {"id": _ID}, ["id"], DELETE, t_delete_note),
+}
+
+
+def mcp_tool_list() -> list[dict]:
+    return [{"name": name, "description": desc,
+             "inputSchema": {"type": "object", "properties": props, "required": required, "additionalProperties": False},
+             "annotations": annotations}
+            for name, (desc, props, required, annotations, _fn) in MCP_TOOLS.items()]
+
+
+def mcp_call(token: str, name: str, args: dict) -> dict:
+    """Run one tool as the signed-in user; problems come back as an error result Claude can read."""
+    tool = MCP_TOOLS.get(name)
+    if tool is None:
+        raise KeyError(name)
+    unknown = set(args) - set(tool[1])
+    try:
+        if unknown:
+            raise ToolError(f"Unknown argument(s): {', '.join(sorted(unknown))}.")
+        missing = [k for k in tool[2] if args.get(k) in (None, "")]
+        if missing:
+            raise ToolError(f"Missing: {', '.join(missing)}.")
+        with rest(token) as c:
+            result = tool[4](c, args)
+    except ToolError as e:
+        return {"content": [{"type": "text", "text": str(e)}], "isError": True}
+    if tool[3] is not READ:
+        logger.info("mcp %s", name)
+    return {"content": [{"type": "text", "text": json.dumps(result, default=str)}], "isError": False}
+
+
+def _rpc_result(msg_id, result: dict) -> dict:
+    return {"jsonrpc": "2.0", "id": msg_id, "result": result}
+
+
+def _rpc_error(msg_id, code: int, message: str) -> dict:
+    return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
+
+
+def mcp_handle(token: str, msg: dict) -> dict | None:
+    """One JSON-RPC message. Notifications (no id) get no answer."""
+    if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
+        return _rpc_error(msg.get("id") if isinstance(msg, dict) else None, -32600, "Invalid request")
+    method, msg_id, params = msg["method"], msg.get("id"), msg.get("params") or {}
+    if "id" not in msg:
+        return None
+    if method == "initialize":
+        asked = params.get("protocolVersion")
+        return _rpc_result(msg_id, {
+            "protocolVersion": asked if asked in MCP_PROTOCOL_VERSIONS else MCP_PROTOCOL_VERSIONS[0],
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "helm", "title": "Helm", "version": "1.0.0"},
+            "instructions": MCP_INSTRUCTIONS,
+        })
+    if method == "ping":
+        return _rpc_result(msg_id, {})
+    if method == "tools/list":
+        return _rpc_result(msg_id, {"tools": mcp_tool_list()})
+    if method == "tools/call":
+        name, args = params.get("name"), params.get("arguments") or {}
+        if not isinstance(args, dict):
+            return _rpc_error(msg_id, -32602, "arguments must be an object")
+        try:
+            return _rpc_result(msg_id, mcp_call(token, name, args))
+        except KeyError:
+            return _rpc_error(msg_id, -32602, f"Unknown tool: {name}")
+    return _rpc_error(msg_id, -32601, f"Method not found: {method}")
+
+
+@app.post("/api/mcp")
+async def mcp_endpoint(request: Request):
+    creds = await bearer(request)
+    if creds is None:
+        return _mcp_unauthorized(request, "Sign in to Helm to connect Claude")
+    try:
+        verify_claims(creds.credentials)
+    except HTTPException as e:
+        if e.status_code == 403:
+            return JSONResponse({"detail": e.detail}, status_code=403)
+        return _mcp_unauthorized(request, "Helm sign-in expired")
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse(_rpc_error(None, -32700, "Parse error"), status_code=400)
+    if isinstance(body, list):
+        answers = [a for a in [await run_in_threadpool(mcp_handle, creds.credentials, m) for m in body] if a]
+        return JSONResponse(answers) if answers else Response(status_code=202)
+    answer = await run_in_threadpool(mcp_handle, creds.credentials, body)
+    return JSONResponse(answer) if answer else Response(status_code=202)
+
+
+@app.get("/api/mcp")
+def mcp_no_stream() -> JSONResponse:
+    # Stateless server: no server-to-client stream to open.
+    return JSONResponse({"detail": "Use POST"}, status_code=405, headers={"Allow": "POST"})

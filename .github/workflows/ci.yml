@@ -40,6 +40,8 @@ jobs:
       - name: Start a local Supabase
         run: |
           supabase init < /dev/null
+          # Helm MCP: Claude signs in through Supabase Auth's OAuth 2.1 server (on in production too).
+          python3 scripts/enable-oauth-server.py supabase
           supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta
           supabase status -o env | grep "=" | sed -e 's/"//g' -e 's/^/SB_/' | tee -a "$GITHUB_ENV" | sed 's/=.*/=…/'
 
@@ -49,6 +51,14 @@ jobs:
           DATABASE_URL="$SB_DB_URL" scripts/test-db.sh
           # Sign-up is invite only (migration 0018); let the browser tests create their throwaway users.
           psql "$SB_DB_URL" -q -v ON_ERROR_STOP=1 -c "insert into private.signup_allowlist (entry) values ('@test.local') on conflict do nothing"
+
+      - name: Helm MCP against the real database (OAuth sign-in, every tool, RLS)
+        env:
+          HELM_LIVE_SUPABASE: "1"
+          SUPABASE_URL: ${{ env.SB_API_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.SB_ANON_KEY }}
+          SUPABASE_JWT_SECRET: ${{ env.SB_JWT_SECRET }}
+        run: python -m pytest -q tests/test_mcp_live.py
 
       - name: Build
         env:
