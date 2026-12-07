@@ -73,6 +73,8 @@ test("a standalone goal can be picked, switching area clears a target that no lo
   const keptRow = page.getByTestId("suggestion-row").filter({ hasText: kept });
   await keptRow.getByRole("button", { name: `Apply suggestion for ${kept}` }).click();
   await expect(keptRow).toHaveCount(0);
+  // The log is written after the row leaves; wait for it rather than racing it.
+  await expect.poll(async () => (await call<Feedback>(`triage_feedback?title=eq.${encodeURIComponent(kept)}&select=title`)).length).toBe(1);
   const [log] = await call<Feedback>(`triage_feedback?title=eq.${encodeURIComponent(kept)}&select=title,edited,suggested,chosen`);
   expect(log.edited).toBe(false);
   expect(log.chosen).toEqual(log.suggested);

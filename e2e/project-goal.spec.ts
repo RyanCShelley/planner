@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { makeProject, uid } from "./helpers";
+import { localToday, makeProject, uid } from "./helpers";
 
 // Every project has exactly one goal: its Goal box. Project tasks serve it, and its links lead to the project.
 const taskPanel = (page: Page) => page.getByRole("dialog", { name: "Task", exact: true });
@@ -55,7 +55,12 @@ test("filing a task to a project links it to the project's goal, which opens the
   await card.getByRole("button", { name: "Save", exact: true }).click();
   expect((await patched).ok()).toBe(true);
 
+  // Filed to a project with no date, it leaves the Inbox and waits on the project page (Ryan, 2026-12-07).
   await page.reload();
+  await expect(page.getByRole("button", { name: task, exact: true })).toHaveCount(0);
+  // Dated for today, it opens from Today, and its goal link leads to the project.
+  await call(`items?title=eq.${encodeURIComponent(task)}`, { due_date: localToday() }, "PATCH");
+  await page.goto("/actions");
   await page.getByRole("button", { name: task, exact: true }).click();
   await taskPanel(page).getByRole("region", { name: "Goal" }).getByRole("link", { name: outcome }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${project.id}$`));
