@@ -1126,5 +1126,62 @@ begin
 end $$;
 reset role;
 
+-- Sort & sequence: an action can only wait on one of your own actions in the same project, and
+-- apply_sequence sets the chunk order and each action's must/maybe/seq/waits_on in one call, own rows only.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare pr uuid; other uuid; a uuid; b uuid; c uuid; loose uuid; r record;
+begin
+  insert into public.projects (area_id, title) values ((select id from public.areas limit 1), 'Seq') returning id into pr;
+  insert into public.projects (area_id, title) values ((select id from public.areas limit 1), 'Other') returning id into other;
+  insert into public.items (title, project_id, chunk) values ('Ask Jen', pr, 'Gym') returning id into a;
+  insert into public.items (title, project_id, chunk) values ('Block gym time', pr, 'Gym') returning id into b;
+  insert into public.items (title, project_id) values ('Smart scale', pr) returning id into c;
+  insert into public.items (title, project_id) values ('Elsewhere', other) returning id into loose;
+  perform set_config('test.seq_project', pr::text, true);
+  perform set_config('test.seq_item', a::text, true);
+  begin
+    update public.items set waits_on = loose where id = b;
+    raise exception 'an action waited on one from another project';
+  exception when foreign_key_violation then null;
+  end;
+  begin
+    update public.items set waits_on = b where id = b;
+    raise exception 'an action waited on itself';
+  exception when check_violation then null;
+  end;
+  perform public.apply_sequence(pr,
+    jsonb_build_array(jsonb_build_object('name', 'Gym', 'why', 'Time first')),
+    jsonb_build_array(
+      jsonb_build_object('id', a, 'must', true, 'maybe', false, 'seq', 1, 'chunk', 'Gym'),
+      jsonb_build_object('id', b, 'must', true, 'maybe', false, 'seq', 2, 'chunk', 'Gym', 'waits_on', a),
+      jsonb_build_object('id', c, 'must', false, 'maybe', true, 'seq', null, 'chunk', null)));
+  select must, maybe, seq, waits_on into r from public.items where id = b;
+  if not (r.must and not r.maybe and r.seq = 2 and r.waits_on = a) then raise exception 'apply_sequence did not set the action: %', r; end if;
+  select maybe, seq into r from public.items where id = c;
+  if not (r.maybe and r.seq is null) then raise exception 'apply_sequence did not shelve the maybe'; end if;
+  if (select chunk_order->0->>'name' from public.projects where id = pr) <> 'Gym' then raise exception 'chunk order not saved'; end if;
+  -- Re-approving with the link reversed works (old links are cleared first).
+  perform public.apply_sequence(pr, '[]'::jsonb, jsonb_build_array(
+    jsonb_build_object('id', b, 'must', true, 'seq', 1, 'chunk', 'Gym'),
+    jsonb_build_object('id', a, 'must', true, 'seq', 2, 'chunk', 'Gym', 'waits_on', b)));
+  if (select waits_on from public.items where id = a) <> b then raise exception 'reversed link not saved'; end if;
+  -- Deleting the action it waits on frees the other.
+  delete from public.items where id = b;
+  if (select waits_on from public.items where id = a) is not null then raise exception 'waits_on survived the delete'; end if;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+begin
+  begin
+    perform public.apply_sequence(current_setting('test.seq_project')::uuid, '[]'::jsonb,
+      jsonb_build_array(jsonb_build_object('id', current_setting('test.seq_item'), 'maybe', true)));
+    raise exception 'another user applied a sequence to someone else''s project';
+  exception when no_data_found then null;
+  end;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'
