@@ -5,7 +5,6 @@
 import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { db, mutate } from "@/lib/data";
-import { addDays, today } from "@/lib/dates";
 import { fmtLen } from "@/lib/blocks";
 import { CHUNK_MAX_CHARS, chunkProject, transcribeAudio, type ChunkAction } from "@/lib/integrations";
 import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
@@ -80,11 +79,8 @@ export function BrainDumpPlanner({
         items: c.items.map((i) => ({ ...i, key: nextKey(), keep: true })),
       }));
       setChunks(next);
-      // Each chunk starts on its own day so related actions land together; every date stays editable.
-      const t = today();
-      const nextDates: Record<string, string> = {};
-      next.forEach((c, ci) => c.items.forEach((i) => (nextDates[i.key] = addDays(t, ci))));
-      setDates(nextDates);
+      // No dates yet: actions stay on the project (off Today, the calendar and the Inbox) until Ryan dates them.
+      setDates({});
       setStep(2);
     } catch (e) {
       // Stay on the dump so nothing is lost; no silent fallback that lumps everything together.
@@ -105,7 +101,7 @@ export function BrainDumpPlanner({
   const addAction = (ck: string) => {
     const key = nextKey();
     const first = chunks.find((c) => c.key === ck)?.items[0]?.key;
-    setDates((d) => ({ ...d, [key]: (first && d[first]) || today() }));
+    setDates((d) => ({ ...d, [key]: (first && d[first]) || "" }));
     setChunks((prev) =>
       prev.map((c) =>
         c.key === ck
@@ -123,6 +119,7 @@ export function BrainDumpPlanner({
   const plannedCount = planned.reduce((n, c) => n + c.items.length, 0);
   const keptCount = chunks.reduce((n, c) => n + c.items.filter((i) => i.keep).length, 0);
   const addedCount = chunks.reduce((n, c) => n + c.items.filter((i) => i.keep && i.added).length, 0);
+  const datedCount = planned.reduce((n, c) => n + c.items.filter((i) => dates[i.key]).length, 0);
   const plannedMin = planned.reduce((n, c) => n + c.items.reduce((m, i) => m + (i.est_min ?? 0), 0), 0);
 
   async function scheduleAll() {
@@ -135,7 +132,7 @@ export function BrainDumpPlanner({
         chunk: c.title.trim() || "Actions",
         area_id: project.area_id,
         project_id: project.id,
-        due_date: dates[i.key] || today(),
+        due_date: dates[i.key] || null,
       })),
     );
     if (!rows.length) return;
@@ -363,13 +360,14 @@ export function BrainDumpPlanner({
                 <p className="mt-1 text-xs text-[var(--muted)]">
                   {plannedCount} {plannedCount === 1 ? "action" : "actions"}
                   {plannedMin ? `, about ${fmtLen(plannedMin)} in all` : ""}. Each definition is saved to the task&apos;s notes.
+                  {" "}Actions without a date stay on this project, off Today, your calendar and the Inbox. Date them here or later.
                 </p>
               )}
             </div>
             <div className="space-y-3">
               {planned.map((c) => {
-                const first = dates[c.items[0].key] || today();
-                const already = loadByDate[first] ?? 0;
+                const first = dates[c.items[0].key] || "";
+                const already = first ? (loadByDate[first] ?? 0) : 0;
                 return (
                   <section key={c.key} aria-label={c.title} className="rounded-xl border border-[var(--line)]">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2.5">
@@ -381,6 +379,7 @@ export function BrainDumpPlanner({
                           </p>
                         )}
                       </div>
+                      <div className="flex items-center gap-2">
                       <label className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
                         Whole chunk
                         <input
@@ -398,6 +397,23 @@ export function BrainDumpPlanner({
                           className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
                         />
                       </label>
+                      {c.items.some((i) => dates[i.key]) && (
+                        <button
+                          type="button"
+                          aria-label={`Remove the dates in ${c.title}`}
+                          onClick={() =>
+                            setDates((prev) => {
+                              const next = { ...prev };
+                              c.items.forEach((i) => (next[i.key] = ""));
+                              return next;
+                            })
+                          }
+                          className="rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--muted)] hover:text-[var(--navy)]"
+                        >
+                          No date
+                        </button>
+                      )}
+                      </div>
                     </div>
                     <div className="divide-y divide-[var(--line)]">
                       {c.items.map((i) => (
@@ -407,13 +423,26 @@ export function BrainDumpPlanner({
                             {i.est_min ? <span className="ml-2 text-[11px] text-[var(--muted)]">{fmtLen(i.est_min)}</span> : null}
                             {i.detail && <p className="text-xs leading-relaxed text-[var(--muted)]">{i.detail}</p>}
                           </div>
-                          <input
-                            type="date"
-                            aria-label={`Date for ${i.title}`}
-                            value={dates[i.key] || today()}
-                            onChange={(e) => setDates((prev) => ({ ...prev, [i.key]: e.target.value }))}
-                            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
-                          />
+                          <div className="flex items-center gap-1.5">
+                            {!dates[i.key] && <span className="text-[11px] text-[var(--muted)]">No date</span>}
+                            <input
+                              type="date"
+                              aria-label={`Date for ${i.title}`}
+                              value={dates[i.key] || ""}
+                              onChange={(e) => setDates((prev) => ({ ...prev, [i.key]: e.target.value }))}
+                              className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--navy)] outline-none"
+                            />
+                            {dates[i.key] && (
+                              <button
+                                type="button"
+                                aria-label={`Remove the date from ${i.title}`}
+                                onClick={() => setDates((prev) => ({ ...prev, [i.key]: "" }))}
+                                className="grid size-6 place-items-center rounded-md text-[var(--muted)] hover:text-[var(--navy)]"
+                              >
+                                <X className="size-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -435,7 +464,7 @@ export function BrainDumpPlanner({
                 disabled={scheduling || plannedCount === 0}
                 className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40"
               >
-                {scheduling ? "Scheduling…" : "Schedule actions"}
+                {scheduling ? "Saving…" : datedCount ? `Save actions (${datedCount} dated)` : "Save actions"}
               </button>
             </div>
           </div>

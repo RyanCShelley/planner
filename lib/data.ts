@@ -91,7 +91,7 @@ export function useItems(f: ItemFilter = {}) {
     () => {
       let q = db().from("items").select("*").order("created_at", { ascending: true });
       if (f.open !== false) q = q.is("done_at", null);
-      if (f.inbox) q = q.is("due_date", null).is("block_id", null).eq("someday", false);
+      if (f.inbox) q = q.is("due_date", null).is("block_id", null).eq("someday", false).is("project_id", null);
       if (f.areaId) q = q.eq("area_id", f.areaId);
       if (f.goalId) q = q.eq("goal_id", f.goalId);
       return q;

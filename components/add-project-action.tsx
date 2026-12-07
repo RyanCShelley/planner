@@ -11,7 +11,7 @@ import { SchedulePicker } from "./schedule-picker";
 /**
  * One action straight into a project, no Brain Dump or chunking: type it, optionally pick a date, Enter.
  * The goal and role follow from the project (database triggers link the project's goal and its role).
- * With no date the action lands in the Inbox like any other undated task.
+ * With no date the action stays on the project page (not the Inbox) until it is dated.
  */
 export function AddProjectAction({ project }: { project: Pick<Project, "id" | "area_id"> }) {
   const t = today();

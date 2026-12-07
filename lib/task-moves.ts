@@ -35,8 +35,11 @@ export const notify = (toast: ActionToast) => window.dispatchEvent(new CustomEve
 export const INBOX: TaskPatch = { due_date: null, due_time: null, block_id: null, someday: false };
 export const SOMEDAY: TaskPatch = { due_date: null, due_time: null, block_id: null, someday: true };
 
-/** In the Inbox: open, with no day, no block, and not parked in Someday / Maybe. */
-export const isInbox = (i: Item) => !i.done_at && !i.due_date && !i.block_id && !i.someday;
+/**
+ * In the Inbox: open, with no day, no block, not parked in Someday / Maybe, and not in a project.
+ * An undated project action stays on its project page until it is dated (Ryan, 2026-12-07).
+ */
+export const isInbox = (i: Item) => !i.done_at && !i.due_date && !i.block_id && !i.someday && !i.project_id;
 /** Parked in Someday / Maybe (scheduling it brings it back into play). */
 export const isSomeday = (i: Item) => !i.done_at && !i.due_date && !i.block_id && !!i.someday;
 export const onDay = (date: string): TaskPatch => ({ due_date: date, due_time: null, block_id: null });
@@ -51,10 +54,16 @@ export function describe(patch: TaskPatch) {
   return patch.due_time ? `${day} at ${fmtTime(toHours(patch.due_time))}` : day;
 }
 
+/** "Moved to Today"; an undated project action goes back to its project, not the Inbox. */
+function moveMessage(item: Item, patch: TaskPatch) {
+  const where = describe(patch);
+  return where === "Inbox" && item.project_id ? "Moved back to its project, no date" : `Moved to ${where}`;
+}
+
 const sameTime = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").slice(0, 5) === (b ?? "").slice(0, 5);
 
 /** Apply a move, then offer Undo. Returns false when the write failed. */
-export async function moveTask(item: Item, patch: TaskPatch, message = `Moved to ${describe(patch)}`) {
+export async function moveTask(item: Item, patch: TaskPatch, message = moveMessage(item, patch)) {
   const keys = Object.keys(patch) as (keyof TaskPatch)[];
   const unchanged = keys.every((key) => key === "due_time" ? sameTime(item[key], patch[key]) : (item[key] ?? null) === (patch[key] ?? null));
   if (unchanged) return true;
@@ -71,7 +80,7 @@ export function quickMoves(item: Item): { label: string; patch: TaskPatch }[] {
     { label: "Today", patch: onDay(t) },
     { label: "Tomorrow", patch: onDay(addDays(t, 1)) },
     { label: "Next week", patch: onDay(nextMonday(t)) },
-    ...(item.due_date || item.block_id || item.someday ? [{ label: "Back to Inbox", patch: INBOX }] : []),
+    ...(item.due_date || item.block_id || item.someday ? [{ label: item.project_id ? "No date (stays in project)" : "Back to Inbox", patch: INBOX }] : []),
     ...(isSomeday(item) ? [] : [{ label: "Someday / Maybe", patch: SOMEDAY }]),
   ];
 }

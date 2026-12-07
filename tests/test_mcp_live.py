@@ -130,6 +130,7 @@ def test_projects_goals_and_actions(mcp):
                  why="Share what we learn", finish_date="2027-03-31")["created"]
     action = ok("add_task", title="Book the studio", project_id=project["id"])["added"]
     assert action["area_id"] == work["id"]  # takes the project's area
+    assert not any(t["id"] == action["id"] for t in ok("get_inbox"))  # undated project actions stay on the project
     detail = ok("get_project", id=project["id"])
     assert detail["goal"]["goal"] == "Publish 4 episodes" and detail["why"] == "Share what we learn"
     assert [a["title"] for a in detail["open_actions"]] == ["Book the studio"]
@@ -139,6 +140,7 @@ def test_projects_goals_and_actions(mcp):
     ok("delete_project", id=project["id"])
     task = ok("search", query="Book the studio")["tasks"][0]
     assert "project_id" not in task  # the action stays, without a project
+    assert any(t["id"] == task["id"] for t in ok("get_inbox"))  # and, undated, comes back to the Inbox
     assert not any(g["goal"] == "Publish 4 episodes" for g in ok("list_goals"))  # the goal went with it
 
 
