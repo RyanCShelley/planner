@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { DayCalendar, fmtFullDate, fmtTotalMin } from "@/components/day-calendar";
+import { DayCalendar, fmtFullDate, fmtTotalMin, useMediaQuery } from "@/components/day-calendar";
+import { useListPane } from "@/components/list-pane";
 import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
@@ -20,6 +21,7 @@ import type { Item } from "@/lib/types";
 export default function TodayPage() {
   const t = today();
   const [mobileTab, setMobileTab] = useState<"tasks" | "calendar">("tasks");
+  const pane = useListPane(useMediaQuery("(min-width: 1024px)"));
   const [quickText, setQuickText] = useState("");
   const [openItem, setOpenItem] = useState<Item | null>(null);
   const [groupMode, setGroupMode] = useGroupMode("today");
@@ -93,9 +95,9 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="-mx-4 -mt-4 flex flex-col bg-bg md:-m-8 lg:grid lg:h-[calc(100dvh-64px)] lg:grid-cols-[minmax(380px,1fr)_minmax(480px,1.3fr)] lg:overflow-hidden">
+    <div ref={pane.ref} style={pane.gridStyle} className={`-mx-4 -mt-4 flex flex-col bg-bg md:-m-8 lg:grid lg:h-[calc(100dvh-64px)] lg:grid-cols-[520px_minmax(0,1fr)] lg:overflow-hidden ${pane.gridClass}`}>
       {/* Left pane: greeting, counts, and today's tasks */}
-      <section className="flex min-h-0 flex-col lg:border-r lg:border-line">
+      <section style={pane.listStyle} className="flex min-h-0 flex-col">
         <div className="space-y-4 px-4 pb-2 pt-5 md:px-6 lg:pt-6">
           <TodaySummary inboxCount={inboxCount} openToday={todayAll.length} overdue={overdueAll.length} dateLabel={fmtFullDate(t)}
             title={<DaySwitcher day={day} onChange={setDay} busyDays={busyDays} />} showStats={isToday} />
@@ -165,6 +167,7 @@ export default function TodayPage() {
         </div>
       </section>
 
+      {pane.divider}
       <DayCalendar onOpenItem={setOpenItem} anchor={day}
         className={`${mobileTab === "calendar" ? "flex" : "hidden"} h-[calc(100dvh-330px)] min-h-[460px] bg-white lg:flex lg:h-full lg:min-h-0`} />
 

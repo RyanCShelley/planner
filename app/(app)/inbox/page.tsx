@@ -10,6 +10,7 @@ import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { DayCalendar, useMediaQuery } from "@/components/day-calendar";
+import { useListPane } from "@/components/list-pane";
 import { changed, convertItemToNote, db, mutate, showError, useAreas, useGoals, useItems, useProjects, useTriageProfiles } from "@/lib/data";
 import { draftFromSuggestion, sameDraft, SuggestionRow, type TriageDraft } from "@/components/triage-suggestions";
 import { suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
@@ -35,6 +36,7 @@ export default function InboxPage() {
   const [groupMode, setGroupMode] = useGroupMode("inbox");
   // On a Mac-sized screen the Inbox sits beside the calendar, as in Akiflow.
   const wide = useMediaQuery("(min-width: 1024px)");
+  const pane = useListPane(wide);
   // A task dragged here from the calendar (or elsewhere) goes back to the Inbox.
   const inboxDrop = useTaskDrop((item) => void moveTask(item, INBOX, "Moved to Inbox"), { ignoreOwn: true });
 
@@ -150,8 +152,8 @@ export default function InboxPage() {
   }
 
   return (
-    <div className="lg:-m-8 lg:grid lg:h-[calc(100dvh-64px)] lg:grid-cols-[minmax(420px,1fr)_minmax(460px,1.15fr)] lg:overflow-hidden">
-    <div className="mx-auto max-w-3xl space-y-4 lg:w-full lg:max-w-none lg:overflow-y-auto lg:border-r lg:border-line lg:px-6 lg:py-6 md:pt-2 lg:pt-6">
+    <div ref={pane.ref} style={pane.gridStyle} className={`lg:-m-8 lg:grid lg:h-[calc(100dvh-64px)] lg:grid-cols-[520px_minmax(0,1fr)] lg:overflow-hidden ${pane.gridClass}`}>
+    <div style={pane.listStyle} className="mx-auto max-w-3xl space-y-4 lg:w-full lg:max-w-none lg:overflow-y-auto lg:px-6 lg:py-6 md:pt-2 lg:pt-6">
       <header className="relative flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold leading-8 text-navy">{showAll ? "All Tasks" : "Inbox"}</h1>
@@ -218,9 +220,11 @@ export default function InboxPage() {
       )}
       </div>
       <CompletedTasks areas={areas} onOpen={setEditing} activeId={editing?.id} />
-      <ItemSheet item={editing} areas={areas} onClose={() => setEditing(null)} onSuggest={(item) => void organize(item)} />
     </div>
+    {pane.divider}
     {wide && <DayCalendar className="flex h-full min-h-0" onOpenItem={setEditing} />}
+    {/* Outside the list so a task opened from the calendar still shows while the list is tucked away. */}
+    <ItemSheet item={editing} areas={areas} onClose={() => setEditing(null)} onSuggest={(item) => void organize(item)} />
     </div>
   );
 }
