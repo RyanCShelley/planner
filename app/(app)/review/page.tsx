@@ -528,14 +528,14 @@ export default function ReviewPage() {
                   ✦ Suggest Fit
                 </button>
               </div>
-              <WeekPlanner weekStart={nextMon} meetings={weekMeetings} areas={areas} projects={projects} items={openItems} pile={unscheduledItems} />
+              <WeekPlanner weekStart={nextMon} meetings={weekMeetings} areas={areas} items={openItems} pile={unscheduledItems} />
             </div>
           )}
 
           {step === 11 && (
             <div className="space-y-4">
               <h2 className="text-xl font-semibold text-[var(--navy)]">11. Full Week &amp; Launch (Mon–Sun)</h2>
-              <WeekPlanner launch weekStart={nextMon} meetings={weekMeetings} areas={areas} projects={projects} items={openItems} pile={unscheduledItems} />
+              <WeekPlanner launch weekStart={nextMon} meetings={weekMeetings} areas={areas} items={openItems} pile={unscheduledItems} />
               <div className="flex justify-end">
                 <Link
                   href="/actions"

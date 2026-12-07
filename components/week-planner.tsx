@@ -6,8 +6,8 @@ import { ItemSheet } from "@/components/item-sheet";
 import { useBlocks } from "@/lib/data";
 import { addDays } from "@/lib/dates";
 import type { CalendarEvent } from "@/lib/integrations";
-import { INBOX, moveTask, seedItem, taskDragProps, touchHoldProps, useTaskDrop } from "@/lib/task-moves";
-import type { Area, Item, Project } from "@/lib/types";
+import { INBOX, moveTask, taskDragProps, touchHoldProps, useTaskDrop } from "@/lib/task-moves";
+import type { Area, Item } from "@/lib/types";
 import { useFinePointer, useTouch } from "@/lib/use-media-query";
 
 /** A day's planned hours above this show in red. */
@@ -15,16 +15,15 @@ const DAY_LIMIT_MIN = 8 * 60;
 const est = (i: Item) => i.est_min ?? 30;
 
 /**
- * Weekly Review planning (Akiflow-style): the week's load, area and project chips to drag onto the calendar
- * as time slots, the unscheduled pile, and the shared calendar in Week view. Tasks drag into slots or times
- * and back to the pile; on iPhone a long press picks a task or chip up.
+ * Weekly Review planning (Akiflow-style): the week's load, the unscheduled pile, and the shared calendar in
+ * Week view. Click the calendar to make a slot (pick its area or project there), then drag tasks into slots or
+ * times and back to the pile; on iPhone a long press picks a task up.
  */
-export function WeekPlanner({ weekStart, meetings, areas, projects, items, pile, launch = false }: {
+export function WeekPlanner({ weekStart, meetings, areas, items, pile, launch = false }: {
   weekStart: string;
   /** The week's meetings (already filtered to real meetings). */
   meetings: CalendarEvent[];
   areas: Area[];
-  projects: Project[];
   items: Item[];
   /** Unscheduled work to plan. */
   pile: Item[];
@@ -67,7 +66,6 @@ export function WeekPlanner({ weekStart, meetings, areas, projects, items, pile,
       .sort((a, b) => (a.area?.sort ?? 99) - (b.area?.sort ?? 99));
   }, [pile, areas]);
 
-  const activeProjects = projects.filter((p) => p.status !== "done");
   const maxDay = Math.max(DAY_LIMIT_MIN + 60, ...load.map((l) => l.total));
 
   const loadCard = (
@@ -110,38 +108,6 @@ export function WeekPlanner({ weekStart, meetings, areas, projects, items, pile,
     </div>
   );
 
-  const chip = (key: string, name: string, color: string, area_id: string | null, project_id: string | null) => {
-    const seed = seedItem({ name, area_id, project_id });
-    return (
-      <span key={key} data-slot-chip={name} {...taskDragProps(seed, fine)} {...touchHoldProps(seed, touch)}
-        className="inline-flex cursor-grab select-none items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--line)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--navy)] [-webkit-touch-callout:none] active:cursor-grabbing data-[touch-dragging]:opacity-40">
-        <Dot color={color} /> {name}
-      </span>
-    );
-  };
-
-  const slotsCard = (
-    <div className="rounded-xl border border-[var(--line)] bg-white p-3.5">
-      <h3 className="text-sm font-semibold text-[var(--navy)]">Create time slots</h3>
-      <p className="mb-2 mt-0.5 text-[11.5px] text-[var(--muted)]">
-        {touch ? "Hold an area or project, then drag it onto the calendar." : "Drag an area or project onto the calendar."} Then drag tasks into the slot.
-      </p>
-      <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">Areas</div>
-      <div className="flex flex-wrap gap-1.5">{areas.map((a) => chip(a.id, a.name, `var(--area-${a.color})`, a.id, null))}</div>
-      {activeProjects.length > 0 && (
-        <>
-          <div className="mb-1 mt-2.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">Projects</div>
-          <div className="flex flex-wrap gap-1.5">
-            {activeProjects.map((p) => {
-              const area = areas.find((a) => a.id === p.area_id);
-              return chip(p.id, p.title, area ? `var(--area-${area.color})` : "var(--muted)", p.area_id, p.id);
-            })}
-          </div>
-        </>
-      )}
-    </div>
-  );
-
   const pileCard = (
     <div data-pile {...pileDrop.props}
       className="min-h-24 flex-1 overflow-y-auto rounded-xl border border-[var(--line)] bg-white p-3.5 data-[drop-over]:border-dashed data-[drop-over]:border-[var(--primary)] data-[drop-over]:bg-[var(--primary-soft)] max-xl:max-h-80">
@@ -152,7 +118,7 @@ export function WeekPlanner({ weekStart, meetings, areas, projects, items, pile,
         <span className="text-[11px] text-[var(--muted)]">{fmtHours(pileMin)}</span>
       </div>
       <p className="mt-0.5 text-[11px] text-[var(--muted)]">
-        {touch ? "Hold a task, then drag it onto the calendar." : "Drag into a slot or a time."} Drag back here to unschedule.
+        {touch ? "Hold a task, then drag it onto the calendar." : "Drag into a slot or a time."} Drag back here to unschedule. Tap the calendar to make a slot.
       </p>
       {pile.length === 0 && <p className="mt-3 text-xs text-[var(--muted)]">All actions scheduled.</p>}
       {groups.map(({ area, list }) => (
@@ -182,7 +148,6 @@ export function WeekPlanner({ weekStart, meetings, areas, projects, items, pile,
         <div className="flex min-w-0 flex-col gap-3 xl:h-[780px]">
           {loadCard}
           {!launch && pileCard}
-          {!launch && slotsCard}
         </div>
         <DayCalendar week anchor={weekStart} onOpenItem={setOpenItem}
           className="flex h-[640px] min-h-0 min-w-0 overflow-hidden rounded-xl border border-[var(--line)] xl:h-[780px]" />

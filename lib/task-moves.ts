@@ -106,19 +106,6 @@ export function deleteTask(item: Item) {
 
 export const TASK_MIME = "application/x-helm-task";
 
-/**
- * A "slot seed": an area or project chip dragged onto the calendar to make a time slot (Weekly Review).
- * It travels the same drag paths as a task, as a stand-in task whose id starts "seed:"; only drop targets
- * that opt in with `seeds` take it.
- */
-export type SlotSeed = { name: string; area_id: string | null; project_id: string | null };
-const seeds = new WeakMap<Item, SlotSeed>();
-export function seedItem(seed: SlotSeed): Item {
-  const item = { id: `seed:${seed.project_id ?? seed.area_id ?? seed.name}`, title: seed.name, area_id: seed.area_id, project_id: seed.project_id } as Item;
-  seeds.set(item, seed);
-  return item;
-}
-export const seedOf = (item: Item | null | undefined) => (item ? seeds.get(item) ?? null : null);
 let dragged: Item | null = null;
 let draggedFrom: Element | null = null;
 
@@ -159,11 +146,8 @@ export function taskDropHandlers(on: {
   over?: (event: React.DragEvent) => void;
   leave?: () => void;
   ignoreOwn?: IgnoreOwn;
-  /** Also take slot seeds (area/project chips); other targets let them pass. */
-  seeds?: boolean;
 }) {
-  const own = (event: React.DragEvent) =>
-    (!on.seeds && !!seedOf(dragged)) || (ignores(on.ignoreOwn, dragged) && !!draggedFrom && event.currentTarget.contains(draggedFrom));
+  const own = (event: React.DragEvent) => ignores(on.ignoreOwn, dragged) && !!draggedFrom && event.currentTarget.contains(draggedFrom);
   return {
     onDragOver: (event: React.DragEvent) => {
       if (!isTaskDrag(event) || own(event)) return;
@@ -226,14 +210,14 @@ type TouchTarget = { drop: DropFn; ignores: (item: Item) => boolean; setOver: (o
  * A ref that makes an element take tasks dragged by touch. `move` hears where the finger is while it
  * carries a task over the element (for a time hint); handlers may change between renders.
  */
-export function useTouchTarget(onDrop: DropFn, opts: { ignores?: (item: Item) => boolean; setOver?: (over: boolean) => void; move?: (at: DropAt) => void; seeds?: boolean } = {}) {
+export function useTouchTarget(onDrop: DropFn, opts: { ignores?: (item: Item) => boolean; setOver?: (over: boolean) => void; move?: (at: DropAt) => void } = {}) {
   const latest = useRef({ onDrop, opts });
   latest.current = { onDrop, opts };
   return useCallback((el: HTMLElement | null) => {
     if (!el) return;
     touchTargets.set(el, {
       drop: (item, at) => latest.current.onDrop(item, at),
-      ignores: (item) => (!latest.current.opts.seeds && !!seedOf(item)) || (latest.current.opts.ignores?.(item) ?? false),
+      ignores: (item) => latest.current.opts.ignores?.(item) ?? false,
       setOver: (over) => latest.current.opts.setOver?.(over),
       move: (at) => latest.current.opts.move?.(at),
     });
@@ -249,7 +233,7 @@ export const touchDragAvailable = () => touchTargets.size > 0;
 function touchTargetAt(x: number, y: number, item: Item, from: Element) {
   for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
     const target = touchTargets.get(el);
-    if (target && !(target.ignores(item) && (el.contains(from) || !!seedOf(item)))) return { el, target, under: document.elementFromPoint(x, y) };
+    if (target && !(target.ignores(item) && el.contains(from))) return { el, target, under: document.elementFromPoint(x, y) };
   }
   return null;
 }

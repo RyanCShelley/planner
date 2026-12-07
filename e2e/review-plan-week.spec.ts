@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { localToday, mondayOf, rest, shiftDays, uid } from "./helpers";
 
-// Weekly Review step 10: plan next week on the shared calendar. Drag an area chip onto the calendar to make a
+// Weekly Review step 10: plan next week on the shared calendar. Click the calendar and pick an area to make a
 // slot, drag pile tasks into the slot or onto a time, and drag them back to the pile. iPhone: hold, then drag.
 const nextMon = () => shiftDays(mondayOf(localToday()), 7);
 const toast = (page: Page, text: string | RegExp) => page.getByRole("status").filter({ hasText: text });
@@ -50,7 +50,7 @@ async function mouseDrag(page: Page, from: Locator, to: (() => Promise<{ x: numb
 test.describe("Mac: plan the week by drag", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mac", "Mouse drag is the Mac interaction"));
 
-  test("area chip makes a slot, tasks go into the slot or a time, and back to the pile", async ({ page }) => {
+  test("a slot picked by area, tasks go into the slot or a time, and back to the pile", async ({ page }) => {
     const { a, b } = await setup(page);
     const tue = shiftDays(nextMon(), 1);
     const wed = shiftDays(nextMon(), 2);
@@ -58,9 +58,13 @@ test.describe("Mac: plan the week by drag", () => {
     await expect(page.locator("[data-day]")).toHaveCount(7);
     await expect(page.locator(`[data-day="${nextMon()}"]`)).toBeVisible();
 
-    // An area chip dropped at 10 AM Tuesday makes a 1-hour slot named after the area.
-    await mouseDrag(page, page.locator('[data-slot-chip="Family"]'), () => spot(page, tue, 10), "mac-plan-1-chip.png");
-    await expect(toast(page, /Family slot: Tue 10am – 11am/)).toBeVisible();
+    // Click 10 AM Tuesday, pick the Family area in the new-slot card: a 1-hour slot named after the area.
+    const at = await spot(page, tue, 10);
+    await page.mouse.click(at.x, at.y);
+    await page.locator("[data-slot-picks]").getByRole("button", { name: "Family", exact: true }).click();
+    await expect(page.getByPlaceholder("Slot name…")).toHaveValue("Family");
+    await page.screenshot({ path: "test-results/screens/mac-plan-1-new-slot.png" });
+    await page.getByRole("button", { name: "Save Slot" }).click();
     const slot = page.locator(`[data-day="${tue}"] [data-block]`).filter({ hasText: "Family" });
     await expect(slot).toHaveAttribute("data-booked", "0h/1h");
     await expect(page.locator("[data-week-load]")).toContainText("1hSlots");
@@ -113,7 +117,7 @@ async function holdAndDrag(page: Page, from: Locator, to: { x: number; y: number
 test.describe("iPhone: hold and drag to plan the week", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "iphone", "Hold and drag is the iPhone interaction"));
 
-  test("hold a chip to make a slot, hold a task to drop it in", async ({ page }) => {
+  test("hold a task and drop it on a time", async ({ page }) => {
     const { a } = await setup(page);
     const mon = nextMon();
     // One day on the time grid (not the agenda), starting next Monday.
@@ -124,23 +128,12 @@ test.describe("iPhone: hold and drag to plan the week", () => {
     const cal = page.locator("[data-calendar]");
     await cal.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 360));
     await page.locator(`[data-day="${mon}"]`).evaluate((el) => ((el.closest(".overflow-y-auto") as HTMLElement).scrollTop = 9 * 64));
-    const col = (await page.locator(`[data-day="${mon}"]`).boundingBox())!;
-    const at = (hour: number) => ({ x: col.x + col.width / 2, y: col.y + hour * HOUR_PX + 8 });
-
-    const chipEl = page.locator('[data-slot-chip="Family"]');
-    await chipEl.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
-    await page.locator(`[data-day="${mon}"]`).evaluate((el) => ((el.closest(".overflow-y-auto") as HTMLElement).scrollTop = 9 * 64));
-    const visibleChip = await chipEl.boundingBox();
-    test.skip(!visibleChip || visibleChip.y < 0, "chip scrolled away");
-    await holdAndDrag(page, chipEl, at(10));
-    await expect(toast(page, /Family slot: Mon 10am – 11am/)).toBeVisible();
-
     const task = pileTask(page, a);
     await task.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
     await page.locator(`[data-day="${mon}"]`).evaluate((el) => ((el.closest(".overflow-y-auto") as HTMLElement).scrollTop = 9 * 64));
     const col2 = (await page.locator(`[data-day="${mon}"]`).boundingBox())!;
-    await holdAndDrag(page, task, { x: col2.x + col2.width / 2, y: col2.y + 9 * HOUR_PX + 24 }, "iphone-plan-1-hold-drag.png");
-    await expect(toast(page, /Scheduled for .* at 9:15am/)).toBeVisible();
+    await holdAndDrag(page, task, { x: col2.x + col2.width / 2, y: col2.y + 11 * HOUR_PX + 24 }, "iphone-plan-1-hold-drag.png");
+    await expect(toast(page, /Scheduled for .* at 11:15am/)).toBeVisible();
     await expect(page.locator(`[data-day="${mon}"] [data-task-chip]`).filter({ hasText: a })).toBeVisible();
     await page.screenshot({ path: "test-results/screens/iphone-plan-2-done.png" });
     await noErrors(page);

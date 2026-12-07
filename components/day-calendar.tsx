@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BlockSheet } from "@/components/block-sheet";
-import { db, mutate, openAskHelm, showError, useAreas, useBlocks, useCalendarHides, useItems } from "@/lib/data";
+import { db, mutate, openAskHelm, showError, useAreas, useBlocks, useCalendarHides, useItems, useProjects } from "@/lib/data";
 import { hideFor, visibleEvents } from "@/lib/calendar-visibility";
 import { Eye, EyeOff } from "lucide-react";
 import { addDays, today } from "@/lib/dates";
 import { connectGoogleCalendar, deleteCalendarEvent, fetchCalendarEvents, moveCalendarEvent, syncSlot, type CalendarEvent } from "@/lib/integrations";
-import { atTime, describe, moveTask, notify, taskDragProps, taskDropHandlers, seedOf, touchHoldProps, useTouchTarget, type DropAt, type SlotSeed } from "@/lib/task-moves";
+import { atTime, describe, moveTask, notify, taskDragProps, taskDropHandlers, touchHoldProps, useTouchTarget, type DropAt } from "@/lib/task-moves";
 import { dragTimes, isDrag, type DragKind } from "@/lib/calendar-drag";
 import { useFinePointer } from "@/lib/use-media-query";
 import { initialWheel, touchStep, wheelStep } from "@/lib/day-swipe";
@@ -249,6 +249,7 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
   const [slotTitle, setSlotTitle] = useState("Focus Slot");
   const [slotLen, setSlotLen] = useState(60);
   const [slotAreaId, setSlotAreaId] = useState("");
+  const [slotProjectId, setSlotProjectId] = useState("");
   const [slotTaskIds, setSlotTaskIds] = useState<Set<string>>(new Set());
   const [nowMin, setNowMin] = useState<number>(() => {
     const d = new Date();
@@ -326,11 +327,19 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
     [startDate, daySpan],
   );
   const { areas } = useAreas();
+  const { projects } = useProjects();
   const { items } = useItems();
   const { blocks } = useBlocks(days[0], days[days.length - 1]);
   const { hides, takenOver } = useCalendarHides();
   const shown = useMemo(() => visibleEvents(gcalEvents, hides, takenOver, showHidden), [gcalEvents, hides, takenOver, showHidden]);
   const todayItems = useMemo(() => items.filter((i) => !i.done_at && i.due_date === t), [items, t]);
+  // Tasks the new-slot card offers to batch in: today's, or in weekly planning the unscheduled pile (the slot's area first).
+  const batchItems = useMemo(() => {
+    if (!week) return todayItems;
+    const pile = items.filter((i) => !i.done_at && !i.due_date && !i.block_id && !i.someday && i.area_id);
+    return slotAreaId ? [...pile.filter((i) => i.area_id === slotAreaId), ...pile.filter((i) => i.area_id !== slotAreaId)] : pile;
+  }, [week, items, todayItems, slotAreaId]);
+  const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
 
   useEffect(() => {
     fetchCalendarEvents(days[0], addDays(days[days.length - 1], 1))
@@ -409,27 +418,6 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
     return Math.max(0, Math.min(23 * 60 + 45, Math.floor(raw / 15) * 15));
   }
 
-  /** An area or project chip dropped on the grid (Review): a 1-hour slot with its name, busy on Google too. */
-  async function createSeedSlot(seed: SlotSeed, date: string, startMin: number) {
-    const start = minToHHMM(Math.min(startMin, 23 * 60));
-    const { data, error } = await db()
-      .from("blocks")
-      .insert({ date, name: seed.name, part_of_day: partFromMin(startMin), length_min: 60, start_time: `${start}:00`, area_id: seed.area_id, project_id: seed.project_id })
-      .select("id")
-      .single();
-    if (error || !data) return void showError(error?.message ?? "Couldn't make the slot.");
-    await mutate(Promise.resolve({ error: null }));
-    void syncSlot(data.id);
-    notify({
-      message: `${seed.name} slot: ${fmtShortDay(date)} ${fmtRange(hhmmToMin(start), hhmmToMin(start) + 60)}`,
-      undo: () =>
-        void (async () => {
-          const { data: row } = await db().from("blocks").select("gcal_event_id").eq("id", data.id).maybeSingle();
-          if (await mutate(db().from("blocks").delete().eq("id", data.id))) void syncSlot(data.id, row?.gcal_event_id ?? null);
-        })(),
-    });
-  }
-
   /** Touch drop (Review): onto a slot adds the task to it; onto a day column schedules it at that time. */
   function touchSpot(at: DropAt) {
     const el = at.target instanceof Element ? at.target : null;
@@ -444,13 +432,8 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
   const touchDropRef = useTouchTarget(
     (item, at) => {
       setDropHint(null);
-      const seed = seedOf(item);
       const spot = touchSpot(at);
       if (!spot) return;
-      if (seed) {
-        if (spot.kind === "block") return void createSeedSlot(seed, spot.block.date, spot.block.start_time ? hhmmToMin(spot.block.start_time) : 9 * 60);
-        return void createSeedSlot(seed, spot.date, spot.min);
-      }
       if (spot.kind === "block") return void moveTask(item, { block_id: spot.block.id, due_date: spot.block.date, due_time: null }, `Added to ${spot.block.name}`);
       const patch = atTime(spot.date, minToHHMM(spot.min));
       void moveTask(item, patch, `Scheduled for ${describe(patch)}`);
@@ -461,7 +444,6 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
         setDropHint(spot?.kind === "time" ? { date: spot.date, min: spot.min } : null);
       },
       setOver: (over) => !over && setDropHint(null),
-      seeds: true,
     },
   );
 
@@ -474,6 +456,7 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
     setSlotTitle(presetTitle);
     setSlotLen(presetLen);
     setSlotAreaId("");
+    setSlotProjectId("");
     setSlotTaskIds(new Set());
   }
 
@@ -490,6 +473,7 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
         length_min: slotLen,
         start_time: `${slotDraft.startTime}:00`,
         area_id: slotAreaId || null,
+        project_id: slotProjectId || null,
         source_event_id: slotDraft.sourceEventId ?? null,
       })
       .select("id")
@@ -868,11 +852,8 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
                         if (dropHint?.date !== d || dropHint.min !== min) setDropHint({ date: d, min });
                       },
                       leave: () => setDropHint(null),
-                      seeds: week,
                       drop: (item, e) => {
                         setDropHint(null);
-                        const seed = seedOf(item);
-                        if (seed) return void createSeedSlot(seed, d, minuteAt(e));
                         const patch = atTime(d, minToHHMM(minuteAt(e)));
                         void moveTask(item, patch, `Scheduled for ${describe(patch)}`);
                       },
@@ -1325,7 +1306,7 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
           <form
             onSubmit={saveSlot}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-2xl"
+            className="flex max-h-full w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-muted)] px-4 py-3">
               <span className="text-xs font-semibold text-[var(--navy)]">{fmtFullDate(slotDraft.date)} · {slotDraft.sourceEventId ? "Take over event" : "New Slot"}</span>
@@ -1333,12 +1314,36 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
                 ✕
               </button>
             </div>
-            <div className="space-y-3 p-4">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
               {slotDraft.sourceEventId && (
                 <p className="rounded-lg bg-[var(--primary-soft)] px-3 py-2 text-xs text-[var(--navy)]">
                   This slot replaces the Google event in Helm, so you see it once. Google keeps the event, so you still show as busy.
                 </p>
               )}
+              {/* Quick picks: an area or project names the slot and files it (weekly planning batches by these). */}
+              <div data-slot-picks className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">Slot for</div>
+                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                  {[
+                    ...areas.map((a) => ({ key: a.id, name: a.name, area: a, project_id: "" })),
+                    ...activeProjects.map((p) => ({ key: p.id, name: p.title, area: areas.find((a) => a.id === p.area_id), project_id: p.id })),
+                  ].map((o) => {
+                    const on = o.project_id ? slotProjectId === o.project_id : !slotProjectId && slotAreaId === o.area?.id && slotTitle === o.name;
+                    return (
+                      <button key={o.key} type="button" aria-pressed={on}
+                        onClick={() => {
+                          setSlotTitle(o.name);
+                          setSlotAreaId(o.area?.id ?? "");
+                          setSlotProjectId(o.project_id);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--navy)] hover:border-[var(--primary)] aria-pressed:border-[var(--primary)] aria-pressed:bg-[var(--primary-soft)]">
+                        <span aria-hidden className="size-2 rounded-full" style={{ background: o.area ? `var(--area-${o.area.color})` : "var(--muted)" }} />
+                        {o.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <input
                 value={slotTitle}
                 onChange={(e) => setSlotTitle(e.target.value)}
@@ -1361,7 +1366,10 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
                   Area
                   <select
                     value={slotAreaId}
-                    onChange={(e) => setSlotAreaId(e.target.value)}
+                    onChange={(e) => {
+                      setSlotAreaId(e.target.value);
+                      setSlotProjectId("");
+                    }}
                     className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--navy)] outline-none focus:border-[var(--primary)]"
                   >
                     <option value="">General</option>
@@ -1389,12 +1397,12 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
                   </button>
                 ))}
               </div>
-              {todayItems.length > 0 && (
+              {batchItems.length > 0 && (
                 <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--surface)] p-2">
                   <div className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                     Batch Tasks Into Slot
                   </div>
-                  {todayItems.slice(0, 8).map((item) => (
+                  {batchItems.slice(0, week ? 40 : 8).map((item) => (
                     <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-white">
                       <input
                         type="checkbox"
@@ -1417,7 +1425,7 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
               <button
                 type="button"
                 onClick={() => {
-                  const chosen = todayItems.filter((i) => slotTaskIds.has(i.id)).map((i) => i.title);
+                  const chosen = batchItems.filter((i) => slotTaskIds.has(i.id)).map((i) => i.title);
                   openAskHelm(
                     `Do these tasks fit realistically in a ${slotLen}-minute "${slotTitle}" block? ${chosen.join(", ") || "No tasks selected yet."}`,
                   );
