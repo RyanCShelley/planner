@@ -24,3 +24,14 @@ def test_evening_reports_picks_and_links_to_close():
 
 def test_evening_without_picks():
     assert prompt_message({"kind": "evening", "picks": 0, "picks_done": 0, "open_today": 2})[1] == "Mark what got done and move the rest to tomorrow."
+
+
+def test_needs_checkin_names_the_quiet_need():
+    title, body, url = prompt_message({"kind": "needs", "need": "connection", "need_days": 23})
+    assert title == "Connection is running low"
+    assert body == "Nothing in 3 weeks. Plan one thing with someone this week?"
+    assert url == "/review?step=1"
+
+
+def test_needs_checkin_for_a_need_never_fed():
+    assert prompt_message({"kind": "needs", "need": "growth", "need_days": None})[1].startswith("No celebration has fed it yet.")

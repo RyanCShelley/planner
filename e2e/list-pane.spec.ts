@@ -65,10 +65,11 @@ test.describe("Mac", () => {
   test("a task opened from the calendar still shows while the list is tucked away", async ({ page }) => {
     const title = uid("Timed task");
     await (await rest(page.context()))("items", { title, due_date: localToday(), due_time: "10:00:00", est_min: 30 });
-    // Set before any page script runs. Setting it after load raced the page's own first save of the
-    // default (read, then save on the next render), which could overwrite it before the reload.
-    await page.addInitScript(() => localStorage.setItem("helm:list-pane", JSON.stringify({ width: 520, collapsed: true })));
     await page.goto("/inbox");
+    // Wait for the pane to load its saved state first; otherwise its own save can overwrite ours before the reload.
+    await expect(page.getByRole("button", { name: "Hide task list" })).toBeVisible();
+    await page.evaluate(() => localStorage.setItem("helm:list-pane", JSON.stringify({ width: 520, collapsed: true })));
+    await page.reload();
     await expect(page.getByRole("button", { name: "Show task list" })).toBeVisible();
     await page.locator("[data-calendar] .overflow-y-auto").first().evaluate((el) => { el.scrollTop = 9 * 64; });
     await page.locator("[data-calendar]").getByText(title).click();

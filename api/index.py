@@ -1604,8 +1604,25 @@ def reminder_body(delivery: dict) -> str:
     return (f"{title} · toward {goal}" if goal else title)[:200]
 
 
+NEED_LABELS = {
+    "certainty": ("Certainty", "Plan one thing that steadies you this week?"),
+    "variety": ("Variety", "Plan one new thing this week?"),
+    "significance": ("Significance", "Plan one thing that marks how far you've come?"),
+    "connection": ("Connection", "Plan one thing with someone this week?"),
+    "growth": ("Growth", "Plan one thing that stretches you this week?"),
+    "contribution": ("Contribution", "Plan one thing for someone else this week?"),
+}
+
+
 def prompt_message(prompt: dict) -> tuple[str, str, str]:
-    """Title, body and link for a morning or evening prompt (B6)."""
+    """Title, body and link for a morning or evening prompt (B6), or the Sunday needs check-in (4b)."""
+    if prompt["kind"] == "needs":
+        label, ask = NEED_LABELS.get(prompt.get("need") or "", ("A need", "Plan one thing for it this week?"))
+        days = prompt.get("need_days")
+        if days is None:
+            return f"{label} is running low", f"No celebration has fed it yet. {ask}", "/review?step=1"
+        weeks = days // 7
+        return f"{label} is running low", f"Nothing in {weeks} {'week' if weeks == 1 else 'weeks'}. {ask}", "/review?step=1"
     picks, done, open_today = prompt.get("picks", 0), prompt.get("picks_done", 0), prompt.get("open_today", 0)
     if prompt["kind"] == "morning":
         if picks:
