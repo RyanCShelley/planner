@@ -38,8 +38,8 @@ test("This week plans a task for the week, says so on the row, and leaves the In
   expect(row).toEqual({ due_date: shiftDays(mondayOf(t), 6), due_window: "week" });
 
   // Moving it to a day by any route turns the window back into a plain day (database trigger).
-  // (A Tuesday: on a Sunday, "today" is the week's own last day and the window would rightly stay.)
-  await call(`items?title=eq.${encodeURIComponent(title)}`, { due_date: shiftDays(mondayOf(t), 1) }, "PATCH");
+  // Monday, not today: on a Sunday, today is the week's own last day and the window rightly stays.
+  await call(`items?title=eq.${encodeURIComponent(title)}`, { due_date: mondayOf(t) }, "PATCH");
   const [moved] = await call<{ due_window: string | null }>(`items?title=eq.${encodeURIComponent(title)}&select=due_window`);
   expect(moved.due_window).toBeNull();
 });

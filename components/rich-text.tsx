@@ -26,6 +26,8 @@ export function RichText({
   minimal?: boolean;
 }) {
   const editable = !!onChange;
+  // The last HTML this editor reported through onChange, so its own echo isn't mistaken for new content.
+  const emitted = useRef<string | null>(null);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [2, 3] }, link: { openOnClick: !editable, autolink: true } }),
@@ -41,12 +43,19 @@ export function RichText({
     },
     onUpdate: ({ editor }) => {
       const html = editor.getHTML();
-      onChange?.(html === "<p></p>" ? "" : html);
+      const out = html === "<p></p>" ? "" : html;
+      emitted.current = out;
+      onChange?.(out);
     },
   });
 
+  // Content that arrives after the editor mounted (a saved doc finishing loading, a different note picked)
+  // replaces what's shown. Skipped while you're typing, so a late echo can never move the cursor or eat keys.
   useEffect(() => {
-    if (!editor || editable || editor.getHTML() === value) return;
+    if (!editor || value === emitted.current) return;
+    if (editable && editor.isFocused) return;
+    const html = editor.getHTML();
+    if ((html === "<p></p>" ? "" : html) === value) return;
     editor.commands.setContent(value, { emitUpdate: false });
   }, [editor, editable, value]);
 
