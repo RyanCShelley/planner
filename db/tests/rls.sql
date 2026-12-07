@@ -784,5 +784,74 @@ do $$ begin
 end $$;
 reset role;
 
+-- Merge & chunk (0034): merge folds tasks into one (estimates add, links fill in, attachments move,
+-- the others go); reorder saves "My order"; neither touches another person's tasks.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  a uuid; b uuid; c uuid; fort uuid; m public.items; n int;
+begin
+  select id into fort from public.areas where name = 'Fortitude' and user_id = auth.uid();
+  insert into public.items (title, notes, est_min) values ('Explore other uses for Caliber', 'nutrition?', 30) returning id into a;
+  insert into public.items (title, area_id, est_min, chunk) values ('Use the Caliber app for gym', fort, 15, 'Gym plan') returning id into b;
+  insert into public.items (title) values ('Unrelated') returning id into c;
+  insert into public.item_attachments (item_id, path, name, mime, size)
+    values (b, auth.uid()::text || '/' || b::text || '/x-photo.jpg', 'photo.jpg', 'image/jpeg', 10);
+
+  m := public.merge_items(a, array[b], '  Use Caliber for gym and check nutrition ', 'combined notes');
+  if m.id <> a or m.title <> 'Use Caliber for gym and check nutrition' or m.notes <> 'combined notes' then
+    raise exception 'merge kept the wrong title/notes: %', row_to_json(m);
+  end if;
+  if m.est_min <> 45 then raise exception 'merged estimate is %, expected 45', m.est_min; end if;
+  if m.area_id is distinct from fort or m.chunk is distinct from 'Gym plan' then raise exception 'merge lost the other task''s links'; end if;
+  if m.attachment_count <> 1 then raise exception 'merged attachment count is %', m.attachment_count; end if;
+  select count(*) into n from public.item_attachments where item_id = a;
+  if n <> 1 then raise exception 'attachment did not move to the merged task'; end if;
+  if exists (select 1 from public.items where id = b) then raise exception 'merged-away task still exists'; end if;
+
+  begin
+    perform public.merge_items(a, array[a], 'x', null);
+    raise exception 'merging a task into itself was allowed';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.merge_items(a, array[c], '   ', null);
+    raise exception 'a blank merged title was allowed';
+  exception when invalid_parameter_value then null;
+  end;
+
+  perform public.reorder_items(array[c, a]);
+  if (select inbox_sort from public.items where id = c) <> 1 or (select inbox_sort from public.items where id = a) <> 2 then
+    raise exception 'reorder did not save the order';
+  end if;
+  perform set_config('test.merge_keep', a::text, true);
+  perform set_config('test.merge_other', c::text, true);
+end $$;
+reset role;
+-- Another user can't merge, reorder, or pull in someone else's tasks.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare mine uuid;
+begin
+  insert into public.items (title) values ('Mine') returning id into mine;
+  begin
+    perform public.merge_items(mine, array[current_setting('test.merge_keep')::uuid], 'stolen', null);
+    raise exception 'merged another user''s task';
+  exception when no_data_found then null;
+  end;
+  perform public.reorder_items(array[current_setting('test.merge_other')::uuid]);
+end $$;
+reset role;
+do $$ begin
+  if (select inbox_sort from public.items where id = current_setting('test.merge_other')::uuid) <> 1 then
+    raise exception 'another user reordered someone else''s task';
+  end if;
+  if not exists (select 1 from public.items where id = current_setting('test.merge_keep')::uuid) then
+    raise exception 'another user deleted a task through merge';
+  end if;
+end $$;
+
 rollback;
 \echo 'db checks: all passed'
