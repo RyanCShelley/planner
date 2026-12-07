@@ -2,6 +2,7 @@ import { HelmHeader } from "@/components/helm-header";
 import { Sidebar, TabBar } from "@/components/nav";
 import { Toast } from "@/components/toast";
 import { CelebrateHost } from "@/components/celebrate-host";
+import { ResetsSheet } from "@/components/resets-sheet";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -14,6 +15,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <TabBar />
       <Toast />
       <CelebrateHost />
+      <ResetsSheet />
     </div>
   );
 }

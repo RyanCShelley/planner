@@ -102,3 +102,35 @@ export function daysBetween(from: string, to: string) {
   };
   return Math.max(1, Math.round((p(to) - p(from)) / 86_400_000) + 1);
 }
+
+/** Celebrations picked per need in the last `days` days (the Weekly Review's needs bars). */
+export function needCounts(wins: readonly PastWin[], now: Date, days = 28): Record<Need, number> {
+  const from = now.getTime() - days * 86_400_000;
+  const out = Object.fromEntries(NEEDS.map((n) => [n.key, 0])) as Record<Need, number>;
+  for (const w of wins) {
+    if (w.need && w.celebrated_at && Date.parse(w.celebrated_at) >= from) out[w.need] += 1;
+  }
+  return out;
+}
+
+/** Needs quiet for two weeks or more (or never fed), quietest first. */
+export function staleNeeds(ages: Record<Need, number | null>): { need: Need; days: number | null }[] {
+  const age = (d: number | null) => (d === null ? Infinity : d);
+  return NEEDS.map((n) => ({ need: n.key, days: ages[n.key] }))
+    .filter((n) => n.days === null || n.days >= 14)
+    .sort((a, b) => age(b.days) - age(a.days));
+}
+
+/** The review's nudge: the two quietest needs in one sentence, e.g. "No Connection in 3 weeks and no Contribution in 5." */
+export function reviewNudge(ages: Record<Need, number | null>): { need: Need; text: string } | null {
+  const stale = staleNeeds(ages).slice(0, 2);
+  if (!stale.length) return null;
+  const part = ({ need, days }: { need: Need; days: number | null }, i: number) => {
+    const label = needInfo(need).label;
+    if (days === null) return `no ${label} yet`;
+    const weeks = Math.floor(days / 7);
+    return i === 0 ? `no ${label} in ${weeks} ${weeks === 1 ? "week" : "weeks"}` : `no ${label} in ${weeks}`;
+  };
+  const text = stale.map(part).join(" and ");
+  return { need: stale[0].need, text: `${text[0].toUpperCase()}${text.slice(1)}.` };
+}

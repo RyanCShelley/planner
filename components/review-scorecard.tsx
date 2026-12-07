@@ -8,6 +8,7 @@ import { addDays, today, weekStart } from "@/lib/dates";
 import { AreaIcon } from "@/lib/icons";
 import { askHelm } from "@/lib/integrations";
 import { notify } from "@/lib/task-moves";
+import { ReviewNeeds } from "@/components/review-needs";
 import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
 import type { Area, Completion, Goal, GoalActivity, Project } from "@/lib/types";
 
@@ -97,6 +98,9 @@ export function Scorecard({ areas, goals, projects }: { areas: Area[]; goals: Go
         </p>
       </div>
 
+      <ReviewNeeds since={since} />
+
+      <h3 className="text-sm font-semibold text-[var(--navy)]">By area</h3>
       <ul aria-label="Scorecard by area" className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)]">
         {scores.map((s) => {
           const name = s.area?.name ?? "No area";

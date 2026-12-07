@@ -46,7 +46,7 @@ export type Item = {
 };
 
 /** When the morning and evening prompts arrive (local time, HH:MM[:SS]) and whether they are on. */
-export type UserSettings = { user_id: string; daily_prompts: boolean; morning_time: string; evening_time: string };
+export type UserSettings = { user_id: string; daily_prompts: boolean; morning_time: string; evening_time: string; needs_push?: boolean };
 
 export type Part = "morning" | "afternoon" | "evening";
 

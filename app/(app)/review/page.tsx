@@ -130,7 +130,9 @@ export default function ReviewPage() {
       const n2 = Number(v2);
       if (!window.localStorage.getItem(STORAGE_KEY)) window.localStorage.setItem(STORAGE_KEY, String(n2 >= 4 ? n2 + 1 : n2));
     }
-    const n = Number(window.localStorage.getItem(STORAGE_KEY));
+    // A link can open a given step (the Sunday needs check-in opens the scorecard).
+    const asked = Number(new URLSearchParams(window.location.search).get("step"));
+    const n = asked || Number(window.localStorage.getItem(STORAGE_KEY));
     if (n >= 1 && n <= STEPS.length) setStep(n);
   }, []);
 
