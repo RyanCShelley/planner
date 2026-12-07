@@ -58,6 +58,18 @@ select vault.create_secret('<CRON_SECRET>', 'helm_cron_secret');
 Until that secret exists the job does nothing. Check runs with
 `select * from cron.job_run_details order by start_time desc limit 5;`.
 
+### Secrets and server-only data
+
+- Google Calendar tokens are write-only from the browser (migration 0032). The sign-in callback saves them
+  through `save_google_tokens()`; only the API reads them, with `SUPABASE_SERVICE_ROLE_KEY`. That key must be
+  set in Vercel for **Production and Preview**, or the calendar answers 503.
+- Personal capture tokens (`public.capture_tokens`) store only a SHA-256 hash. The API resolves a token with
+  `capture_token_user()`; the browser can list and revoke tokens but never read a hash.
+- AI routes have a loop guard of 30 calls per person per minute (`ai_call_allowed()`). It is not a spending cap.
+- Python packages: edit `requirements.in`, then regenerate the pinned `requirements.txt` with
+  `uv pip compile requirements.in -o requirements.txt --python-version 3.12`. Dependabot opens weekly bumps.
+- `/api/health` is public and returns only `{"ok": true}`.
+
 ### Who can sign in
 
 Sign-up is invite only. A database trigger (migration 0018) refuses any new account

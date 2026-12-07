@@ -12,17 +12,12 @@ export async function GET(request: Request) {
       const providerToken = data.session?.provider_token;
       const refreshToken = data.session?.provider_refresh_token;
       if (providerToken) {
-        const expiresAt = new Date(Date.now() + 3600 * 1000).toISOString();
-        await supabase.from("user_integrations").upsert(
-          {
-            provider: "google_calendar",
-            access_token: providerToken,
-            ...(refreshToken ? { refresh_token: refreshToken } : {}),
-            expires_at: expiresAt,
-            scope: null, // the API re-checks which Google scopes this token has
-          },
-          { onConflict: "user_id,provider" },
-        );
+        // Saved through a database function: the browser may write these tokens but never read them back.
+        await supabase.rpc("save_google_tokens", {
+          p_access_token: providerToken,
+          p_refresh_token: refreshToken ?? null,
+          p_expires_in: 3600,
+        });
       }
       // Back to the page that asked for Google access (a same-site path only).
       const next = searchParams.get("next") ?? "";
