@@ -21,8 +21,9 @@ test("10-step Monday-start Weekly Review navigates cleanly and gathers loose end
   await expect(page.getByText(/Saved at Step 3/)).toBeVisible();
 
   await page.getByRole("button", { name: /Chunk & Calendar/ }).click();
-  await expect(page.getByText(/Mon /)).toBeVisible();
-  await expect(page.getByText(/Sun /)).toBeVisible();
+  // The week planner: the shared calendar on next week (Week view on a Mac, one day on iPhone).
+  await expect(page.locator("[data-pile]")).toBeVisible();
+  await expect(page.locator("[data-day]")).toHaveCount(info.project.name === "mac" ? 7 : 1);
 
   await page.getByRole("button", { name: /Full Week & Launch/ }).click();
   await expect(page.getByRole("link", { name: /Set Week in Motion/ })).toBeVisible();

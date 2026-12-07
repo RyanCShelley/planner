@@ -7,7 +7,7 @@ import { hideFor, visibleEvents } from "@/lib/calendar-visibility";
 import { Eye, EyeOff } from "lucide-react";
 import { addDays, today } from "@/lib/dates";
 import { connectGoogleCalendar, deleteCalendarEvent, fetchCalendarEvents, moveCalendarEvent, syncSlot, type CalendarEvent } from "@/lib/integrations";
-import { atTime, describe, moveTask, notify, taskDragProps, taskDropHandlers } from "@/lib/task-moves";
+import { atTime, describe, moveTask, notify, taskDragProps, taskDropHandlers, seedOf, touchHoldProps, useTouchTarget, type DropAt, type SlotSeed } from "@/lib/task-moves";
 import { dragTimes, isDrag, type DragKind } from "@/lib/calendar-drag";
 import { useFinePointer } from "@/lib/use-media-query";
 import { initialWheel, touchStep, wheelStep } from "@/lib/day-swipe";
@@ -47,6 +47,11 @@ function fmtMinutes(min: number) {
   const suffix = h24 < 12 ? "am" : "pm";
   const h12 = h24 % 12 || 12;
   return m === 0 ? `${h12}${suffix}` : `${h12}:${String(m).padStart(2, "0")}${suffix}`;
+}
+
+/** 90 -> "1.5h", 0 -> "0h". */
+export function fmtHours(min: number) {
+  return `${Math.round((min / 60) * 10) / 10}h`;
 }
 
 function fmtRange(startMin: number, endMin: number) {
@@ -206,18 +211,23 @@ export { useMediaQuery } from "@/lib/use-media-query";
  * The 1/3/5-day calendar (Google events, Focus Slots, timed tasks) shown beside Today and, on a Mac, beside Inbox.
  * `className` sets its visibility and height for the page it sits in.
  */
-export function DayCalendar({ className, onOpenItem, anchor }: {
+export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
   className: string;
   onOpenItem: (item: Item) => void;
   /** The day the calendar should start on; it follows when this changes (Today's day switcher). */
   anchor?: string;
+  /**
+   * Weekly planning (Review): offers a 7-day Week view and starts on it, opens on the time grid (also on
+   * iPhone), and takes tasks dragged by a long press on touch screens.
+   */
+  week?: boolean;
 }) {
   const t = today();
   const [startDate, setStartDate] = useState(anchor ?? t);
   useEffect(() => {
     if (anchor) setStartDate(anchor);
   }, [anchor]);
-  const [daySpan, setDaySpan] = useState<1 | 3 | 5>(3);
+  const [daySpan, setDaySpan] = useState<1 | 3 | 5 | 7>(week ? 7 : 3);
   const [calMode, setCalMode] = useState<"agenda" | "24h" | "slots">("24h");
   const [openBlock, setOpenBlock] = useState<Block | null>(null);
   const [openGcal, setOpenGcal] = useState<{ event: ShownEvent; dayIso: string; startMin: number; endMin: number } | null>(null);
@@ -280,6 +290,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     };
     const onTouchEnd = (e: TouchEvent) => {
       if (!touch) return;
+      if (document.body.dataset.taskDrag) return void (touch = null); // the finger carried a task, not a swipe
       const p = e.changedTouches[0];
       const step = touchStep(p.clientX - touch.x, p.clientY - touch.y, dayPx(), e.timeStamp - touch.at);
       touch = null;
@@ -306,9 +317,9 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
   useEffect(() => {
     if (window.innerWidth < 768) {
       setDaySpan(1);
-      setCalMode("agenda");
+      if (!week) setCalMode("agenda"); // planning needs the time grid to drop on
     }
-  }, []);
+  }, [week]);
 
   const days = useMemo(
     () => Array.from({ length: daySpan }, (_, i) => addDays(startDate, i)),
@@ -397,6 +408,62 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     const raw = ((e.clientY - rect.top) / HOUR_PX) * 60;
     return Math.max(0, Math.min(23 * 60 + 45, Math.floor(raw / 15) * 15));
   }
+
+  /** An area or project chip dropped on the grid (Review): a 1-hour slot with its name, busy on Google too. */
+  async function createSeedSlot(seed: SlotSeed, date: string, startMin: number) {
+    const start = minToHHMM(Math.min(startMin, 23 * 60));
+    const { data, error } = await db()
+      .from("blocks")
+      .insert({ date, name: seed.name, part_of_day: partFromMin(startMin), length_min: 60, start_time: `${start}:00`, area_id: seed.area_id, project_id: seed.project_id })
+      .select("id")
+      .single();
+    if (error || !data) return void showError(error?.message ?? "Couldn't make the slot.");
+    await mutate(Promise.resolve({ error: null }));
+    void syncSlot(data.id);
+    notify({
+      message: `${seed.name} slot: ${fmtShortDay(date)} ${fmtRange(hhmmToMin(start), hhmmToMin(start) + 60)}`,
+      undo: () =>
+        void (async () => {
+          const { data: row } = await db().from("blocks").select("gcal_event_id").eq("id", data.id).maybeSingle();
+          if (await mutate(db().from("blocks").delete().eq("id", data.id))) void syncSlot(data.id, row?.gcal_event_id ?? null);
+        })(),
+    });
+  }
+
+  /** Touch drop (Review): onto a slot adds the task to it; onto a day column schedules it at that time. */
+  function touchSpot(at: DropAt) {
+    const el = at.target instanceof Element ? at.target : null;
+    const blockId = el?.closest<HTMLElement>("[data-block]")?.dataset.block;
+    const block = blockId ? blocks.find((b) => b.id === blockId) : undefined;
+    if (block) return { kind: "block", block } as const;
+    const col = el?.closest<HTMLElement>("[data-day]");
+    if (!col?.dataset.day || at.y === undefined) return null;
+    const raw = ((at.y - col.getBoundingClientRect().top) / HOUR_PX) * 60;
+    return { kind: "time", date: col.dataset.day, min: Math.max(0, Math.min(23 * 60 + 45, Math.floor(raw / 15) * 15)) } as const;
+  }
+  const touchDropRef = useTouchTarget(
+    (item, at) => {
+      setDropHint(null);
+      const seed = seedOf(item);
+      const spot = touchSpot(at);
+      if (!spot) return;
+      if (seed) {
+        if (spot.kind === "block") return void createSeedSlot(seed, spot.block.date, spot.block.start_time ? hhmmToMin(spot.block.start_time) : 9 * 60);
+        return void createSeedSlot(seed, spot.date, spot.min);
+      }
+      if (spot.kind === "block") return void moveTask(item, { block_id: spot.block.id, due_date: spot.block.date, due_time: null }, `Added to ${spot.block.name}`);
+      const patch = atTime(spot.date, minToHHMM(spot.min));
+      void moveTask(item, patch, `Scheduled for ${describe(patch)}`);
+    },
+    {
+      move: (at) => {
+        const spot = touchSpot(at);
+        setDropHint(spot?.kind === "time" ? { date: spot.date, min: spot.min } : null);
+      },
+      setOver: (over) => !over && setDropHint(null),
+      seeds: true,
+    },
+  );
 
   const dropOnBlock = (block: Block) => taskDropHandlers({
     drop: (item) => void moveTask(item, { block_id: block.id, due_date: block.date, due_time: null }, `Added to ${block.name}`),
@@ -615,7 +682,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
           <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
             {/* 1/3/5 Day Switcher (Desktop/Tablet; mobile defaults cleanly to 1 Day) */}
             <div className="hidden rounded-[10px] bg-[var(--surface-muted)] p-1 md:inline-flex">
-              {([1, 3, 5] as const).map((n) => (
+              {(week ? ([1, 3, 5, 7] as const) : ([1, 3, 5] as const)).map((n) => (
                 <button
                   key={n}
                   onClick={() => setDaySpan(n)}
@@ -623,12 +690,12 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                     daySpan === n ? "bg-white text-[var(--navy)] shadow-xs" : "text-[var(--muted)]"
                   }`}
                 >
-                  {n} {n === 1 ? "Day" : "Days"}
+                  {n === 7 ? "Week" : `${n} ${n === 1 ? "Day" : "Days"}`}
                 </button>
               ))}
             </div>
 
-            <div className="inline-flex rounded-[10px] bg-[var(--surface-muted)] p-1">
+            <div className={`${week ? "hidden" : "inline-flex"} rounded-[10px] bg-[var(--surface-muted)] p-1`}>
               <button type="button" onClick={() => setCalMode("agenda")} aria-pressed={calMode === "agenda"}
                 className="min-h-11 rounded-[var(--radius-control)] px-3 text-xs font-medium aria-pressed:bg-white aria-pressed:text-text md:min-h-8">
                 Agenda
@@ -762,6 +829,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
         ) : calMode === "24h" ? (
           <div ref={calScrollRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2.5">
             <div
+              ref={week ? touchDropRef : undefined}
               data-cal-slide
               className="relative grid"
               style={{
@@ -800,8 +868,11 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                         if (dropHint?.date !== d || dropHint.min !== min) setDropHint({ date: d, min });
                       },
                       leave: () => setDropHint(null),
+                      seeds: week,
                       drop: (item, e) => {
                         setDropHint(null);
+                        const seed = seedOf(item);
+                        if (seed) return void createSeedSlot(seed, d, minuteAt(e));
                         const patch = atTime(d, minToHHMM(minuteAt(e)));
                         void moveTask(item, patch, `Scheduled for ${describe(patch)}`);
                       },
@@ -856,6 +927,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                             type="button"
                             data-task-chip={task.id}
                             {...taskDragProps(task, fine)}
+                            {...touchHoldProps(task, week && !fine)}
                             onClick={(ev) => {
                               ev.stopPropagation();
                               onOpenItem(task);
@@ -935,7 +1007,11 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                         );
                       }
 
-                      const taskCount = items.filter((i) => !i.done_at && i.block_id === item.block.id).length;
+                      const slotTasks = items.filter((i) => !i.done_at && i.block_id === item.block.id);
+                      const taskCount = slotTasks.length;
+                      const slotArea = areas.find((a) => a.id === item.block.area_id);
+                      // Weekly planning: how full the slot is, from the tasks' estimates (30 min when unset).
+                      const booked = `${fmtHours(slotTasks.reduce((sum, i) => sum + (i.est_min ?? 30), 0))}/${fmtHours(item.endMin - item.startMin)}`;
                       const slotTarget: DragTarget = { type: "block", block: item.block };
                       const slotDragging = drag?.started && drag.target.type === "block" && drag.target.block.id === item.block.id;
                       return (
@@ -955,7 +1031,9 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                             height: `${heightPx}px`,
                             left: `calc(${leftPct}% + 2px)`,
                             width: `calc(${widthPct}% - 4px)`,
+                            ...(slotArea ? { borderLeftColor: `var(--area-${slotArea.color})` } : {}),
                           }}
+                          data-booked={week ? booked : undefined}
                           className={`absolute z-10 select-none overflow-hidden rounded-lg border border-[var(--primary-soft)] border-l-4 border-l-[var(--primary)] bg-[var(--primary-soft)]/95 px-2 py-1 text-left text-[var(--navy)] shadow-2xs transition hover:z-30 hover:bg-[var(--primary-soft)] ${
                             fine ? "cursor-grab active:cursor-grabbing" : ""
                           } ${slotDragging ? "z-40 opacity-90 shadow-lg ring-2 ring-[var(--primary)]" : ""}`}
@@ -968,9 +1046,13 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                             <>
                               <div className="truncate text-[12px] font-semibold leading-tight">{item.title}</div>
                               <div className="truncate text-[10.5px] text-[var(--muted)]">
+                                {week && <span className="font-semibold text-[var(--navy)]">{booked} · </span>}
                                 {range}
-                                {taskCount > 0 ? ` · ${taskCount} task${taskCount === 1 ? "" : "s"}` : ""}
+                                {!week && taskCount > 0 ? ` · ${taskCount} task${taskCount === 1 ? "" : "s"}` : ""}
                               </div>
+                              {week && slotTasks.map((task) => (
+                                <div key={task.id} className="truncate text-[10.5px] font-medium leading-snug">○ {task.title}</div>
+                              ))}
                             </>
                           )}
                           {fine && (
