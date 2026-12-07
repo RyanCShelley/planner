@@ -10,6 +10,7 @@ import {
   addContextDoc, approveProfile, changed, deleteContextDoc, discardProfile, DOC_MAX, DOCS_BUDGET, INSTRUCTIONS_MAX,
   saveEditedProfile, saveInstructions, showError, updateContextDoc, useHelmContext, useTriageFeedback, useTriageProfiles,
 } from "@/lib/data";
+import { CaptureSettings } from "@/components/capture-settings";
 import { refreshTriageProfile } from "@/lib/integrations";
 import { beforeAfter, type Acceptance } from "@/lib/triage-stats";
 import type { HelmContext, TriageProfile } from "@/lib/types";
@@ -18,15 +19,15 @@ const MIN_DECISIONS = 10; // PROFILE_MIN_DECISIONS in api/index.py
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-type Tab = "instructions" | "context" | "rules";
-const TABS = [["instructions", "Instructions"], ["context", "Context"], ["rules", "Filing rules"]] as const;
+type Tab = "instructions" | "context" | "rules" | "capture";
+const TABS = [["instructions", "Instructions"], ["context", "Context"], ["rules", "Filing rules"], ["capture", "Capture"]] as const;
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<Tab>("instructions");
   // /settings#rules (the Inbox banner) opens Filing rules.
   useEffect(() => {
     const h = window.location.hash.slice(1);
-    if (h === "rules" || h === "context" || h === "instructions") setTab(h);
+    if (h === "rules" || h === "context" || h === "instructions" || h === "capture") setTab(h);
   }, []);
   const pick = (t: Tab) => {
     setTab(t);
@@ -45,6 +46,7 @@ export default function SettingsPage() {
       {tab === "instructions" && <Instructions />}
       {tab === "context" && <ContextDocs />}
       {tab === "rules" && <FilingRules />}
+      {tab === "capture" && <CaptureSettings />}
     </div>
   );
 }
