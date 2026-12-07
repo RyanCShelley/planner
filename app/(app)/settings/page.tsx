@@ -12,6 +12,7 @@ import {
 } from "@/lib/data";
 import { CaptureSettings } from "@/components/capture-settings";
 import { ClaudeSettings } from "@/components/claude-settings";
+import { WorkBriefSettings } from "@/components/work-brief-settings";
 import { refreshTriageProfile } from "@/lib/integrations";
 import { beforeAfter, type Acceptance } from "@/lib/triage-stats";
 import type { HelmContext, TriageProfile } from "@/lib/types";
@@ -20,16 +21,20 @@ const MIN_DECISIONS = 10; // PROFILE_MIN_DECISIONS in api/index.py
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-type Tab = "instructions" | "context" | "rules" | "capture" | "claude";
-const TABS = [["instructions", "Instructions"], ["context", "Context"], ["rules", "Filing rules"], ["capture", "Capture"], ["claude", "Claude"]] as const;
+type Tab = "instructions" | "context" | "rules" | "capture" | "brief" | "claude";
+const TABS = [["instructions", "Instructions"], ["context", "Context"], ["rules", "Filing rules"], ["capture", "Capture"], ["brief", "Work brief"], ["claude", "Claude"]] as const;
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<Tab>("instructions");
   // /settings#rules (the Inbox banner) opens Filing rules.
   useEffect(() => {
     const h = window.location.hash.slice(1);
-    if (h === "rules" || h === "context" || h === "instructions" || h === "capture" || h === "claude") setTab(h);
+    if (h === "rules" || h === "context" || h === "instructions" || h === "capture" || h === "brief" || h === "claude") setTab(h);
   }, []);
+  // On iPhone the section row scrolls; keep the open section in view.
+  useEffect(() => {
+    document.querySelector('[aria-label="Settings section"] [aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab]);
   const pick = (t: Tab) => {
     setTab(t);
     window.history.replaceState(null, "", `#${t}`);
@@ -42,12 +47,16 @@ export default function SettingsPage() {
           <h1 className="text-2xl font-semibold leading-8 text-navy">Settings</h1>
           <p className="text-[13px] text-muted">What Helm knows about how you work. Every Helm AI feature reads it.</p>
         </div>
-        <Segmented label="Settings section" value={tab} options={TABS} onChange={pick} className="max-sm:w-full" full={false} />
+        {/* Six sections don't fit an iPhone width: the row scrolls sideways there. */}
+        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <Segmented label="Settings section" value={tab} options={TABS} onChange={pick} className="w-max" full={false} />
+        </div>
       </header>
       {tab === "instructions" && <Instructions />}
       {tab === "context" && <ContextDocs />}
       {tab === "rules" && <FilingRules />}
       {tab === "capture" && <CaptureSettings />}
+      {tab === "brief" && <WorkBriefSettings />}
       {tab === "claude" && <ClaudeSettings />}
     </div>
   );

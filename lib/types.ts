@@ -224,3 +224,15 @@ export type Attachment = {
   size: number;
   created_at: string;
 };
+
+/** Teamwork connection for the work brief. The API key never reaches the browser. */
+export type WorkBriefSettings = {
+  user_id: string; site: string; teamwork_user_id: number; teamwork_name: string | null;
+  enabled: boolean; created_at: string; updated_at: string;
+};
+export type BriefTask = { id: number; name: string; due: string; when: "overdue" | "today" | "upcoming"; project: string | null; url: string };
+export type BriefMention = { id: string; kind: "comment" | "message"; from: string; on: string | null; project: string | null; at: string | null; text: string; url: string };
+export type DailyBrief = {
+  id: string; day: string; source: "teamwork"; summary: string; tasks: BriefTask[]; mentions: BriefMention[];
+  error: string | null; created_at: string;
+};

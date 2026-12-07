@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings } from "./types";
+import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings, WorkBriefSettings, DailyBrief } from "./types";
 
 export const db = () => createClient();
 
@@ -401,6 +401,24 @@ export function useCaptureTokens() {
 
 export const revokeCaptureToken = (id: string) =>
   mutate(db().from("capture_tokens").update({ revoked_at: new Date().toISOString() }).eq("id", id));
+
+export function useWorkBriefSettings() {
+  const { rows } = useTable<WorkBriefSettings>("work_brief_settings", () =>
+    db().from("work_brief_settings").select("user_id,site,teamwork_user_id,teamwork_name,enabled,created_at,updated_at"));
+  return { settings: rows?.[0] ?? null, loading: rows === null };
+}
+
+export const setWorkBriefEnabled = (userId: string, enabled: boolean) =>
+  mutate(db().from("work_brief_settings").update({ enabled }).eq("user_id", userId));
+
+export const disconnectTeamwork = (userId: string) =>
+  mutate(db().from("work_brief_settings").delete().eq("user_id", userId));
+
+export function useDailyBrief(day: string) {
+  const { rows } = useTable<DailyBrief>("daily_briefs", () =>
+    db().from("daily_briefs").select("*").eq("day", day).eq("source", "teamwork"), [day]);
+  return { brief: rows?.[0] ?? null, loading: rows === null };
+}
 
 export function useHelmContext() {
   const { rows } = useTable<HelmContext>("helm_context", () => db().from("helm_context").select("*").order("created_at"));

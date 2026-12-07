@@ -7,6 +7,7 @@ import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { TodaySummary } from "@/components/today-summary";
+import { WorkBrief } from "@/components/work-brief";
 import { DaySwitcher, dayHeading } from "@/components/day-switcher";
 import { Segmented } from "@/components/ui/segmented";
 import { Moon, Plus, Sparkles, Sun } from "lucide-react";
@@ -101,6 +102,7 @@ export default function TodayPage() {
         <div className="space-y-4 px-4 pb-2 pt-5 md:px-6 lg:pt-6">
           <TodaySummary inboxCount={inboxCount} openToday={todayAll.length} overdue={overdueAll.length} dateLabel={fmtFullDate(t)}
             title={<DaySwitcher day={day} onChange={setDay} busyDays={busyDays} />} showStats={isToday} />
+          {isToday && <WorkBrief day={day} />}
           {!isToday && (
             <p className="text-sm text-muted" aria-live="polite">
               {fmtFullDate(day)} · {dayItems.length ? `${dayItems.length} open ${dayItems.length === 1 ? "task" : "tasks"}${fmtTotalMin(dayItems) ? ` · ${fmtTotalMin(dayItems)}` : ""}` : "nothing open"}
