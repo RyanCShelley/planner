@@ -67,6 +67,22 @@ begin
   insert into public.areas (name) values ('Side project');
 end $$;
 
+-- A task put in a slot takes the slot's day (its own time cleared); moving the slot carries it along.
+do $$
+declare bid uuid; iid uuid; r record;
+begin
+  insert into public.blocks (date, name, start_time, length_min) values (current_date + 3, 'Deep work', '10:00', 60) returning id into bid;
+  insert into public.items (title, due_date, due_time) values ('Write the outline', current_date, '08:00') returning id into iid;
+  update public.items set block_id = bid where id = iid;
+  select due_date, due_time, someday into r from public.items where id = iid;
+  if r.due_date <> current_date + 3 or r.due_time is not null then
+    raise exception 'task in a slot did not take the slot''s day: %', r;
+  end if;
+  update public.blocks set date = current_date + 5 where id = bid;
+  select due_date into r from public.items where id = iid;
+  if r.due_date <> current_date + 5 then raise exception 'task did not move with its slot: %', r.due_date; end if;
+end $$;
+
 reset role;
 create function pg_temp.reject_test_successor() returns trigger language plpgsql as $$
 begin
