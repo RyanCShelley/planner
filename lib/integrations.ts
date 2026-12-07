@@ -176,6 +176,18 @@ export async function refreshTriageProfile(): Promise<void> {
   }
 }
 
+/** Make a capture token for the Apple Shortcut. The token comes back this once; Helm keeps only its hash. */
+export async function createCaptureToken(label: string): Promise<{ id: string; label: string; token: string }> {
+  const res = await fetch("/api/capture/tokens", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ label }),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(typeof body?.detail === "string" ? body.detail : "Helm couldn't make a capture token. Try again.");
+  return body;
+}
+
 /** Max brain-dump length the chunk endpoint accepts (matches MAX_TEXT in api/index.py). */
 export const CHUNK_MAX_CHARS = 4000;
 
