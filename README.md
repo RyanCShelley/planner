@@ -55,7 +55,11 @@ Supabase pg_cron (migration 0019) calls `/api/push/reminders` every minute with
 select vault.create_secret('<CRON_SECRET>', 'helm_cron_secret');
 ```
 
-Until that secret exists the job does nothing. Check runs with
+The same secret drives the Teamwork work brief (migration 0039): pg_cron calls `/api/cron/work-brief` at
+10:30 and 11:30 UTC on weekdays, and the API acts only on the run that is 6 AM in New York, so the brief
+arrives at 6:30 AM ET all year, Monday to Friday. People who switched the brief off are skipped.
+
+Until that secret exists the jobs do nothing. Check runs with
 `select * from cron.job_run_details order by start_time desc limit 5;`.
 
 ### Secrets and server-only data
@@ -65,6 +69,8 @@ Until that secret exists the job does nothing. Check runs with
   set in Vercel for **Production and Preview**, or the calendar answers 503.
 - Personal capture tokens (`public.capture_tokens`) store only a SHA-256 hash. The API resolves a token with
   `capture_token_user()`; the browser can list and revoke tokens but never read a hash.
+- The Teamwork API key for the work brief (`work_brief_settings.api_key`, migration 0039) is server-only too:
+  the browser sees the site and the on/off switch, can disconnect, and never reads the key. Helm only reads Teamwork.
 - AI routes have a loop guard of 30 calls per person per minute (`ai_call_allowed()`). It is not a spending cap.
 - Python packages: edit `requirements.in`, then regenerate the pinned `requirements.txt` with
   `uv pip compile requirements.in -o requirements.txt --python-version 3.12`. Dependabot opens weekly bumps.

@@ -1777,6 +1777,322 @@ def push_reminders(request: Request) -> dict:
     return {"sent": sent, "failed": failed}
 
 
+# --- Teamwork work brief (read-only) -------------------------------------------
+# Weekday mornings Helm reads Ryan's Teamwork tasks (overdue, today, next 7 days) and the comments and
+# messages that @mention him, and saves a short brief for Today. Helm never writes to Teamwork.
+# The API key lives in work_brief_settings.api_key, which only the service role can read.
+
+TEAMWORK_SITE_RE = re.compile(r"^[a-z0-9-]+\.(eu\.)?teamwork\.com$")
+BRIEF_TASKS_MAX = 40  # per section; the card shows counts beyond this
+BRIEF_HOUR = 6  # 6:30 AM Eastern; pg_cron calls at two UTC times and only the 6 AM ET run acts
+
+
+def teamwork_site(raw: str) -> str:
+    """'https://smamarketing.teamwork.com/app/home' -> 'smamarketing.teamwork.com'. Only *.teamwork.com hosts."""
+    text = (raw or "").strip().lower()
+    host = urlsplit(text if "//" in text else f"https://{text}").hostname or ""
+    if not TEAMWORK_SITE_RE.match(host):
+        raise HTTPException(422, "Use your Teamwork address, like yourcompany.teamwork.com.")
+    return host
+
+
+class TeamworkError(Exception):
+    pass
+
+
+def teamwork_get(site: str, api_key: str, path: str, params: dict | None = None) -> dict:
+    try:
+        r = httpx.get(f"https://{site}{path}", params=params, auth=(api_key, "x"), timeout=20,
+                      headers={"Accept": "application/json"})
+    except httpx.HTTPError as e:
+        raise TeamworkError("Helm couldn't reach Teamwork. It will try again next time.") from e
+    if r.status_code in (401, 403):
+        raise TeamworkError("Teamwork didn't accept the API key. Paste a new one in Settings > Work brief.")
+    if not r.is_success:
+        raise TeamworkError(f"Teamwork answered {r.status_code}. Helm will try again next time.")
+    return r.json()
+
+
+def teamwork_me(site: str, api_key: str) -> dict:
+    body = teamwork_get(site, api_key, "/projects/api/v3/me.json")
+    person = body.get("person") or body.get("user") or body
+    if not person.get("id"):
+        raise TeamworkError("Teamwork didn't say who this API key belongs to.")
+    name = " ".join(x for x in [person.get("firstName"), person.get("lastName")] if x).strip()
+    handle = person.get("handle") or person.get("userName") or person.get("username")
+    return {"id": int(person["id"]), "name": name or None, "handle": handle or None}
+
+
+def _included(body: dict, kind: str) -> dict:
+    """v3 'included' section as {id: record}."""
+    return {str(k): v for k, v in ((body.get("included") or {}).get(kind) or {}).items()}
+
+
+def _rel_id(value) -> str | None:
+    """A v3 relationship ({id, type}) or a bare id, as a string."""
+    if isinstance(value, dict):
+        value = value.get("id")
+    return str(value) if value not in (None, "") else None
+
+
+def _person_name(users: dict, uid: str | None) -> str:
+    u = users.get(uid or "") or {}
+    return " ".join(x for x in [u.get("firstName"), u.get("lastName")] if x).strip() or "Someone"
+
+
+def brief_tasks(body: dict, site: str, today: date) -> list[dict]:
+    """Teamwork tasks as brief rows: when = overdue, today or upcoming (sorted by due date)."""
+    projects = _included(body, "projects")
+    tasklists = _included(body, "tasklists")
+    out = []
+    for t in body.get("tasks") or []:
+        due = (t.get("dueDate") or "")[:10] or None
+        if not due:
+            continue
+        d = date.fromisoformat(due)
+        rel = t.get("tasklist") if isinstance(t.get("tasklist"), dict) else {}
+        tl = tasklists.get(_rel_id(rel) or _rel_id(t.get("tasklistId")) or "") or {}
+        pid = _rel_id(tl.get("project")) or _rel_id(tl.get("projectId")) or _rel_id((rel.get("meta") or {}).get("projectId"))
+        out.append({
+            "id": t["id"], "name": t.get("name") or "(untitled)", "due": due,
+            "when": "overdue" if d < today else "today" if d == today else "upcoming",
+            "project": (projects.get(pid or "") or {}).get("name"),
+            "priority": t.get("priority") or None,
+            "url": f"https://{site}/app/tasks/{t['id']}",
+        })
+    return sorted(out, key=lambda r: (r["due"], r["name"]))
+
+
+def is_mention(markup: str | None, me: int, handle: str | None) -> bool:
+    """True when the comment or message @mentions this person (link to their profile, or @handle)."""
+    if not markup:
+        return False
+    if re.search(rf"/people/{me}(?![0-9])", markup):
+        return True
+    return bool(handle) and re.search(rf"@{re.escape(handle)}(?![\w.-])", markup, re.IGNORECASE) is not None
+
+
+def _snippet(markup: str | None, limit: int = 220) -> str:
+    text = re.sub(r"\s+", " ", html_to_text(markup)).strip()
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _link(site: str, value: str | None) -> str | None:
+    if not value:
+        return None
+    if value.startswith("https://"):
+        return value
+    return f"https://{site}{value if value.startswith('/') else '/' + value}"
+
+
+def brief_mentions(comments: dict, messages: dict, site: str, me: int, handle: str | None) -> list[dict]:
+    """Comments and messages that @mention me and that I didn't write myself, newest first."""
+    out = []
+    users = {**_included(comments, "users"), **_included(messages, "users")}
+    projects = {**_included(comments, "projects"), **_included(messages, "projects")}
+    tasks = _included(comments, "tasks")
+    for c in comments.get("comments") or []:
+        markup = c.get("htmlBody") or c.get("body")
+        author = _rel_id(c.get("postedBy")) or _rel_id(c.get("postedByUserId"))
+        if author == str(me) or not is_mention(markup, me, handle):
+            continue
+        obj = c.get("object") or {}
+        obj_id = _rel_id(obj) or _rel_id(c.get("objectId"))
+        obj_type = (obj.get("type") if isinstance(obj, dict) else None) or c.get("objectType") or ""
+        on = (tasks.get(obj_id or "") or {}).get("name") if obj_type.startswith("task") else None
+        url = _link(site, (c.get("meta") or {}).get("webLink") or c.get("commentLink"))
+        if not url and obj_type.startswith("task") and obj_id:
+            url = f"https://{site}/app/tasks/{obj_id}?c={c['id']}"
+        pid = _rel_id(c.get("project")) or _rel_id(c.get("projectId"))
+        out.append({"id": f"comment-{c['id']}", "kind": "comment", "from": _person_name(users, author),
+                    "on": on, "project": (projects.get(pid or "") or {}).get("name"),
+                    "at": c.get("postedDateTime") or c.get("dateLastEdited"), "text": _snippet(markup),
+                    "url": url or (f"https://{site}/app/projects/{pid}" if pid else f"https://{site}/app/home")})
+    for m in messages.get("messages") or []:
+        author = _rel_id(m.get("author")) or _rel_id(m.get("authorId"))
+        if author == str(me) or not is_mention(m.get("body"), me, handle):
+            continue
+        pid = _rel_id(m.get("project")) or _rel_id(m.get("projectId"))
+        out.append({"id": f"message-{m['id']}", "kind": "message", "from": _person_name(users, author),
+                    "on": m.get("title"), "project": (projects.get(pid or "") or {}).get("name"),
+                    "at": m.get("createdAt") or m.get("updatedAt"), "text": _snippet(m.get("body")),
+                    "url": _link(site, (m.get("meta") or {}).get("webLink")) or f"https://{site}/app/messages/{m['id']}"})
+    return sorted(out, key=lambda r: r.get("at") or "", reverse=True)
+
+
+def mentions_since(now_local: datetime) -> datetime:
+    """Look back to the previous weekday morning: Monday covers the weekend (Friday 6 AM on)."""
+    days = 3 if now_local.weekday() == 0 else 1
+    start = (now_local - timedelta(days=days)).replace(hour=BRIEF_HOUR, minute=0, second=0, microsecond=0)
+    return start.astimezone(timezone.utc)
+
+
+def fetch_teamwork(site: str, api_key: str, me: int, handle: str | None, now_local: datetime) -> tuple[list, list]:
+    task_params = {"responsiblePartyIds": me, "include": "projects,tasklists", "pageSize": 250,
+                   "fields[tasks]": "id,name,dueDate,status,priority,tasklistId",
+                   "fields[projects]": "id,name", "fields[tasklists]": "id,name,projectId", "orderBy": "duedate"}
+    overdue = teamwork_get(site, api_key, "/projects/api/v3/tasks.json", {**task_params, "taskFilter": "overdue"})
+    week = teamwork_get(site, api_key, "/projects/api/v3/tasks.json", {**task_params, "taskFilter": "within7"})
+    merged = {"tasks": [], "included": {"projects": {}, "tasklists": {}}}
+    seen = set()
+    for body in (overdue, week):
+        for t in body.get("tasks") or []:
+            if t["id"] not in seen:
+                seen.add(t["id"])
+                merged["tasks"].append(t)
+        for kind in ("projects", "tasklists"):
+            merged["included"][kind].update((body.get("included") or {}).get(kind) or {})
+    tasks = brief_tasks(merged, site, now_local.date())
+
+    since = mentions_since(now_local).strftime("%Y-%m-%dT%H:%M:%SZ")
+    comments = teamwork_get(site, api_key, "/projects/api/v3/comments.json", {
+        "updatedAfter": since, "include": "users,projects,tasks", "pageSize": 250, "orderBy": "date", "orderMode": "desc",
+        "fields[users]": "id,firstName,lastName", "fields[projects]": "id,name", "fields[tasks]": "id,name"})
+    try:
+        messages = teamwork_get(site, api_key, "/projects/api/v3/messages.json", {
+            "updatedAfter": since, "include": "users,projects", "pageSize": 100,
+            "fields[users]": "id,firstName,lastName", "fields[projects]": "id,name"})
+    except TeamworkError:
+        messages = {}  # Messages are rare; a failure here shouldn't lose the tasks and comments.
+    return tasks, brief_mentions(comments, messages, site, me, handle)
+
+
+def brief_counts(tasks: list[dict], mentions: list[dict]) -> str:
+    n = {w: sum(1 for t in tasks if t["when"] == w) for w in ("overdue", "today", "upcoming")}
+    parts = []
+    if n["overdue"]:
+        parts.append(f"{n['overdue']} overdue")
+    parts.append(f"{n['today']} due today")
+    if n["upcoming"]:
+        parts.append(f"{n['upcoming']} in the next 7 days")
+    parts.append(f"{len(mentions)} new @mention{'s' if len(mentions) != 1 else ''}")
+    return ", ".join(parts) + "."
+
+
+BRIEF_SYSTEM = """You write Ryan's weekday morning work brief from his Teamwork tasks and @mentions.
+Write 2 to 4 short plain sentences, no greeting, no bullets, no Markdown. Lead with what needs him most today:
+overdue work and anything due today, grouped by client or project when that helps. Then name who mentioned him
+and what they need, if anyone did. Be concrete (use task and project names). Don't invent anything that isn't in the data.
+Don't tell him to do things in Helm. If there is nothing due and no mentions, say it's a clear day in Teamwork."""
+
+
+def write_brief(tasks: list[dict], mentions: list[dict]) -> str:
+    counts = brief_counts(tasks, mentions)
+    data = {
+        "overdue": [{k: t[k] for k in ("name", "project", "due")} for t in tasks if t["when"] == "overdue"][:25],
+        "due_today": [{k: t[k] for k in ("name", "project")} for t in tasks if t["when"] == "today"][:25],
+        "next_7_days": [{k: t[k] for k in ("name", "project", "due")} for t in tasks if t["when"] == "upcoming"][:15],
+        "mentions": [{k: m[k] for k in ("from", "on", "project", "text")} for m in mentions][:10],
+    }
+    try:
+        text = _call_llm("cleanup", BRIEF_SYSTEM, json.dumps(data), max_tokens=300, timeout=25)
+    except Exception:  # noqa: BLE001 - the counts are still useful without the AI sentence
+        logger.warning("work brief summary failed", exc_info=True)
+        text = ""
+    return f"{text.strip()}\n{counts}" if text.strip() else counts
+
+
+def make_brief(c: httpx.Client, s: dict, now_local: datetime) -> dict:
+    """Fetch Teamwork, write the brief and save it (one row per user per day). Errors are saved too, for the card."""
+    row = {"user_id": s["user_id"], "day": now_local.date().isoformat(), "source": "teamwork",
+           "summary": "", "tasks": [], "mentions": [], "error": None,
+           "created_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        tasks, mentions = fetch_teamwork(s["site"], s["api_key"], int(s["teamwork_user_id"]), s.get("teamwork_handle"), now_local)
+        row.update(summary=write_brief(tasks, mentions), tasks=tasks, mentions=mentions)
+    except TeamworkError as e:
+        row["error"] = str(e)
+    r = c.post("/daily_briefs", params={"on_conflict": "user_id,day,source"}, json=row,
+               headers={"Prefer": "resolution=merge-duplicates,return=representation"})
+    r.raise_for_status()
+    return r.json()[0]
+
+
+def _brief_settings(c: httpx.Client, user_id: str | None = None) -> list[dict]:
+    params = {"select": "user_id,site,api_key,teamwork_user_id,teamwork_handle,enabled"}
+    if user_id:
+        params["user_id"] = f"eq.{user_id}"
+    else:
+        params["enabled"] = "eq.true"
+    r = c.get("/work_brief_settings", params=params)
+    r.raise_for_status()
+    return r.json()
+
+
+class TeamworkConnectPayload(BaseModel):
+    site: Annotated[str, Field(max_length=200)]
+    api_key: Annotated[str, Field(min_length=8, max_length=200)]
+
+
+@app.post("/api/teamwork/connect")
+def teamwork_connect(payload: TeamworkConnectPayload, token: str = Depends(current_token)) -> dict:
+    """Check the key with Teamwork, then store it where only the server can read it."""
+    user_id = verify_claims(token)["sub"]
+    site = teamwork_site(payload.site)
+    key = payload.api_key.strip()
+    try:
+        me = teamwork_me(site, key)
+    except TeamworkError as e:
+        raise HTTPException(422, str(e)) from e
+    with service_rest("Saving the Teamwork key") as c:
+        r = c.post("/work_brief_settings", params={"on_conflict": "user_id"},
+                   headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+                   json={"user_id": user_id, "site": site, "api_key": key, "teamwork_user_id": me["id"],
+                         "teamwork_name": me["name"], "teamwork_handle": me["handle"], "enabled": True})
+    if not r.is_success:
+        logger.warning("work brief settings save failed %s: %s", r.status_code, r.text[:200])
+        raise HTTPException(502, "Helm couldn't save the Teamwork connection. Try again.")
+    return {"site": site, "name": me["name"]}
+
+
+@app.post("/api/teamwork/brief")
+def teamwork_brief_now(token: str = Depends(ai_token)) -> dict:
+    """Make (or remake) today's brief now, any day of the week."""
+    user_id = verify_claims(token)["sub"]
+    with service_rest("Making the work brief") as c:
+        settings = _brief_settings(c, user_id)
+        if not settings:
+            raise HTTPException(404, "Connect Teamwork in Settings > Work brief first.")
+        return make_brief(c, settings[0], datetime.now(TZ))
+
+
+def brief_run_due(now_local: datetime, force: bool = False) -> bool:
+    """Weekdays only, and only the 6 AM Eastern run (pg_cron also fires an hour off, for daylight saving)."""
+    if now_local.weekday() >= 5:
+        return False
+    return force or now_local.hour == BRIEF_HOUR
+
+
+@app.get("/api/cron/work-brief")
+def cron_work_brief(request: Request, force: bool = False) -> dict:
+    secret = os.environ.get("CRON_SECRET")
+    if not secret or not hmac.compare_digest(
+        request.headers.get("Authorization", "").encode(), f"Bearer {secret}".encode()
+    ):
+        raise HTTPException(401, "Invalid scheduler credentials")
+    now_local = datetime.now(TZ)
+    if not brief_run_due(now_local, force):
+        return {"skipped": "not a weekday 6 AM Eastern run", "made": 0}
+    made, failed = 0, 0
+    with service_rest("The work brief job") as c:
+        today = now_local.date().isoformat()
+        r = c.get("/daily_briefs", params={"select": "user_id", "day": f"eq.{today}", "source": "eq.teamwork",
+                                           "error": "is.null"})
+        r.raise_for_status()
+        done = {row["user_id"] for row in r.json()}
+        for s in _brief_settings(c):
+            if s["user_id"] in done:
+                continue
+            try:
+                row = make_brief(c, s, now_local)
+                made += 1 if not row.get("error") else 0
+                failed += 1 if row.get("error") else 0
+            except Exception:  # one person's failure shouldn't stop the others
+                logger.exception("work brief failed")
+                failed += 1
+    return {"made": made, "failed": failed}
+
+
 # --- Helm MCP server (Claude reads and changes Helm) ---------------------------
 # A remote MCP server (streamable HTTP, stateless, JSON responses) at /api/mcp. Claude signs in through
 # Supabase Auth's OAuth 2.1 server: the access token is an ordinary Supabase token for Ryan (plus a
@@ -2158,6 +2474,16 @@ def t_get_completions(c, args):
                            "area": areas.get(r.get("area_id") or ""), "project_id": r.get("project_id")} for r in rows]}
 
 
+def t_get_work_brief(c, args):
+    day = _as_date(args.get("date"), "date") or _today().isoformat()
+    rows = _get(c, "/daily_briefs", {"select": "day,source,summary,tasks,mentions,error,created_at",
+                                     "day": f"eq.{day}", "limit": 5})
+    if not rows:
+        return {"date": day, "brief": None,
+                "note": "No work brief for that day. Briefs are made on weekdays at 6:30 AM ET when the Teamwork brief is on."}
+    return {"date": day, "briefs": rows}
+
+
 def t_get_note(c, args):
     n = _one(c, "/notes", _uuid(args.get("id"), "id"), "id,title,kind,area_id,body,source,created_at,updated_at", "note")
     return {**_pick(n, "id", "title", "kind", "area_id", "source", "created_at", "updated_at"), "body": html_to_text(n["body"])}
@@ -2332,6 +2658,8 @@ MCP_TOOLS: dict[str, tuple] = {
     "get_completions": ("What Ryan finished in a date range (default: the last 7 days).",
                         {"from": _DATE, "to": _DATE, "area_id": _ID}, [], READ, t_get_completions),
     "get_note": ("A note's full text.", {"id": _ID}, ["id"], READ, t_get_note),
+    "get_work_brief": ("The Teamwork work brief for a day (default today): summary, Ryan's tasks and @mentions. "
+                       "Read-only: Helm never changes Teamwork.", {"date": _DATE}, [], READ, t_get_work_brief),
     "add_task": ("Add a task. With no date it lands in the Inbox; give project_id to make it a project action.",
                  {**_TASK_FIELDS, **_WHEN}, ["title"], WRITE, t_add_task),
     "update_task": ("Change a task's title, notes, area, project, goal, milestone, role, estimate or repeat.",

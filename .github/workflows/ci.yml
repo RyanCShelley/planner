@@ -52,13 +52,14 @@ jobs:
           # Sign-up is invite only (migration 0018); let the browser tests create their throwaway users.
           psql "$SB_DB_URL" -q -v ON_ERROR_STOP=1 -c "insert into private.signup_allowlist (entry) values ('@test.local') on conflict do nothing"
 
-      - name: Helm MCP against the real database (OAuth sign-in, every tool, RLS)
+      - name: Helm MCP and work brief against the real database (OAuth sign-in, every tool, RLS, server-only key)
         env:
           HELM_LIVE_SUPABASE: "1"
           SUPABASE_URL: ${{ env.SB_API_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.SB_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ env.SB_SERVICE_ROLE_KEY }}
           SUPABASE_JWT_SECRET: ${{ env.SB_JWT_SECRET }}
-        run: python -m pytest -q tests/test_mcp_live.py
+        run: python -m pytest -q tests/test_mcp_live.py tests/test_work_brief_live.py
 
       - name: Build
         env:
