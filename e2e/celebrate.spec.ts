@@ -59,10 +59,11 @@ test("a milestone asks for a celebration from the menu, with the project's why",
   const { call, goal } = await makeProject(context, uid("Get strong for 40"), { purpose: "Keep up with my kids for decades." }, "Fortitude");
   const title = uid("8 weeks of three gym days");
   const [m] = await call<{ id: string }>("milestones", { goal_id: goal.id, title });
-  await page.goto("/celebrate");
-  await expect.poll(() => menuIn(page, "Connection")).toContain("Breakfast out with my wife");
+  // Seed the menu and finish the milestone before any page is open: an open page would log the
+  // win over realtime, and a reload right after would find it already logged and show nothing.
+  await call("rpc/seed_celebrations", {});
   await call(`milestones?id=eq.${m.id}`, { done_at: new Date().toISOString() }, "PATCH");
-  await page.reload();
+  await page.goto("/celebrate");
 
   const card = page.getByRole("dialog", { name: "Milestone reached" });
   await expect(card).toContainText(title);
