@@ -14,9 +14,19 @@ test("Process Inbox parks a task in Someday / Maybe, which leaves the Inbox and 
   await expect(page.getByRole("heading", { name: /4\. Process Inbox/ })).toBeVisible();
 
   const row = (t: string) => page.locator("div.rounded-xl").filter({ has: page.getByText(t, { exact: true }) });
-  await row(park).getByRole("button", { name: "Someday" }).click();
+  // Step 4 acts on selected tasks (the bar at the bottom); Mac rows also have a ⋯ menu.
+  const bar = page.getByRole("toolbar", { name: "Selected tasks" });
+  await page.getByLabel(`Select ${park}`).check();
+  if (info.project.name === "iphone") await bar.getByRole("button", { name: "More actions" }).click();
+  await bar.getByRole("button", { name: "Someday" }).click();
   await expect(page.getByText(park, { exact: true })).toHaveCount(0);
-  await row(plan).getByRole("button", { name: "Next Week" }).click();
+  if (info.project.name === "mac") {
+    await page.getByRole("button", { name: `Actions for ${plan}` }).click();
+    await page.getByRole("menuitem", { name: "Next Week" }).click();
+  } else {
+    await page.getByLabel(`Select ${plan}`).check();
+    await bar.getByRole("button", { name: "Next wk" }).click();
+  }
   await expect(page.getByText(plan, { exact: true })).toHaveCount(0);
   await expect(page.getByText(plain, { exact: true })).toBeVisible();
   await page.screenshot({ path: `test-results/screens/${info.project.name}-review-process-inbox.png`, fullPage: true });
