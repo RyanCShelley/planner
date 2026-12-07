@@ -2,15 +2,18 @@
 Google Calendar, AI, push). Runs as a Vercel Python function; locally on :8000.
 
 Database calls go through Supabase's REST API with the caller's own token, so
-row-level security applies exactly as it does in the browser."""
+row-level security applies exactly as it does in the browser. Exceptions use the service role key
+(service_rest): Google tokens, which the browser may not read, plus capture tokens and the cron jobs."""
 
 import base64
 import calendar
+import hashlib
 import hmac
 import json
 import re
 import logging
 import os
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
@@ -37,6 +40,19 @@ bearer = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
 
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """API answers are JSON for Helm itself: never sniffed as HTML, never framed, never cached by proxies."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    if not request.url.path.startswith("/api/docs"):  # Swagger UI (dev and preview only) loads from a CDN.
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
 def _supabase_url() -> str:
     return os.environ.get("SUPABASE_URL") or os.environ["NEXT_PUBLIC_SUPABASE_URL"]
 
@@ -55,11 +71,8 @@ def email_allowed(email: str | None, allowlist: str | None) -> bool:
     return bool(e) and any(e == entry or (entry.startswith("@") and e.endswith(entry)) for entry in entries)
 
 
-def current_token(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
-    """Verify the Supabase access token sent as `Authorization: Bearer <token>`."""
-    if creds is None:
-        raise HTTPException(401, "Not signed in")
-    token = creds.credentials
+def verify_claims(token: str) -> dict:
+    """Verified claims of a Supabase access token (401 when invalid, 403 when not invited)."""
     try:
         # New Supabase projects sign with asymmetric keys (JWKS); older and local ones use a shared secret.
         if jwt.get_unverified_header(token).get("alg") == "HS256":
@@ -75,7 +88,33 @@ def current_token(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) 
     # Second gate behind the database sign-up allowlist: only listed emails can use the API (and its AI budget).
     if not email_allowed(claims.get("email"), os.environ.get("HELM_ALLOWED_EMAILS")):
         raise HTTPException(403, "This account isn't invited to Helm")
+    return claims
+
+
+def current_token(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
+    """Verify the Supabase access token sent as `Authorization: Bearer <token>`."""
+    if creds is None:
+        raise HTTPException(401, "Not signed in")
+    verify_claims(creds.credentials)
     return creds.credentials
+
+
+# Loop guard, not a spending cap: one person can make at most this many AI calls a minute.
+AI_CALLS_PER_MINUTE = 30
+
+
+def ai_token(token: str = Depends(current_token)) -> str:
+    """current_token, plus the per-minute AI loop guard (database counter, so it holds across instances)."""
+    try:
+        with rest(token) as c:
+            r = c.post("/rpc/ai_call_allowed", json={"max_per_minute": AI_CALLS_PER_MINUTE})
+        allowed = r.json() if r.is_success else True  # Guard unavailable: don't block real use.
+    except Exception:  # noqa: BLE001 - same: a broken guard must not take AI down
+        logger.warning("AI loop guard unavailable", exc_info=True)
+        allowed = True
+    if allowed is False:
+        raise HTTPException(429, "Helm got a lot of AI requests in the last minute. Wait a moment and try again.")
+    return token
 
 
 def rest(token: str) -> httpx.Client:
@@ -83,12 +122,51 @@ def rest(token: str) -> httpx.Client:
     return httpx.Client(
         base_url=f"{_supabase_url()}/rest/v1",
         headers={
-            "apikey": os.environ["NEXT_PUBLIC_SUPABASE_ANON_KEY"],
+            "apikey": os.environ.get("NEXT_PUBLIC_SUPABASE_ANON_KEY", ""),
             "Authorization": f"Bearer {token}",
             "Prefer": "return=representation",
         },
         timeout=15,
     )
+
+
+def service_rest(why: str = "This needs server credentials") -> httpx.Client:
+    """PostgREST client with the service role key: bypasses row-level security, so always filter by user."""
+    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    if not key:
+        raise HTTPException(503, f"{why} (SUPABASE_SERVICE_ROLE_KEY is not set).")
+    client = rest(key)
+    client.headers["apikey"] = key
+    return client
+
+
+# --- Capture tokens (personal, for the Apple Shortcut) -------------------------
+# Only the SHA-256 hash is stored (public.capture_tokens); the token itself is shown once.
+
+CAPTURE_TOKEN_PREFIX = "helm_cap_"
+
+
+def new_capture_token() -> tuple[str, str]:
+    """A fresh capture token and the hash to store for it."""
+    token = CAPTURE_TOKEN_PREFIX + secrets.token_urlsafe(32)
+    return token, hash_capture_token(token)
+
+
+def hash_capture_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def capture_token_user(token: str) -> str:
+    """The user a live capture token belongs to (401 otherwise). Marks the token as just used."""
+    if not token.startswith(CAPTURE_TOKEN_PREFIX) or len(token) > 200:
+        raise HTTPException(401, "Invalid capture token")
+    with service_rest("Capture is missing server credentials") as c:
+        r = c.post("/rpc/capture_token_owner", json={"p_hash": hash_capture_token(token)})
+        r.raise_for_status()
+        user_id = r.json()
+    if not user_id:
+        raise HTTPException(401, "Invalid capture token")
+    return user_id
 
 
 # --- Repeats -----------------------------------------------------------------
@@ -268,14 +346,8 @@ def _call_llm(task: str, system: str, user_content: str | list[dict], max_tokens
 
 @app.get("/api/health")
 def health() -> dict:
-    return {
-        "ok": True,
-        "vercel_ai_gateway": bool(os.environ.get("AI_GATEWAY_API_KEY")),
-        "anthropic": bool(os.environ.get("ANTHROPIC_API_KEY")),
-        "openai_whisper": bool(os.environ.get("OPENAI_API_KEY")),
-        "google_calendar": bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")),
-        "web_push": bool(os.environ.get("VAPID_PRIVATE_KEY") and os.environ.get("NEXT_PUBLIC_VAPID_PUBLIC_KEY")),
-    }
+    # Public, so it says nothing about which keys or services are configured.
+    return {"ok": True}
 
 
 @app.post("/api/items/{item_id}/complete")
@@ -308,23 +380,13 @@ def complete_item(item_id: str, token: str = Depends(current_token)) -> dict:
 
 @app.post("/api/calendar/connect")
 def calendar_connect(payload: CalendarConnectPayload, token: str = Depends(current_token)) -> dict:
-    """Persist Google Calendar OAuth tokens for the signed-in user."""
-    expires_at = (datetime.now(timezone.utc) + timedelta(seconds=payload.expires_in)).isoformat()
-    row = {
-        "provider": "google_calendar",
-        "access_token": payload.access_token,
-        "expires_at": expires_at,
-        "scope": None,  # re-checked with Google on next use
-    }
-    if payload.refresh_token:
-        row["refresh_token"] = payload.refresh_token
+    """Persist Google Calendar OAuth tokens for the signed-in user (write-only: the browser can't read them back)."""
     with rest(token) as c:
-        r = c.post(
-            "/user_integrations",
-            params={"on_conflict": "user_id,provider"},
-            headers={"Prefer": "resolution=merge-duplicates,return=representation"},
-            json=row,
-        )
+        r = c.post("/rpc/save_google_tokens", json={
+            "p_access_token": payload.access_token,
+            "p_refresh_token": payload.refresh_token,
+            "p_expires_in": payload.expires_in,
+        })
         r.raise_for_status()
     return {"connected": True}
 
@@ -356,7 +418,7 @@ def _refresh_google_token(c: httpx.Client, integration: dict) -> str:
         integration["scope"] = data["scope"]
     c.patch(
         "/user_integrations",
-        params={"id": f"eq.{integration['id']}"},
+        params={"id": f"eq.{integration['id']}", "user_id": f"eq.{integration['user_id']}"},
         json=patch,
     ).raise_for_status()
     return new_token
@@ -373,9 +435,13 @@ def can_write_calendar(scope: str | None) -> bool:
 def _google_session(token: str) -> tuple[str, dict]:
     """Access token (refreshed when near expiry) and the integration row, with `scope` filled in.
 
-    Raises 404 when Google Calendar isn't connected."""
-    with rest(token) as c:
-        r = c.get("/user_integrations", params={"provider": "eq.google_calendar", "select": "*"})
+    Raises 404 when Google Calendar isn't connected. Tokens are server-only (migration 0032), so the row is
+    read with the service role key, scoped to the verified user."""
+    user_id = verify_claims(token)["sub"]
+    with service_rest("Google Calendar is missing server credentials") as c:
+        r = c.get("/user_integrations", params={
+            "user_id": f"eq.{user_id}", "provider": "eq.google_calendar", "select": "*",
+        })
         r.raise_for_status()
         rows = r.json()
         if not rows:
@@ -390,7 +456,8 @@ def _google_session(token: str) -> tuple[str, dict]:
             info = httpx.get("https://oauth2.googleapis.com/tokeninfo", params={"access_token": access_token}, timeout=10)
             if info.is_success and info.json().get("scope") is not None:
                 integ["scope"] = info.json()["scope"]
-                c.patch("/user_integrations", params={"id": f"eq.{integ['id']}"}, json={"scope": integ["scope"]})
+                c.patch("/user_integrations", params={"id": f"eq.{integ['id']}", "user_id": f"eq.{user_id}"},
+                        json={"scope": integ["scope"]})
     return access_token, integ
 
 
@@ -742,7 +809,7 @@ def with_guidance(system: str, guidance: str) -> str:
 # --- AI: Ask Helm, Triage Suggest, Project Chunking, Voice & Photo -----------
 
 @app.post("/api/ai/ask")
-def ai_ask(payload: AskPayload, token: str = Depends(current_token)) -> dict:
+def ai_ask(payload: AskPayload, token: str = Depends(ai_token)) -> dict:
     """Advisory chat over the user's own tasks, projects, and life plan. Read-only."""
     with rest(token) as c:
         items = c.get("/items", params={"done_at": "is.null", "select": "title,due_date,notes", "limit": "50"}).json()
@@ -964,7 +1031,7 @@ def distill_profile(c: httpx.Client, user_id: str | None = None) -> dict:
 
 
 @app.post("/api/ai/triage-profile/refresh")
-def ai_triage_profile_refresh(token: str = Depends(current_token)) -> dict:
+def ai_triage_profile_refresh(token: str = Depends(ai_token)) -> dict:
     """Manual 'Refresh rules': write a new draft for the person to review."""
     with rest(token) as c:
         return {"profile": distill_profile(c)}
@@ -1010,7 +1077,7 @@ def cron_triage_profiles(request: Request) -> dict:
 
 
 @app.post("/api/ai/triage-suggest")
-def ai_triage_suggest(payload: TriagePayload, token: str = Depends(current_token)) -> dict:
+def ai_triage_suggest(payload: TriagePayload, token: str = Depends(ai_token)) -> dict:
     """Suggest Type (task/note/project), Area, project or goal, and duration for an Inbox capture."""
     with rest(token) as c:
         areas, projects, goals = _triage_targets(c)
@@ -1046,7 +1113,7 @@ class TriageBatchPayload(BaseModel):
 
 
 @app.post("/api/ai/triage-batch")
-def ai_triage_batch(payload: TriageBatchPayload, token: str = Depends(current_token)) -> dict:
+def ai_triage_batch(payload: TriageBatchPayload, token: str = Depends(ai_token)) -> dict:
     """Organize and classify a batch of Inbox items in one LLM call (advisory only)."""
     if not payload.items:
         return {"suggestions": []}
@@ -1189,7 +1256,7 @@ def parse_area_suggestions(raw: str, items: list[dict], areas: list[dict]) -> li
 
 
 @app.post("/api/ai/suggest-areas")
-def ai_suggest_areas(payload: AreaSuggestPayload, token: str = Depends(current_token)) -> dict:
+def ai_suggest_areas(payload: AreaSuggestPayload, token: str = Depends(ai_token)) -> dict:
     """Suggest an area for tasks saved without one (advisory: the client applies it and offers Undo)."""
     if not payload.ids:
         return {"suggestions": []}
@@ -1287,7 +1354,7 @@ def parse_chunks(raw: str) -> list[dict]:
 
 
 @app.post("/api/ai/chunk")
-def ai_chunk(payload: ChunkPayload, token: str = Depends(current_token)) -> dict:
+def ai_chunk(payload: ChunkPayload, token: str = Depends(ai_token)) -> dict:
     """Pull actions out of a brain dump and group related ones into labeled chunks (advisory; user reviews before scheduling)."""
     dump = payload.text.strip()
     if not dump:
@@ -1320,7 +1387,7 @@ async def read_upload(file: UploadFile, kind: str) -> bytes:
 
 
 @app.post("/api/ai/transcribe")
-async def ai_transcribe(file: UploadFile = File(...), token: str = Depends(current_token)) -> dict:
+async def ai_transcribe(file: UploadFile = File(...), token: str = Depends(ai_token)) -> dict:
     """Transcribe voice capture via OpenAI Whisper."""
     api_key = os.environ.get("OPENAI_API_KEY")
     if not api_key:
@@ -1366,7 +1433,7 @@ def clean_lines(raw: str, transcript: str) -> list[str]:
 
 
 @app.post("/api/ai/clean-dictation")
-def ai_clean_dictation(payload: DictationPayload, token: str = Depends(current_token)) -> dict:
+def ai_clean_dictation(payload: DictationPayload, token: str = Depends(ai_token)) -> dict:
     """One bounded call: turn a raw Whisper transcript into clean, separate capture lines (advisory; user edits before saving)."""
     transcript = payload.text.strip()[:4000]
     if not transcript:
@@ -1377,7 +1444,7 @@ def ai_clean_dictation(payload: DictationPayload, token: str = Depends(current_t
 
 
 @app.post("/api/ai/extract-image")
-async def ai_extract_image(file: UploadFile = File(...), token: str = Depends(current_token)) -> dict:
+async def ai_extract_image(file: UploadFile = File(...), token: str = Depends(ai_token)) -> dict:
     """Extract handwritten or photographed list items using Vision."""
     raw_bytes = await read_upload(file, "image/")
     b64 = base64.b64encode(raw_bytes).decode("ascii")
