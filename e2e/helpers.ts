@@ -15,9 +15,12 @@ export async function rest(context: BrowserContext) {
     Prefer: "return=representation",
   };
   return async function call<T = Record<string, string>>(path: string, body?: unknown, method?: "PATCH" | "DELETE"): Promise<T[]> {
-    const res = await fetch(`${url}/rest/v1/${path}`, { method: method ?? (body ? "POST" : "GET"), headers, body: body && method !== "DELETE" ? JSON.stringify(body) : undefined });
+    // DELETE returns nothing, so it needs no read access to the rows it removes.
+    const h = method === "DELETE" ? { ...headers, Prefer: "return=minimal" } : headers;
+    const res = await fetch(`${url}/rest/v1/${path}`, { method: method ?? (body ? "POST" : "GET"), headers: h, body: body && method !== "DELETE" ? JSON.stringify(body) : undefined });
     if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
-    return res.json();
+    const text = await res.text();
+    return text ? JSON.parse(text) : [];
   };
 }
 

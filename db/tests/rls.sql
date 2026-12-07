@@ -784,6 +784,131 @@ do $$ begin
 end $$;
 reset role;
 
+-- Google tokens are write-only from the browser; only the server (service role) reads them.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+-- Tokens are saved through save_google_tokens(); a second save without a refresh token keeps the first one.
+select public.save_google_tokens('at-1', 'rt-secret', 3600);
+select public.save_google_tokens('at-2', null, 3600);
+do $$ begin
+  insert into public.user_integrations (provider, access_token, refresh_token) values ('google_calendar', 'x', 'y');
+  raise exception 'a signed-in user can write Google tokens directly';
+exception when insufficient_privilege then null;
+end $$;
+do $$
+declare n int;
+begin
+  select count(*) into n from public.user_integrations where provider = 'google_calendar';
+  if n <> 1 then raise exception 'user should see their one integration row (non-secret columns), saw %', n; end if;
+  begin
+    perform refresh_token from public.user_integrations;
+    raise exception 'a signed-in user can read the Google refresh token';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform access_token from public.user_integrations;
+    raise exception 'a signed-in user can read the Google access token';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+set local role service_role;
+do $$ begin
+  if (select refresh_token from public.user_integrations
+      where user_id = '00000000-0000-0000-0000-0000000000a0' and provider = 'google_calendar') is distinct from 'rt-secret' then
+    raise exception 'the server cannot read the refresh token, or a save without one wiped it';
+  end if;
+  if (select access_token from public.user_integrations
+      where user_id = '00000000-0000-0000-0000-0000000000a0' and provider = 'google_calendar') is distinct from 'at-2' then
+    raise exception 'the newest access token was not saved';
+  end if;
+end $$;
+reset role;
+
+-- AI loop guard: counts per user per minute, refuses past the limit, anon refused.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$ begin
+  if not public.ai_call_allowed(2) then raise exception 'first AI call refused'; end if;
+  if not public.ai_call_allowed(2) then raise exception 'second AI call refused'; end if;
+  if public.ai_call_allowed(2) then raise exception 'third AI call in a minute allowed past a limit of 2'; end if;
+  begin
+    perform 1 from private.ai_call_windows;
+    raise exception 'a signed-in user can read the AI call counters';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$ begin
+  if not public.ai_call_allowed(2) then raise exception 'one user''s AI calls counted against another'; end if;
+end $$;
+reset role;
+set local role anon;
+do $$ begin
+  perform public.ai_call_allowed(30);
+  raise exception 'anon can call the AI guard';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+
+-- Capture tokens: hash stored, hash never readable from the browser, only the server resolves a token.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+insert into public.capture_tokens (label, token_hash) values ('Watch', repeat('ab', 32));
+do $$
+declare n int;
+begin
+  select count(*) into n from public.capture_tokens where label = 'Watch' and revoked_at is null;
+  if n <> 1 then raise exception 'user cannot list their capture token'; end if;
+  begin
+    perform token_hash from public.capture_tokens;
+    raise exception 'a signed-in user can read capture token hashes';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.capture_token_owner(repeat('ab', 32));
+    raise exception 'a signed-in user can resolve capture tokens';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.capture_tokens (label, token_hash) values ('Bad', 'not-a-hash');
+    raise exception 'a malformed capture token hash was accepted';
+  exception when check_violation then null;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.capture_tokens;
+  if n <> 0 then raise exception 'another user can see % capture tokens', n; end if;
+end $$;
+reset role;
+set local role anon;
+do $$ begin
+  perform public.capture_token_owner(repeat('ab', 32));
+  raise exception 'anon can resolve capture tokens';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+set local role service_role;
+do $$ begin
+  if public.capture_token_owner(repeat('ab', 32)) is distinct from '00000000-0000-0000-0000-0000000000a0' then
+    raise exception 'the server cannot resolve a live capture token';
+  end if;
+  if public.capture_token_owner(repeat('cd', 32)) is not null then raise exception 'an unknown capture token resolved'; end if;
+end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+update public.capture_tokens set revoked_at = now() where label = 'Watch';
+reset role;
+set local role service_role;
+do $$ begin
+  if public.capture_token_owner(repeat('ab', 32)) is not null then raise exception 'a revoked capture token still resolves'; end if;
+end $$;
+reset role;
+
 -- Celebrations: the starter menu seeds once; wins prompt once per (kind, ref); own rows only;
 -- a win can't point at someone else's celebration.
 set local role authenticated;
