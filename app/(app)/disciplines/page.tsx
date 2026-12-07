@@ -134,7 +134,7 @@ function Legend() {
       <span className="inline-flex items-center gap-1.5"><span className={`${sw} border-[1.5px] border-line-strong bg-white`} />Missed</span>
       <span className="inline-flex items-center gap-1.5"><span className="mx-1 inline-block size-1 rounded-full bg-line-strong" />Not scheduled</span>
       <span className="inline-flex items-center gap-1.5"><span className={`${sw} border border-line-strong [background:repeating-linear-gradient(135deg,#fff_0_3px,var(--line-strong)_3px_4.5px)]`} />Excused: keeps the streak</span>
-      <span className="ml-auto">Tap a day: done, then excused, then clear. One miss is forgiven; two in a row reset the streak.</span>
+      <span className="ml-auto">Tap a day: done, then excused, then clear. A missed day resets the streak; excused days don't.</span>
     </div>
   );
 }

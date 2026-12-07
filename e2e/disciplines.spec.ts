@@ -47,7 +47,7 @@ test("add a discipline, check it off from Today, fix past days on the tracker", 
   await page.screenshot({ path: `test-results/screens/${info.project.name}-disciplines.png`, fullPage: true });
 });
 
-test("never miss twice: one miss is flagged and forgiven, the detail page shows the month", async ({ page, context }, info) => {
+test("a missed day resets the streak and shows the nudge, the detail page shows the month", async ({ page, context }, info) => {
   const call = await rest(context);
   const t = localToday();
   const name = uid("Read");
@@ -59,12 +59,13 @@ test("never miss twice: one miss is flagged and forgiven, the detail page shows 
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await expect(page.getByText("Missed last time · don't miss twice")).toBeVisible();
   await expect(page.getByText("day streak")).toBeVisible();
-  await expect(page.locator("text=day streak").locator("..")).toContainText("5");
+  await expect(page.locator("text=day streak").locator("..")).toHaveText(/^0\s*day streak$/);
+  await expect(page.getByText("best", { exact: true }).locator("..")).toHaveText(/^5\s*best$/);
   await page.screenshot({ path: `test-results/screens/${info.project.name}-discipline-detail.png`, fullPage: true });
 
-  // Checking today keeps the chain going (6), and the nudge goes away.
+  // Checking today starts a new run (1), and the nudge goes away.
   await page.getByRole("button", { name: `${name}, Today: not done yet` }).click();
-  await expect(page.locator("text=day streak").locator("..")).toContainText("6");
+  await expect(page.locator("text=day streak").locator("..")).toHaveText(/^1\s*day streak$/);
   await expect(page.getByText("Missed last time · don't miss twice")).toHaveCount(0);
 
   // Edit: switch to set days and archive.

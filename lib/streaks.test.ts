@@ -18,19 +18,43 @@ test("today not done yet never breaks the streak", () => {
   assert.equal(streak(daily, checks(range(1, 9)), "2026-11-10").current, 9);
 });
 
-test("one miss is forgiven and flagged", () => {
+test("one missed day resets the streak and flags the nudge", () => {
   const s = streak(daily, checks(range(1, 8)), "2026-11-10"); // missed the 9th, today (10th) open
-  assert.equal(s.current, 8);
+  assert.equal(s.current, 0);
+  assert.equal(s.best, 8);
   assert.equal(s.missedLast, true);
   const after = streak(daily, checks([...range(1, 8), "2026-11-10"]), "2026-11-10");
-  assert.equal(after.current, 9);
+  assert.equal(after.current, 1);
+  assert.equal(after.best, 8);
   assert.equal(after.missedLast, false);
+});
+
+test("a gap in the middle: current is the run since the miss, best is the longest run", () => {
+  // Ryan's report: done 1-4, missed the 5th, done 6-7, today (8th) open. Was showing 6.
+  const s = streak(daily, checks([...range(1, 4), ...range(6, 7)]), "2026-11-08");
+  assert.equal(s.current, 2);
+  assert.equal(s.best, 4);
+  assert.equal(s.missedLast, false);
+  // Same history once today is checked.
+  assert.equal(streak(daily, checks([...range(1, 4), ...range(6, 8)]), "2026-11-08").current, 3);
 });
 
 test("two misses in a row reset to zero but keep the best", () => {
   const s = streak(daily, checks([...range(1, 7), "2026-11-10"]), "2026-11-10"); // missed 8th and 9th
   assert.equal(s.current, 1);
   assert.equal(s.best, 7);
+});
+
+test("a set-day discipline only breaks on its own days (Wednesday-only)", () => {
+  const wed: Rule = { ...daily, cadence: "days", days: [3], start_date: "2026-11-04" }; // Nov 4, 11, 18, 25 are Wednesdays
+  // Every Wednesday done; the days in between never break it, today (Mon 30th) is not scheduled.
+  assert.equal(streak(wed, checks(["2026-11-04", "2026-11-11", "2026-11-18", "2026-11-25"]), "2026-11-30").current, 4);
+  // Missed Wednesday the 18th: resets, then the 25th starts a new run.
+  const s = streak(wed, checks(["2026-11-04", "2026-11-11", "2026-11-25"]), "2026-11-30");
+  assert.equal(s.current, 1);
+  assert.equal(s.best, 2);
+  // Today is Wednesday and not yet done: no break.
+  assert.equal(streak(wed, checks(["2026-11-04", "2026-11-11", "2026-11-18"]), "2026-11-25").current, 3);
 });
 
 test("excused days neither count nor break", () => {
@@ -60,7 +84,11 @@ test("times a week counts weeks that hit the target", () => {
   const s = streak(weekly, checks(done), "2026-11-17");
   assert.equal(s.unit, "week");
   assert.equal(s.current, 2); // the current week (1 of 3 so far) is still in play
-  // Two short weeks in a row reset it.
+  // One short week resets it (the week of Nov 16 ended with 1 of 3).
+  const short = streak(weekly, checks(done), "2026-11-24");
+  assert.equal(short.current, 0);
+  assert.equal(short.best, 2);
+  assert.equal(short.missedLast, true);
   const later = streak(weekly, checks(done), "2026-12-01");
   assert.equal(later.current, 0);
   assert.equal(later.best, 2);
