@@ -2,9 +2,9 @@
 #   uv pip compile requirements.in -o requirements.txt --python-version 3.12
 # Vercel installs requirements.txt, so a new upstream release can't change production until we bump a pin
 # (Dependabot opens those PRs weekly; CI runs the API tests on each).
-fastapi==0.165.0
+fastapi==0.165.1
 # fastapi 0.165 calls opentelemetry's get_logger with the pre-1.46 signature; 1.46.0 made every API request 500.
-opentelemetry-api==1.45.3
+opentelemetry-api==1.46.0
 pyjwt[crypto]>=2.10
 httpx>=0.28
 python-multipart>=0.0.20

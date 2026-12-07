@@ -32,7 +32,7 @@ cryptography==51.0.1
     #   py-vapid
     #   pyjwt
     #   pywebpush
-fastapi==0.165.0
+fastapi==0.165.1
     # via -r requirements.in
 frozenlist==1.8.0
     # via
@@ -56,7 +56,7 @@ multidict==7.2.1
     # via
     #   aiohttp
     #   yarl
-opentelemetry-api==1.45.3
+opentelemetry-api==1.46.0
     # via
     #   -r requirements.in
     #   fastapi
@@ -72,7 +72,7 @@ pydantic==2.14.4
     # via fastapi
 pydantic-core==2.50.5
     # via pydantic
-pyjwt==2.15.1
+pyjwt[crypto]==2.15.1
     # via -r requirements.in
 python-multipart==0.0.34
     # via -r requirements.in
@@ -84,14 +84,10 @@ starlette==1.10.0
     # via fastapi
 typing-extensions==4.16.0
     # via
-    #   aiohttp
-    #   aiosignal
-    #   anyio
     #   fastapi
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
-    #   starlette
     #   typing-inspection
 typing-inspection==0.4.5
     # via
