@@ -196,7 +196,7 @@ function TextPane({ label, value, onChange, onSave, onCancel, multiline }: {
   );
 }
 
-/** A one-line "+ Add …" row that adds an action with fixed fields (a chunk or a milestone); no date, so it lands in the Inbox. */
+/** A one-line "+ Add …" row that adds an action with fixed fields (a chunk or a milestone); no date, so it stays on the project. */
 export function QuickAdd({ owner, fields, label }: { owner: ActionOwner; fields: Partial<Item>; label: string }) {
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);

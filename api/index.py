@@ -2430,7 +2430,8 @@ def t_search(c, args):
 
 def t_get_inbox(c, args):
     rows = _get(c, "/items", {"select": ITEM_FIELDS, "done_at": "is.null", "due_date": "is.null", "block_id": "is.null",
-                              "someday": "is.false", "order": "created_at", "limit": MCP_LIST_LIMIT})
+                              "someday": "is.false", "project_id": "is.null", "order": "created_at",
+                              "limit": MCP_LIST_LIMIT})
     return _with_area([_pick(i, "id", "title", "notes", "area_id", "project_id", "est_min", "source", "created_at") for i in rows],
                       _area_names(c))
 
@@ -2723,7 +2724,7 @@ MCP_TOOLS: dict[str, tuple] = {
     "search": ("Find tasks, projects, goals and notes by words in their title or text.",
                {"query": {"type": "string"}, "limit": {"type": "integer", "description": "Per kind, at most 50"},
                 "include_done": {"type": "boolean", "description": "Also finished tasks"}}, ["query"], READ, t_search),
-    "get_inbox": ("Open tasks in the Inbox (no date, no time slot, not in Someday).", {}, [], READ, t_get_inbox),
+    "get_inbox": ("Open tasks in the Inbox (no date, no time slot, not in Someday, not in a project).", {}, [], READ, t_get_inbox),
     "get_day": ("One day: Today's three, tasks, time slots and what was completed.", {"date": _DATE}, [], READ, t_get_day),
     "get_week": ("A Monday-to-Sunday week: tasks and time slots per day with planned minutes.",
                  {"start": {**_DATE, "description": "Any day in the week; defaults to this week"}}, [], READ, t_get_week),
@@ -2737,7 +2738,7 @@ MCP_TOOLS: dict[str, tuple] = {
     "get_note": ("A note's full text.", {"id": _ID}, ["id"], READ, t_get_note),
     "get_work_brief": ("The Teamwork work brief for a day (default today): summary, Ryan's tasks and @mentions. "
                        "Read-only: Helm never changes Teamwork.", {"date": _DATE}, [], READ, t_get_work_brief),
-    "add_task": ("Add a task. With no date it lands in the Inbox; give project_id to make it a project action.",
+    "add_task": ("Add a task. With no date it lands in the Inbox; give project_id to make it a project action (undated project actions stay on the project, not the Inbox).",
                  {**_TASK_FIELDS, **_WHEN}, ["title"], WRITE, t_add_task),
     "update_task": ("Change a task's title, notes, area, project, goal, milestone, role, estimate or repeat.",
                     {"id": _ID, **_TASK_FIELDS}, ["id"], {**WRITE, "idempotentHint": True}, t_update_task),

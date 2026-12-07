@@ -39,7 +39,7 @@ test("a project can be created, given a title, and run through the 3-step Brain 
   expect(sent.text).toBe(`${action1}\n${action2}`);
   await page.getByRole("button", { name: /Next: Review & Schedule/ }).click();
   await expect(page.getByRole("heading", { name: "3. Review & Schedule" })).toBeVisible();
-  await page.getByRole("button", { name: "Schedule actions" }).click();
+  await page.getByRole("button", { name: /^Save actions/ }).click();
 
   await expect(page.getByText(action1)).toBeVisible();
   await expect(page.getByText(action2)).toBeVisible();
@@ -126,37 +126,48 @@ test("chunks stay visible on Review & Schedule and carry onto the scheduled task
   const call = await rest(context);
   await call("items", { title: uid("Already due today"), due_date: localToday() });
 
-  // Grouped by chunk; each chunk defaults to its own day, so related actions land together.
+  // Grouped by chunk; nothing is dated until Ryan picks a day (Loom, 2026-12-07: actions were cluttering Today).
   const physical = page.getByRole("region", { name: "Physical activity" });
   const reading = page.getByRole("region", { name: "Reading" });
   await expect(physical.getByText(ride)).toBeVisible();
   await expect(physical.getByText(lift)).toBeVisible();
   await expect(reading.getByText(read)).toBeVisible();
   const today = localToday();
-  await expect(page.getByLabel(`Date for ${ride}`)).toHaveValue(today);
-  await expect(page.getByLabel(`Date for ${read}`)).toHaveValue(shiftDays(today, 1));
+  await expect(page.getByLabel(`Date for ${ride}`)).toHaveValue("");
+  await expect(page.getByLabel(`Date for ${read}`)).toHaveValue("");
+  await expect(physical.getByText(/You already have/)).toHaveCount(0);
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-review-undated.png`, fullPage: true });
 
-
-  // Moving the whole chunk moves every action in it.
-  // How busy the chunk's day already is, in plain words, only when something is there.
+  // Dating the whole chunk dates every action in it, and shows how busy that day already is.
+  await page.getByLabel("Date for all of Physical activity").fill(today);
+  await expect(page.getByLabel(`Date for ${lift}`)).toHaveValue(today);
   await expect(physical.getByText(/You already have \d+ other tasks? that day/)).toBeVisible();
   await page.screenshot({ path: `test-results/screens/${info.project.name}-review-day-load.png`, fullPage: true });
 
+  // "No date" undoes it for the chunk; then date the chunk later instead.
+  await page.getByRole("button", { name: "Remove the dates in Physical activity" }).click();
+  await expect(page.getByLabel(`Date for ${ride}`)).toHaveValue("");
   const later = shiftDays(today, 3);
   await page.getByLabel("Date for all of Physical activity").fill(later);
   await expect(page.getByLabel(`Date for ${lift}`)).toHaveValue(later);
   await page.screenshot({ path: `test-results/screens/${info.project.name}-review-chunks.png`, fullPage: true });
 
-  await page.getByRole("button", { name: "Schedule actions" }).click();
+  await page.getByRole("button", { name: "Save actions (2 dated)" }).click();
   await expect(page.getByRole("heading", { name: "1. Brain Dump" })).toBeVisible();
 
-  const saved = await call<{ title: string; chunk: string; due_date: string }>(
+  const saved = await call<{ title: string; chunk: string; due_date: string | null }>(
     `items?title=in.(${[ride, lift, read].map((t) => `"${t}"`).join(",")})&select=title,chunk,due_date`,
   );
   const byTitle = Object.fromEntries(saved.map((r) => [r.title, r]));
   expect(byTitle[ride]).toMatchObject({ chunk: "Physical activity", due_date: later });
   expect(byTitle[lift]).toMatchObject({ chunk: "Physical activity", due_date: later });
-  expect(byTitle[read]).toMatchObject({ chunk: "Reading", due_date: shiftDays(today, 1) });
+  expect(byTitle[read]).toMatchObject({ chunk: "Reading", due_date: null });
+
+  // The undated action stays on the project: not on Today, not in the Inbox.
+  await page.goto("/inbox");
+  await expect(page.getByRole("heading", { name: "Inbox" }).first()).toBeVisible();
+  await expect(page.getByText(read)).toHaveCount(0);
+  await page.goBack();
 
   // The project's action list is grouped by chunk too.
   await expect(page.getByRole("heading", { name: "Physical activity", level: 3 })).toBeVisible();
@@ -204,7 +215,7 @@ test("Helm expands rough points into defined actions that can be edited, unticke
   await expect(page.getByText("Decide whether to read his book on happiness next")).toHaveCount(0);
   await page.screenshot({ path: `test-results/screens/${info.project.name}-expand-3-review.png`, fullPage: true });
 
-  await page.getByRole("button", { name: "Schedule actions" }).click();
+  await page.getByRole("button", { name: /^Save actions/ }).click();
   await expect(page.getByRole("heading", { name: "1. Brain Dump" })).toBeVisible();
   const call = await rest(context);
   const projectId = new URL(page.url()).pathname.split("/").pop();

@@ -43,4 +43,9 @@ test("add a single action to a project, with and without a date", async ({ page,
   }
   expect(rows[0].due_date).toBeNull();
   expect(rows[1].due_date).toBe(shiftDays(localToday(), 1));
+
+  // The undated one stays on the project page; it is not in the Inbox (Ryan, 2026-12-07).
+  await page.goto("/inbox");
+  await expect(page.getByRole("heading", { name: "Inbox" }).first()).toBeVisible();
+  await expect(page.getByText(plain, { exact: true })).toHaveCount(0);
 });
