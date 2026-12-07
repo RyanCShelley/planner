@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, Chip } from "@/components/ui/card";
 import { changed, revokeCaptureToken, showError, useCaptureTokens } from "@/lib/data";
 import { createCaptureToken } from "@/lib/integrations";
+import { gmailScript } from "@/lib/gmail-script";
 import type { CaptureToken } from "@/lib/types";
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -188,7 +189,40 @@ export function CaptureSettings() {
           </p>
         </div>
       </Card>
+
+      <GmailCapture origin={origin} token={fresh?.token} />
     </section>
+  );
+}
+
+/** Gmail: an Apps Script in each account sends emails labelled "Helm" to the Inbox. No Google access for Helm. */
+function GmailCapture({ origin, token }: { origin: string; token?: string }) {
+  const script = gmailScript(`${origin}/api/capture/email`, token);
+  return (
+    <Card className="space-y-3 p-4">
+      <h3 id="gmail" className="text-[15px] font-semibold text-navy">4. Gmail: label an email “Helm”</h3>
+      <p className="text-[13px] leading-5 text-muted">
+        Give an email the <b>Helm</b> label (on your phone or Mac) and within 5 minutes it’s a task in your Inbox, with a link back to the email.
+        A small script in your Gmail account does the sending, so Helm gets no access to your mail. Do this once in each Gmail account.
+      </p>
+      <ol className="list-decimal space-y-2 pl-5 text-[14px] leading-6 text-navy">
+        <li>Make a capture token above for this account (name it after the account, like “Gmail work”).</li>
+        <li>Signed in to that Gmail account, open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">script.google.com</a> to start a new project. Name it <b>Helm capture</b>.</li>
+        <li>Replace the code with the script below, and paste your token where it says <code className="font-mono text-[13px]">PASTE_YOUR_HELM_CAPTURE_TOKEN</code>{token ? " (it’s already filled in with the token you just made)" : ""}. Save.</li>
+        <li>Pick <b>setup</b> next to Run and click <b>Run</b>. Allow access when Google asks (it’s your own script reading your own mail).</li>
+        <li>Label an email <b>Helm</b>. It shows up in your Inbox and moves to the <b>Helm/Added</b> label.</li>
+      </ol>
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-muted">Script</span>
+          <CopyButton value={script} label="Copy Gmail script" />
+        </div>
+        <pre data-testid="gmail-script" className="max-h-64 overflow-auto rounded-[var(--radius-control)] border border-line bg-surface-muted p-3 font-mono text-[12px] leading-5 text-navy">{script}</pre>
+      </div>
+      <p className="text-[13px] leading-5 text-muted">
+        The same email is never added twice. To stop, delete the project at script.google.com or revoke its token here.
+      </p>
+    </Card>
   );
 }
 
