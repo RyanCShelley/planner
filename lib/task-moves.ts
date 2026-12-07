@@ -39,7 +39,11 @@ export const SOMEDAY: TaskPatch = { due_date: null, due_time: null, block_id: nu
 export const isInbox = (i: Item) => !i.done_at && !i.due_date && !i.block_id && !i.someday;
 /** Parked in Someday / Maybe (scheduling it brings it back into play). */
 export const isSomeday = (i: Item) => !i.done_at && !i.due_date && !i.block_id && !!i.someday;
-export const onDay = (date: string): TaskPatch => ({ due_date: date, due_time: null, block_id: null });
+export const onDay = (date: string): TaskPatch => ({ due_date: date, due_time: null, block_id: null, due_window: null });
+/** "Next week" everywhere: the whole Mon–Sun week after this one, stored as a window ending that Sunday. */
+export const nextWeek = (from = today()): TaskPatch => ({ due_date: addDays(nextMonday(from), 6), due_time: null, block_id: null, due_window: "week", someday: false });
+/** In this Mon–Sun week's window (shown in Today's "This week" section every day of the week). */
+export const inThisWeek = (i: Item, t = today()) => !i.done_at && i.due_window === "week" && i.due_date === addDays(nextMonday(t), -1);
 export const atTime = (date: string, hhmm: string): TaskPatch => ({ due_date: date, due_time: `${hhmm}:00`, block_id: null });
 
 /** "Wed, Dec 2 at 2:30pm", "Today", "Inbox". */
@@ -70,7 +74,7 @@ export function quickMoves(item: Item): { label: string; patch: TaskPatch }[] {
   return [
     { label: "Today", patch: onDay(t) },
     { label: "Tomorrow", patch: onDay(addDays(t, 1)) },
-    { label: "Next week", patch: onDay(nextMonday(t)) },
+    { label: "Next week", patch: nextWeek(t) },
     ...(item.due_date || item.block_id || item.someday ? [{ label: "Back to Inbox", patch: INBOX }] : []),
     ...(isSomeday(item) ? [] : [{ label: "Someday / Maybe", patch: SOMEDAY }]),
   ];

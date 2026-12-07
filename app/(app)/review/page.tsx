@@ -8,7 +8,7 @@ import { addTasks } from "@/lib/auto-area";
 import { addDays, today } from "@/lib/dates";
 import { askHelm, fetchCalendarEvents, syncSlot, type CalendarEvent } from "@/lib/integrations";
 import { Scorecard } from "@/components/review-scorecard";
-import { deleteTask, INBOX, isInbox, isSomeday, moveTask, onDay, SOMEDAY } from "@/lib/task-moves";
+import { deleteTask, INBOX, isInbox, isSomeday, moveTask, nextWeek, SOMEDAY } from "@/lib/task-moves";
 import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
 
 const STEPS = [
@@ -153,8 +153,10 @@ export default function ReviewPage() {
   const openItems = useMemo(() => items.filter((i) => !i.done_at), [items]);
   const inboxItems = useMemo(() => openItems.filter(isInbox), [openItems]);
   const somedayItems = useMemo(() => openItems.filter(isSomeday), [openItems]);
-  // The planning pile: unscheduled work with an area, not parked in Someday / Maybe.
-  const unscheduledItems = useMemo(() => openItems.filter((i) => !i.due_date && !i.block_id && !i.someday && i.area_id), [openItems]);
+  // The planning pile: unscheduled work with an area, not parked in Someday / Maybe,
+  // plus what Process Inbox planned for next week (a week window, not yet given a day).
+  const unscheduledItems = useMemo(() => openItems.filter((i) =>
+    (!i.due_date && !i.block_id && !i.someday && i.area_id) || (i.due_window === "week" && i.due_date === nextSun)), [openItems, nextSun]);
   const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
 
   const resDoc = docs.find((d) => d.slug === "resolutions");
@@ -420,7 +422,7 @@ export default function ReviewPage() {
                     <div className="min-w-0 font-medium text-[var(--navy)]">{i.title}</div>
                     <div className="flex gap-1.5">
                       <button
-                        onClick={() => moveTask(i, onDay(nextMon), "Planned for next week")}
+                        onClick={() => moveTask(i, nextWeek(t), "Planned for next week")}
                         className="rounded-lg bg-[var(--primary)] px-3 py-1 text-xs font-medium text-white"
                       >
                         Next Week
@@ -572,7 +574,7 @@ export default function ReviewPage() {
                       </div>
                       <div className="flex gap-1.5">
                         <button
-                          onClick={() => moveTask(i, { ...onDay(nextMon), someday: false }, "Planned for next week")}
+                          onClick={() => moveTask(i, nextWeek(t), "Planned for next week")}
                           className="rounded-lg bg-[var(--primary)] px-3 py-1 text-xs font-medium text-white"
                         >
                           Activate This Week

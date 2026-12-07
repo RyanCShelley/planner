@@ -34,7 +34,8 @@ function useCounts() {
   const t = today();
   return useMemo(() => ({
     "/inbox": items.filter(isInbox).length,
-    "/actions": items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t).length,
+    // Overdue plus today; this week's window (dated its Sunday) is not today's work, even on that Sunday.
+    "/actions": items.filter((i) => !i.done_at && Boolean(i.due_date) && (i.due_date! < t || (i.due_date === t && i.due_window !== "week"))).length,
   }) as Record<string, number>, [items, t]);
 }
 

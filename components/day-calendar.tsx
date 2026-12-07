@@ -319,7 +319,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
   const { blocks } = useBlocks(days[0], days[days.length - 1]);
   const { hides, takenOver } = useCalendarHides();
   const shown = useMemo(() => visibleEvents(gcalEvents, hides, takenOver, showHidden), [gcalEvents, hides, takenOver, showHidden]);
-  const todayItems = useMemo(() => items.filter((i) => !i.done_at && i.due_date === t), [items, t]);
+  const todayItems = useMemo(() => items.filter((i) => !i.done_at && i.due_date === t && i.due_window !== "week"), [items, t]);
 
   useEffect(() => {
     fetchCalendarEvents(days[0], addDays(days[days.length - 1], 1))
