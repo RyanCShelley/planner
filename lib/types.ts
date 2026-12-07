@@ -35,6 +35,8 @@ export type Item = {
   pick_rank?: number | null;
   /** Parked on purpose in Someday / Maybe; only counts while the task has no day or block. */
   someday?: boolean;
+  /** Place in "My order" (Review step 4), set by dragging; null until moved. */
+  inbox_sort?: number | null;
   /** How many files are attached (kept by the database). */
   attachment_count?: number;
   done_at: string | null;

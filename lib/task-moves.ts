@@ -78,6 +78,41 @@ export function quickMoves(item: Item): { label: string; patch: TaskPatch }[] {
 
 // --- Delete with Undo ----------------------------------------------------------------------------------
 
+/** Moves several tasks at once, with one Undo for all of them. */
+export async function moveTasks(items: Item[], patch: TaskPatch, message = `Moved ${items.length} to ${describe(patch)}`) {
+  if (!items.length) return true;
+  const keys = Object.keys(patch) as (keyof TaskPatch)[];
+  const before = items.map((item) => [item.id, Object.fromEntries(keys.map((key) => [key, item[key] ?? null])) as TaskPatch] as const);
+  const ok = await mutate(db().from("items").update(patch).in("id", items.map((i) => i.id)));
+  if (ok) notify({ message, undo: () => void Promise.all(before.map(([id, b]) => db().from("items").update(b).eq("id", id))).then(changed) });
+  return ok;
+}
+
+/** Deletes several tasks with one Undo (they disappear now and are removed when the toast closes). */
+export function deleteTasks(items: Item[]) {
+  if (items.length === 1) return deleteTask(items[0]);
+  items.forEach((item) => setPendingDelete(item.id, true));
+  let settled = false;
+  notify({
+    message: `${items.length} tasks deleted`,
+    undo: () => {
+      settled = true;
+      items.forEach((item) => setPendingDelete(item.id, false));
+    },
+    onExpire: () => {
+      if (settled) return;
+      settled = true;
+      void Promise.all(items.map((item) => removeItemFiles(item.id))).then(() => db().from("items").delete().in("id", items.map((i) => i.id))).then(({ error }) => {
+        if (error) {
+          showError(error.message);
+          items.forEach((item) => setPendingDelete(item.id, false));
+        }
+        changed();
+      });
+    },
+  });
+}
+
 export function deleteTask(item: Item) {
   setPendingDelete(item.id, true);
   let settled = false;

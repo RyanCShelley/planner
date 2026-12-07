@@ -9,7 +9,8 @@ import { addDays, today } from "@/lib/dates";
 import { askHelm, fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import { WeekPlanner } from "@/components/week-planner";
 import { Scorecard } from "@/components/review-scorecard";
-import { deleteTask, INBOX, isInbox, isSomeday, moveTask, onDay, SOMEDAY } from "@/lib/task-moves";
+import { ProcessInbox } from "@/components/process-inbox";
+import { deleteTask, INBOX, isInbox, isSomeday, moveTask, onDay } from "@/lib/task-moves";
 import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
 
 const STEPS = [
@@ -319,46 +320,7 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 4 && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xl font-semibold text-[var(--navy)]">4. Process Inbox</h2>
-                <Link href="/inbox" className="text-xs font-medium text-[var(--primary)]">
-                  Open Inbox →
-                </Link>
-              </div>
-              <p className="text-sm text-[var(--muted)]">Decide each one: plan it for next week, park it in Someday / Maybe, or let it go.</p>
-              {inboxItems.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">Inbox is clear.</p>
-              ) : (
-                inboxItems.map((i) => (
-                  <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] px-4 py-3 text-sm">
-                    <div className="min-w-0 font-medium text-[var(--navy)]">{i.title}</div>
-                    <div className="flex gap-1.5">
-                      <button
-                        onClick={() => moveTask(i, onDay(nextMon), "Planned for next week")}
-                        className="rounded-lg bg-[var(--primary)] px-3 py-1 text-xs font-medium text-white"
-                      >
-                        Next Week
-                      </button>
-                      <button
-                        onClick={() => moveTask(i, SOMEDAY)}
-                        className="rounded-lg border border-[var(--line)] px-3 py-1 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
-                      >
-                        Someday
-                      </button>
-                      <button
-                        onClick={() => deleteTask(i)}
-                        className="rounded-lg border border-[var(--line)] px-2.5 py-1 text-xs text-[var(--danger)]"
-                      >
-                        Discard
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
+          {step === 4 && <ProcessInbox items={inboxItems} areas={areas} nextMon={nextMon} />}
 
           {step === 5 && (
             <div className="space-y-4">
