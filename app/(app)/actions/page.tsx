@@ -10,7 +10,8 @@ import { TodaySummary } from "@/components/today-summary";
 import { WorkBrief } from "@/components/work-brief";
 import { DaySwitcher, dayHeading } from "@/components/day-switcher";
 import { Segmented } from "@/components/ui/segmented";
-import { Moon, Plus, Sparkles, Sun } from "lucide-react";
+import { ListChecks, Moon, Plus, Sparkles, Sun } from "lucide-react";
+import { MoveSeveralBar } from "@/components/move-several";
 import { CloseDay, dropOutOfThree, TodayThree } from "@/components/today-three";
 import { TodayDisciplines } from "@/components/disciplines";
 import { db, mutate, openAskHelm, useAreas, useDayPicks, useItems } from "@/lib/data";
@@ -27,6 +28,19 @@ export default function TodayPage() {
   const [openItem, setOpenItem] = useState<Item | null>(null);
   const [groupMode, setGroupMode] = useGroupMode("today");
   const [closing, setClosing] = useState(false);
+  // Select several tasks and move them together (to tomorrow, next week, a picked day…).
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const toggleSelected = (id: string) => setSelected((s) => {
+    const next = new Set(s);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
   // The page can show another day, so a task can be pulled forward when today's list runs out.
   const [day, setDay] = useState(t);
   const isToday = day === t;
@@ -76,6 +90,14 @@ export default function TodayPage() {
   const timed = dayItems.filter((item) => item.due_time).sort((a, b) => a.due_time!.localeCompare(b.due_time!));
   const anytime = dayItems.filter((item) => !item.due_time);
   const pullToToday = (item: Item) => moveTask(item, onDay(t), "Moved to Today");
+  const selectable = isToday ? [...overdue, ...todayItems] : dayItems;
+  const picked = selectable.filter((i) => selected.has(i.id));
+  const selectButton = selectable.length > 1 && (
+    <button type="button" aria-pressed={selecting} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+      className={`inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-sm font-medium hover:bg-primary-soft ${selecting ? "bg-primary-soft text-primary" : "text-primary"}`}>
+      <ListChecks className="size-4" aria-hidden="true" />{selecting ? "Done" : "Select"}
+    </button>
+  );
   const sections = !isToday ? (
     groupMode === "area" || past ? [{ label: past ? "Not done" : "Planned", tasks: [...timed, ...anytime] }]
       : [{ label: "Timed", tasks: timed }, { label: "Anytime", tasks: anytime }]
@@ -115,7 +137,7 @@ export default function TodayPage() {
           </div>
         </div>
 
-        <div id="today-tasks" {...todayDrop.props} className={`${mobileTab === "tasks" ? "block" : "hidden"} flex-1 overflow-y-auto px-4 pb-6 pt-3 md:px-6 lg:block data-[drop-over]:bg-primary-soft/50`}>
+        <div id="today-tasks" {...todayDrop.props} className={`${mobileTab === "tasks" ? "block" : "hidden"} flex-1 overflow-y-auto px-4 pt-3 md:px-6 lg:block data-[drop-over]:bg-primary-soft/50 ${selecting ? "pb-44" : "pb-6"}`}>
           <form
             onSubmit={addQuickTask}
             className="mb-5 hidden h-11 items-center gap-2.5 rounded-[var(--radius-control)] border border-line bg-white px-3 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 lg:flex"
@@ -137,6 +159,7 @@ export default function TodayPage() {
                   onClick={() => openAskHelm("Help me plan my tasks for today.")}><Sparkles className="size-4" aria-hidden="true" />Plan today with Helm</button>
               ) : <span />}
               <div className="flex items-center gap-2">
+                {selectButton}
                 <button type="button" onClick={() => setClosing(true)}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-sm font-medium text-primary hover:bg-primary-soft">
                   <Moon className="size-4" aria-hidden="true" />Close the day
@@ -144,7 +167,7 @@ export default function TodayPage() {
                 <GroupToggle mode={groupMode} onChange={setGroupMode} />
               </div>
             </div>}
-            {!isToday && dayItems.length > 0 && <div className="flex justify-end"><GroupToggle mode={groupMode} onChange={setGroupMode} /></div>}
+            {!isToday && dayItems.length > 0 && <div className="flex justify-end gap-2">{selectButton}<GroupToggle mode={groupMode} onChange={setGroupMode} /></div>}
             {isToday && <TodayDisciplines />}
             {isToday && <TodayThree day={t} picks={picks} candidates={[...overdue, ...todayItems]} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} />}
             {/* Grouped by area, today's tasks stay in time order (timed first) so the day can still be planned. */}
@@ -155,6 +178,7 @@ export default function TodayPage() {
                   <span className="text-xs text-muted">{fmtTotalMin(tasks)}</span>
                 </div>
                 <ItemList items={tasks} areas={areas} onOpen={setOpenItem} showDate={label === "Overdue"}
+                  select={selecting ? { selected, toggle: toggleSelected } : undefined}
                   activeId={openItem?.id} grouped={groupMode === "area" && label !== "Overdue"}
                   {...(!isToday ? { scheduleLabel: "Today", scheduleIcon: Sun, onSchedule: pullToToday }
                     : label === "Overdue" ? { scheduleLabel: "Next week", onSchedule: (item: Item) => mutate(db().from("items").update({
@@ -173,6 +197,7 @@ export default function TodayPage() {
       <DayCalendar onOpenItem={setOpenItem} anchor={day}
         className={`${mobileTab === "calendar" ? "flex" : "hidden"} h-[calc(100dvh-330px)] min-h-[460px] bg-white lg:flex lg:h-full lg:min-h-0`} />
 
+      {selecting && <MoveSeveralBar picked={picked} all={selectable} onSelectAll={() => setSelected(new Set(selectable.map((i) => i.id)))} onDone={stopSelecting} />}
       <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
       <CloseDay day={t} open={closing} items={[...openPicks, ...overdue, ...todayItems]} onClose={() => {
         setClosing(false);
