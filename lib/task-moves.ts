@@ -14,7 +14,12 @@ import { windowLabel } from "./when";
  * and a delete waits for the toast to close before it reaches the database.
  */
 
-export type TaskPatch = Partial<Pick<Item, "due_date" | "due_time" | "block_id" | "area_id" | "someday" | "due_window">>;
+export type TaskPatch = Partial<Pick<Item, "due_date" | "due_time" | "block_id" | "area_id" | "someday" | "due_window" | "parent_id">>;
+
+const SCHEDULE_KEYS = ["due_date", "due_time", "block_id", "someday", "due_window"] as const;
+/** A subtask moved on its own leaves its main task (otherwise the main task's next move would pull it back). */
+const unstackIfMoved = (item: Item, patch: TaskPatch): TaskPatch =>
+  item.parent_id && SCHEDULE_KEYS.some((key) => key in patch) ? { ...patch, parent_id: null } : patch;
 
 // --- Action toast ("Moved to Inbox · Undo") ---------------------------------------------------------
 
@@ -54,7 +59,8 @@ export function describe(patch: TaskPatch) {
 const sameTime = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").slice(0, 5) === (b ?? "").slice(0, 5);
 
 /** Apply a move, then offer Undo. Returns false when the write failed. */
-export async function moveTask(item: Item, patch: TaskPatch, message = `Moved to ${describe(patch)}`) {
+export async function moveTask(item: Item, given: TaskPatch, message = `Moved to ${describe(given)}`) {
+  const patch = unstackIfMoved(item, given);
   const keys = Object.keys(patch) as (keyof TaskPatch)[];
   const unchanged = keys.every((key) => key === "due_time" ? sameTime(item[key], patch[key]) : (item[key] ?? null) === (patch[key] ?? null));
   if (unchanged) return true;
@@ -76,10 +82,37 @@ export function quickMoves(item: Item): { label: string; patch: TaskPatch }[] {
   ];
 }
 
+// --- Stacking (subtasks) ------------------------------------------------------------------------------
+
+/** Main tasks take subtasks; a subtask, or a task that already has subtasks, can't go under another. */
+export const canStack = (item: Item, main: Item, hasSubtasks = false) =>
+  item.id !== main.id && !main.parent_id && !main.done_at && !item.done_at && !hasSubtasks && item.parent_id !== main.id;
+
+/** Stack a task under a main task: it takes the main task's day, time and slot. Undo puts it back. */
+export async function stackTask(item: Item, main: Item) {
+  const before: TaskPatch = { parent_id: item.parent_id ?? null, due_date: item.due_date, due_time: item.due_time, block_id: item.block_id,
+    someday: !!item.someday, due_window: item.due_window ?? null };
+  const ok = await mutate(db().from("items").update({ parent_id: main.id }).eq("id", item.id));
+  if (ok) notify({ message: `Stacked under ${main.title}`, undo: () => void mutate(db().from("items").update(before).eq("id", item.id)) });
+  return ok;
+}
+
+/** Take a subtask out from under its main task; it stays where it is. */
+export async function unstackTask(item: Item) {
+  const main = item.parent_id;
+  const ok = await mutate(db().from("items").update({ parent_id: null }).eq("id", item.id));
+  if (ok && main) notify({ message: "Unstacked", undo: () => void mutate(db().from("items").update({ parent_id: main }).eq("id", item.id)) });
+  return ok;
+}
+
 // --- Delete with Undo ----------------------------------------------------------------------------------
 
 /** Moves several tasks at once, with one Undo for all of them. */
-export async function moveTasks(items: Item[], patch: TaskPatch, message = `Moved ${items.length} to ${describe(patch)}`) {
+export async function moveTasks(picked: Item[], given: TaskPatch, message = `Moved ${picked.length} to ${describe(given)}`) {
+  // Subtasks whose main task moves too go along with it; any other subtask leaves its main task.
+  const ids = new Set(picked.map((i) => i.id));
+  const items = picked.filter((i) => !(i.parent_id && ids.has(i.parent_id)));
+  const patch = items.some((i) => i.parent_id) ? unstackIfMoved(items.find((i) => i.parent_id)!, given) : given;
   if (!items.length) return true;
   const keys = Object.keys(patch) as (keyof TaskPatch)[];
   const before = items.map((item) => [item.id, Object.fromEntries(keys.map((key) => [key, item[key] ?? null])) as TaskPatch] as const);
@@ -143,6 +176,10 @@ export const TASK_MIME = "application/x-helm-task";
 
 let dragged: Item | null = null;
 let draggedFrom: Element | null = null;
+let touchFrom: Element | null = null;
+
+/** The task being dragged was picked up from a list row (not a calendar chip or slot). */
+export const dragFromRow = () => !!(draggedFrom ?? touchFrom)?.closest("[data-task-row]");
 
 /** Props for a draggable task (row or calendar chip). */
 export function taskDragProps(item: Item, enabled = true) {
@@ -181,8 +218,11 @@ export function taskDropHandlers(on: {
   over?: (event: React.DragEvent) => void;
   leave?: () => void;
   ignoreOwn?: IgnoreOwn;
+  /** Only these tasks are taken here; any other passes through to the element underneath. */
+  accepts?: (item: Item) => boolean;
 }) {
-  const own = (event: React.DragEvent) => ignores(on.ignoreOwn, dragged) && !!draggedFrom && event.currentTarget.contains(draggedFrom);
+  const own = (event: React.DragEvent) => (ignores(on.ignoreOwn, dragged) && !!draggedFrom && event.currentTarget.contains(draggedFrom))
+    || (!!on.accepts && !!dragged && !on.accepts(dragged));
   return {
     onDragOver: (event: React.DragEvent) => {
       if (!isTaskDrag(event) || own(event)) return;
@@ -212,10 +252,10 @@ export function taskDropHandlers(on: {
  * Makes an element accept dropped tasks; `over` is true while a task hovers it, for highlighting.
  * With `touch`, it also takes tasks dragged by a long press on a touch screen (see startTouchDrag).
  */
-export function useTaskDrop(onDrop: DropFn, { ignoreOwn = false, touch = false }: { ignoreOwn?: IgnoreOwn; touch?: boolean } = {}) {
+export function useTaskDrop(onDrop: DropFn, { ignoreOwn = false, touch = false, accepts }: { ignoreOwn?: IgnoreOwn; touch?: boolean; accepts?: (item: Item) => boolean } = {}) {
   const [over, setOver] = useState(false);
-  const latest = useRef({ onDrop, ignoreOwn });
-  latest.current = { onDrop, ignoreOwn };
+  const latest = useRef({ onDrop, ignoreOwn, accepts });
+  latest.current = { onDrop, ignoreOwn, accepts };
   useEffect(() => {
     if (!over) return;
     const clear = () => setOver(false);
@@ -226,26 +266,27 @@ export function useTaskDrop(onDrop: DropFn, { ignoreOwn = false, touch = false }
       window.removeEventListener("drop", clear);
     };
   }, [over]);
-  const ref = useTouchTarget((item, at) => latest.current.onDrop(item, at), { ignores: (item) => ignores(latest.current.ignoreOwn, item), setOver });
+  const ref = useTouchTarget((item, at) => latest.current.onDrop(item, at), {
+    ignores: (item) => ignores(latest.current.ignoreOwn, item), accepts: (item) => latest.current.accepts?.(item) ?? true, setOver });
   return {
     over,
     props: {
       "data-drop-over": over ? "true" : undefined,
       ...(touch ? { ref } : {}),
-      ...taskDropHandlers({ drop: onDrop, over: () => setOver(true), leave: () => setOver(false), ignoreOwn }),
+      ...taskDropHandlers({ drop: onDrop, over: () => setOver(true), leave: () => setOver(false), ignoreOwn, accepts }),
     },
   };
 }
 
 // --- Drag and drop (touch: long press, then drag) ----------------------------------------------------
 
-type TouchTarget = { drop: DropFn; ignores: (item: Item) => boolean; setOver: (over: boolean) => void; move?: (at: DropAt) => void };
+type TouchTarget = { drop: DropFn; ignores: (item: Item) => boolean; accepts: (item: Item) => boolean; setOver: (over: boolean) => void; move?: (at: DropAt) => void };
 
 /**
  * A ref that makes an element take tasks dragged by touch. `move` hears where the finger is while it
  * carries a task over the element (for a time hint); handlers may change between renders.
  */
-export function useTouchTarget(onDrop: DropFn, opts: { ignores?: (item: Item) => boolean; setOver?: (over: boolean) => void; move?: (at: DropAt) => void } = {}) {
+export function useTouchTarget(onDrop: DropFn, opts: { ignores?: (item: Item) => boolean; accepts?: (item: Item) => boolean; setOver?: (over: boolean) => void; move?: (at: DropAt) => void } = {}) {
   const latest = useRef({ onDrop, opts });
   latest.current = { onDrop, opts };
   return useCallback((el: HTMLElement | null) => {
@@ -253,6 +294,7 @@ export function useTouchTarget(onDrop: DropFn, opts: { ignores?: (item: Item) =>
     touchTargets.set(el, {
       drop: (item, at) => latest.current.onDrop(item, at),
       ignores: (item) => latest.current.opts.ignores?.(item) ?? false,
+      accepts: (item) => latest.current.opts.accepts?.(item) ?? true,
       setOver: (over) => latest.current.opts.setOver?.(over),
       move: (at) => latest.current.opts.move?.(at),
     });
@@ -268,7 +310,7 @@ export const touchDragAvailable = () => touchTargets.size > 0;
 function touchTargetAt(x: number, y: number, item: Item, from: Element) {
   for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
     const target = touchTargets.get(el);
-    if (target && !(target.ignores(item) && el.contains(from))) return { el, target, under: document.elementFromPoint(x, y) };
+    if (target && target.accepts(item) && !(target.ignores(item) && el.contains(from))) return { el, target, under: document.elementFromPoint(x, y) };
   }
   return null;
 }
@@ -296,6 +338,7 @@ export function startTouchDrag(item: Item, from: HTMLElement, x: number, y: numb
   document.body.appendChild(ghost);
   document.body.dataset.taskDrag = "true";
   from.dataset.touchDragging = "true";
+  touchFrom = from;
   const box = scroller(from);
   let point = { x, y };
   let current: { el: Element; target: TouchTarget } | null = null;
@@ -343,6 +386,7 @@ export function startTouchDrag(item: Item, from: HTMLElement, x: number, y: numb
     current?.target.setOver(false);
     current = null;
     if (hit) hit.target.drop(item, { target: hit.under, x: point.x, y: point.y });
+    touchFrom = null;
   };
   const end = finish(true);
   const cancel = finish(false);

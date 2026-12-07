@@ -215,7 +215,7 @@ export default function InboxPage() {
       <div {...(showAll ? {} : inboxDrop.props)} aria-label="Inbox tasks"
         className="rounded-xl data-[drop-over]:outline-2 data-[drop-over]:outline-offset-4 data-[drop-over]:outline-dashed data-[drop-over]:outline-primary">
       {loading ? <p role="status" className="text-sm text-muted">Loading tasks…</p> : (
-        <ItemList items={items} areas={areas} onOpen={setEditing} activeId={editing?.id} grouped={groupMode === "area"}
+        <ItemList items={items} areas={areas} onOpen={setEditing} activeId={editing?.id} grouped={groupMode === "area"} stackable
           empty={showAll ? "No open tasks." : "Inbox is empty."} />
       )}
       </div>

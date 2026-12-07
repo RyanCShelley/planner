@@ -154,7 +154,7 @@ export default function TodayPage() {
                   <h2 className={`text-[15px] font-semibold ${label === "Overdue" || label === "Not done" ? "text-danger" : "text-navy"}`}>{label}</h2>
                   <span className="text-xs text-muted">{fmtTotalMin(tasks)}</span>
                 </div>
-                <ItemList items={tasks} areas={areas} onOpen={setOpenItem} showDate={label === "Overdue"}
+                <ItemList items={tasks} areas={areas} onOpen={setOpenItem} showDate={label === "Overdue"} stackable stackFilter={(dragged: Item) => !pickIds.has(dragged.id)}
                   activeId={openItem?.id} grouped={groupMode === "area" && label !== "Overdue"}
                   {...(!isToday ? { scheduleLabel: "Today", scheduleIcon: Sun, onSchedule: pullToToday }
                     : label === "Overdue" ? { scheduleLabel: "Next week", onSchedule: (item: Item) => mutate(db().from("items").update({

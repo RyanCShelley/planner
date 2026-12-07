@@ -173,7 +173,7 @@ export default function AreaPage() {
       <section className="space-y-2">
         <h2 className="text-sm font-medium text-muted/70">Everything else</h2>
         <QuickAdd areaId={id} />
-        <ItemList items={items.filter((i) => !i.goal_id)} areas={areas} onOpen={setOpen} empty="No open actions in this area." />
+        <ItemList items={items.filter((i) => !i.goal_id)} areas={areas} onOpen={setOpen} stackable empty="No open actions in this area." />
       </section>
 
       </div>

@@ -1126,5 +1126,73 @@ begin
 end $$;
 reset role;
 
+-- Subtasks (0041): a stacked task follows its main task's schedule, one level only, finishing the main task
+-- finishes (and logs) its open subtasks, undo reopens them, and you can't stack under someone else's task.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  main uuid; sub uuid; other uuid; extra uuid; r public.items; n int;
+begin
+  insert into public.items (title, due_date, est_min) values ('GEO tool update', '2026-12-09', 30) returning id into main;
+  insert into public.items (title, due_date) values ('Edit AI visibility tool video', '2026-12-07') returning id into sub;
+  insert into public.items (title) values ('Loose task') returning id into other;
+  update public.items set parent_id = main where id = sub returning * into r;
+  if r.due_date <> '2026-12-09' then raise exception 'stacked task kept its own day: %', r.due_date; end if;
+
+  update public.items set due_date = '2026-12-10', due_time = '14:30' where id = main;
+  select * into r from public.items where id = sub;
+  if r.due_date <> '2026-12-10' or r.due_time <> '14:30' then raise exception 'subtask did not follow its main task'; end if;
+
+  begin
+    update public.items set parent_id = sub where id = other;
+    raise exception 'stacked under a subtask';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    update public.items set parent_id = other where id = main;
+    raise exception 'a main task with subtasks became a subtask';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    update public.items set parent_id = main where id = main;
+    raise exception 'a task stacked under itself';
+  exception when check_violation or invalid_parameter_value then null;
+  end;
+
+  insert into public.items (title, parent_id) values ('Already done one', main) returning id into extra;
+  update public.items set done_at = '2026-12-01' where id = extra;
+  select updated_at into r.updated_at from public.items where id = main;
+  perform public.finish_item(main, r.updated_at, null);
+  select * into r from public.items where id = sub;
+  if r.done_at is null then raise exception 'finishing the main task left its subtask open'; end if;
+  select count(*) into n from public.item_completions where item_id = sub;
+  if n <> 1 then raise exception 'subtask completion logged % times', n; end if;
+
+  perform public.undo_item_completion(main);
+  select * into r from public.items where id = sub;
+  if r.done_at is not null then raise exception 'undo left the subtask done'; end if;
+  if (select done_at from public.items where id = extra) is null then raise exception 'undo reopened a subtask finished earlier'; end if;
+  select count(*) into n from public.item_completions where item_id = sub;
+  if n <> 0 then raise exception 'undo kept % subtask completions', n; end if;
+
+  delete from public.items where id = main;
+  select * into r from public.items where id = sub;
+  if r.parent_id is not null or r.due_date <> '2026-12-10' then raise exception 'deleting the main task lost its subtask'; end if;
+  perform set_config('test.stack_main', other::text, true);
+end $$;
+reset role;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+begin
+  begin
+    insert into public.items (title, parent_id) values ('Sneaky', current_setting('test.stack_main')::uuid);
+    raise exception 'stacked under another user''s task';
+  exception when foreign_key_violation then null;
+  end;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

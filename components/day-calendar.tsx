@@ -393,10 +393,12 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
         list.push({ kind: "block", id: b.id, title: b.name, startMin, endMin, block: b });
       }
       // Timed tasks (not batched into a slot) sit on the grid too, so a dropped task stays where it landed.
+      // A stacked subtask rides on its main task's block, which is as long as the whole stack.
       for (const item of items) {
-        if (item.done_at || item.block_id || item.due_date !== d || !item.due_time) continue;
+        if (item.done_at || item.block_id || item.due_date !== d || !item.due_time || item.parent_id) continue;
+        const subMin = items.reduce((sum, s) => sum + (s.parent_id === item.id && !s.done_at ? (s.est_min ?? 0) : 0), 0);
         const startMin = hhmmToMin(item.due_time.slice(0, 5));
-        const endMin = Math.min(24 * 60, startMin + Math.max(15, item.est_min ?? 30));
+        const endMin = Math.min(24 * 60, startMin + Math.max(15, (item.est_min ?? 30) + subMin));
         list.push({ kind: "task", id: `task-${item.id}`, title: item.title, startMin, endMin, item });
       }
       // The item being dragged, drawn where it would land.
@@ -785,7 +787,7 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
                     ? setOpenGcal({ event: entry.event, dayIso: day, startMin: entry.startMin, endMin: entry.endMin })
                     : setOpenBlock(entry.block),
                 }]),
-                ...items.filter((item) => item.due_date === day && item.due_time).map((item) => ({
+                ...items.filter((item) => item.due_date === day && item.due_time && !item.parent_id).map((item) => ({
                   key: item.id, title: item.title, minute: hhmmToMin(item.due_time!.slice(0, 5)), type: "Task",
                   open: () => onOpenItem(item),
                 })),

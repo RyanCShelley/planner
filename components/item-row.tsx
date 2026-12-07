@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CalendarClock, CalendarDays, MoreHorizontal, Paperclip, Trash2, type LucideIcon } from "lucide-react";
 import type { Area, AreaRole, Goal, Item } from "@/lib/types";
-import { deleteTask, moveTask, quickMoves, startTouchDrag, taskDragProps, touchDragAvailable } from "@/lib/task-moves";
+import { canStack, deleteTask, dragFromRow, moveTask, quickMoves, stackTask, startTouchDrag, taskDragProps, touchDragAvailable, unstackTask, useTaskDrop } from "@/lib/task-moves";
 import { whenOf, windowLabel } from "@/lib/when";
 import { SchedulePicker } from "./schedule-picker";
 import { useFinePointer, useTouch } from "@/lib/use-media-query";
@@ -29,11 +29,25 @@ type RowProps = {
   hideArea?: boolean;
   /** The goal this task serves, shown on a second line. */
   goal?: Goal;
+  /** Drop another task on this row to stack it under this one (Loom, 2026-12-07). */
+  stackable?: boolean;
+  /** Which dragged tasks may be stacked here (Today leaves Today's three out, so a pick can be dragged back to the list). */
+  stackFilter?: (item: Item) => boolean;
+  /** Whether a task has subtasks (those can't be stacked under another). */
+  hasSubtasks?: (id: string) => boolean;
+  /** Drawn indented under its main task. */
+  sub?: boolean;
+  /** Open subtasks under this main task, for the count. */
+  subCount?: number;
   /** The role within the area this task serves, shown in the area pill. */
   role?: AreaRole;
 };
 
-export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", scheduleIcon: ScheduleIcon, showDate = true, activeId, hideArea, goal, role }: RowProps) {
+export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", scheduleIcon: ScheduleIcon, activeId, hideArea, goal, role,
+  stackable, stackFilter, hasSubtasks, sub, subCount = 0, showDate: showDateProp = true }: RowProps) {
+  // A subtask rides on its main task's day and time, so its row doesn't repeat them.
+  const showDate = showDateProp && !sub;
+  const showTime = !sub;
   const [busy, setBusy] = useState<"complete" | "schedule" | null>(null);
   const metadataId = useId();
   const itemArea = areas.find((candidate) => candidate.id === item.area_id);
@@ -41,7 +55,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
   const active = activeId === item.id;
   const goalArea = goal && areas.find((candidate) => candidate.id === goal.area_id);
   const overdue = !item.done_at && item.due_date && item.due_date < today();
-  const hasMetadata = !!(item.chunk || item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must || item.attachment_count);
+  const hasMetadata = !!(subCount || item.chunk || item.done_at || (showTime && item.due_time) || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must || item.attachment_count);
 
   async function act(kind: "complete" | "schedule", action: () => Promise<unknown>) {
     if (busy) return;
@@ -67,9 +81,16 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
     hold: (x, y, row) => startTouchDrag(item, row, x, y),
   });
 
+  // Drop a task on this row (Mac drag, or iPhone hold-and-drag) to stack it under this one.
+  const stackOn = !!stackable && movable && !item.parent_id;
+  // Only a row dragged from a list stacks; a calendar chip dropped on the list still just moves there.
+  const accepts = (dropped: Item) => dragFromRow() && canStack(dropped, item, hasSubtasks?.(dropped.id)) && (stackFilter?.(dropped) ?? true);
+  const stack = useTaskDrop((dropped) => void stackTask(dropped, item), { ignoreOwn: true, touch: stackOn, accepts });
+  const stackProps = stackOn ? stack.props : {};
+
   return (
-    <li aria-current={active ? "true" : undefined} {...taskDragProps(item, movable && fine)} data-task-row={item.id}
-      className={`relative first:rounded-t-xl last:rounded-b-xl data-[touch-dragging]:opacity-40 ${dx ? "overflow-hidden" : ""} ${movable && fine ? "cursor-grab active:cursor-grabbing" : ""} ${movable && touch ? "select-none [-webkit-touch-callout:none]" : ""}`}>
+    <li aria-current={active ? "true" : undefined} {...taskDragProps(item, movable && fine)} data-task-row={item.id} {...stackProps}
+      className={`relative first:rounded-t-xl last:rounded-b-xl data-[touch-dragging]:opacity-40 data-[drop-over]:z-10 data-[drop-over]:bg-primary-soft data-[drop-over]:shadow-[inset_0_0_0_2px_var(--primary)] ${sub ? "pl-6 sm:pl-8" : ""} ${dx ? "overflow-hidden" : ""} ${movable && fine ? "cursor-grab active:cursor-grabbing" : ""} ${movable && touch ? "select-none [-webkit-touch-callout:none]" : ""}`}>
       {dx !== 0 && (
         <div aria-hidden="true" className={`absolute inset-0 flex items-center px-5 text-sm font-semibold text-white ${dx > 0 ? "justify-start bg-primary" : "justify-end bg-danger"}`}>
           {dx > 0
@@ -79,6 +100,10 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
       )}
       <div {...swipeProps} style={dx ? { transform: `translateX(${dx}px)` } : undefined}
         className={`group relative flex min-h-11 touch-pan-y items-center gap-1 px-1 sm:px-2 md:min-h-10 ${dx ? (active ? "" : "bg-surface") : "transition-transform"} ${active ? "bg-primary-soft shadow-[inset_3px_0_0_var(--primary)]" : "hover:bg-surface-muted/60"}`}>
+      {sub && <span aria-hidden="true" className="absolute left-3 top-0 h-1/2 w-2 rounded-bl-md border-b border-l border-line-strong sm:left-4" />}
+      {stack.over && stackOn && (
+        <span className="pointer-events-none absolute -top-2.5 right-3 z-10 rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-white">Stack under this</span>
+      )}
       <label className="grid size-11 shrink-0 cursor-pointer place-items-center md:size-9">
         <input
           type="checkbox"
@@ -109,6 +134,9 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
             {hasMetadata && (
               <span id={metadataId} className="flex min-w-0 items-center gap-2 whitespace-nowrap">
                 {item.must && <span className="sr-only">Must do</span>}
+                {subCount > 0 && (
+                  <span className="rounded-md bg-primary-soft px-1.5 py-0.5 text-[11px] font-medium text-primary">{subCount} {subCount === 1 ? "subtask" : "subtasks"}</span>
+                )}
                 {item.chunk && (
                   <span title={`Chunk: ${item.chunk}`} className="min-w-0 max-w-28 truncate rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-navy">
                     <span className="sr-only">Chunk: </span>{item.chunk}
@@ -116,7 +144,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
                 )}
                 {item.done_at && <span>Completed · {dayLabel(toISO(new Date(item.done_at)))}</span>}
                 {showDate && !item.done_at && item.due_date && <span className={overdue ? "font-medium text-danger" : ""}>{item.due_window ? windowLabel(item.due_window, item.due_date) : dayLabel(item.due_date)}</span>}
-                {!item.done_at && item.due_time && <span className="font-semibold text-primary">{fmtTime(toHours(item.due_time))}</span>}
+                {showTime && !item.done_at && item.due_time && <span className="font-semibold text-primary">{fmtTime(toHours(item.due_time))}</span>}
                 {item.est_min ? <span>{fmtLen(item.est_min)}</span> : null}
                 {item.repeat !== "never" && <span title="Repeats"><span aria-hidden="true">↻</span><span className="sr-only">Repeats</span></span>}
                 {item.attachment_count ? (
@@ -270,6 +298,9 @@ function RowMenu({ item }: { item: Item }) {
             items[(index + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
           }}
           className="absolute right-0 top-full z-30 mt-1 grid min-w-44 rounded-[var(--radius-card)] border border-line bg-white p-1 shadow-[0_12px_32px_rgba(11,36,54,0.14)]">
+          {item.parent_id && (
+            <button type="button" role="menuitem" className={menuItem} onClick={() => pick(() => void unstackTask(item))}>Unstack</button>
+          )}
           {quickMoves(item).map(({ label, patch }) => (
             <button key={label} type="button" role="menuitem" className={menuItem}
               onClick={() => pick(() => void moveTask(item, patch))}>{label}</button>
@@ -339,9 +370,12 @@ function ScheduleSheet({ item, onClose }: { item: Item; onClose: () => void }) {
   );
 }
 
-export function ItemList({ items, empty, grouped, ...row }: {
+export function ItemList({ items, empty, grouped, stackable, stackFilter, ...row }: {
   items: Item[];
   empty?: string;
+  /** Rows take dropped tasks as subtasks; subtasks show indented under their main task either way. */
+  stackable?: boolean;
+  stackFilter?: (item: Item) => boolean;
   /** Show area headings (icon, color, name) with an Unassigned group last. */
   grouped?: boolean;
 } & Omit<RowProps, "item" | "hideArea" | "goal">) {
@@ -349,17 +383,30 @@ export function ItemList({ items, empty, grouped, ...row }: {
   const goalOf = (item: Item) => (item.goal_id ? goals.find((goal) => goal.id === item.goal_id) : undefined);
   const { roles } = useAreaRoles();
   const roleOf = (item: Item) => (item.role_id ? roles.find((role) => role.id === item.role_id) : undefined);
+  // Subtasks sit under their main task when it is in this list; elsewhere they show on their own.
+  const ids = new Set(items.map((i) => i.id));
+  const subsOf = new Map<string, Item[]>();
+  for (const i of items) if (i.parent_id && ids.has(i.parent_id)) subsOf.set(i.parent_id, [...(subsOf.get(i.parent_id) ?? []), i]);
+  const tops = items.filter((i) => !(i.parent_id && ids.has(i.parent_id)));
+  const hasSubtasks = (id: string) => subsOf.has(id) || items.some((i) => i.parent_id === id);
+  const rows = (list: Item[], hide?: boolean) => list.flatMap((item) => [
+    <ItemRow key={item.id} item={item} goal={goalOf(item)} role={roleOf(item)} {...row} hideArea={hide}
+      stackable={stackable} stackFilter={stackFilter} hasSubtasks={hasSubtasks} subCount={(subsOf.get(item.id) ?? []).filter((s) => !s.done_at).length} />,
+    ...(subsOf.get(item.id) ?? []).map((s) => (
+      <ItemRow key={s.id} item={s} goal={goalOf(s)} role={roleOf(s)} {...row} hideArea={hide} sub />
+    )),
+  ]);
   if (!items.length) return <p className="px-1 py-6 text-sm text-muted">{empty ?? "Nothing here."}</p>;
   if (grouped) return (
     <div className="space-y-4">
-      {groupByArea(items, row.areas).map(({ key, area, items: groupItems }) => (
+      {groupByArea(tops, row.areas).map(({ key, area, items: groupItems }) => (
         <section key={key} aria-label={area?.name ?? "Unassigned"} className="space-y-1.5">
           <h3 className="flex items-center justify-between gap-2 px-1">
             {area ? <AreaBadge area={area} size="md" /> : <span className="text-sm font-medium text-muted">Unassigned</span>}
             <span className="text-xs text-muted">{groupItems.length}</span>
           </h3>
           <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-            {groupItems.map((item) => <ItemRow key={item.id} item={item} goal={goalOf(item)} role={roleOf(item)} {...row} hideArea />)}
+            {rows(groupItems, true)}
           </ul>
         </section>
       ))}
@@ -367,7 +414,7 @@ export function ItemList({ items, empty, grouped, ...row }: {
   );
   return (
     <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-      {items.map((item) => <ItemRow key={item.id} item={item} goal={goalOf(item)} role={roleOf(item)} {...row} />)}
+      {rows(tops)}
     </ul>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
 import { makeDiscipline } from "@/lib/disciplines";
@@ -67,6 +67,16 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
   const { attachments, urls } = useAttachments(item.id);
   const files = useAttachUpload(item.id);
   const [dropping, setDropping] = useState(false);
+  // A subtask names its main task, so it can be unstacked from here (the only way on a phone).
+  const [mainTitle, setMainTitle] = useState<string | null>(null);
+  useEffect(() => {
+    if (!item.parent_id) return;
+    let live = true;
+    void db().from("items").select("title").eq("id", item.parent_id).maybeSingle().then(({ data }) => {
+      if (live) setMainTitle((data as { title: string } | null)?.title ?? null);
+    });
+    return () => void (live = false);
+  }, [item.parent_id]);
 
   // A role belongs to the task's area; linking a goal brings the goal's role when none is set.
   function fitRole(next: Item, prev: Item): Item {
@@ -89,8 +99,12 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
     const { notes, area_id, goal_id, project_id, role_id, due_date, due_time, repeat, repeat_days, must, block_id, est_min } = d;
     const due_window = d.due_window ?? null;
     const someday = !!d.someday;
+    // Re-planning a subtask on its own takes it out from under its main task.
+    const moved = item.parent_id && (due_date !== item.due_date || (due_time ?? "").slice(0, 5) !== (item.due_time ?? "").slice(0, 5)
+      || block_id !== item.block_id || someday !== !!item.someday || due_window !== (item.due_window ?? null));
+    const parent_id = moved ? null : d.parent_id ?? null;
     return mutate(db().from("items").update({
-      title, notes, area_id, goal_id, project_id, role_id, due_date, due_time, due_window, someday, repeat,
+      title, notes, area_id, goal_id, project_id, role_id, due_date, due_time, due_window, someday, parent_id, repeat,
       repeat_days: repeat === "days" ? repeat_days : null,
       must, block_id, est_min: est_min ?? null,
     }).eq("id", d.id));
@@ -213,6 +227,13 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
               className="min-w-0 flex-1 resize-none bg-transparent py-1 text-lg font-semibold leading-7 text-navy outline-none focus-visible:outline-none [field-sizing:content]" />
           </div>
+          {d.parent_id && (
+            <p className="flex flex-wrap items-center gap-x-2 pl-10 text-xs text-muted">
+              <span>Subtask of <span className="font-medium text-navy">{mainTitle ?? "another task"}</span></span>
+              <button type="button" onClick={() => set("parent_id", null)} className="font-medium text-primary hover:underline">Unstack</button>
+            </p>
+          )}
+          {item.parent_id && !d.parent_id && <p className="pl-10 text-xs text-muted">Unstacked. Save to keep it.</p>}
           <div className="pl-10">
             <GoalSection item={d} areas={areas} onChange={(goal_id, project_id, area_id) => change({ goal_id, project_id, area_id })} />
           </div>
