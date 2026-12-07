@@ -31,6 +31,12 @@ export type Item = {
   leverage: string | null; // who or what can help
   priority: number | null;
   must: boolean;
+  /** On the project's Maybe shelf: kept, but out of the plan's order. */
+  maybe?: boolean;
+  /** Place within its chunk in the project's order of operations (1, 2, ...); null until sequenced. */
+  seq?: number | null;
+  /** The action (same project) that has to be done first. */
+  waits_on?: string | null;
   est_min?: number | null;
   /** The day this task was picked as one of Today's three, and its place (1-3). */
   picked_for?: string | null;
@@ -87,7 +93,11 @@ export type Project = {
   status: ProjectStatus;
   /** Shown on the coach link (one private, view-only link for all shared projects). */
   coach_shared?: boolean;
+  /** The approved order of the project's chunks, with Helm's one-line why for each; chunks not listed come after. */
+  chunk_order?: ChunkOrder[];
 };
+
+export type ChunkOrder = { name: string; why?: string };
 
 export type Goal = {
   id: string;

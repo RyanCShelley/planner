@@ -15,7 +15,7 @@ test("edit project actions and attach them to milestones", async ({ page, contex
     { title: staging, chunk: "Build", project_id: project.id, area_id: project.area_id },
   ]);
   await page.goto(`/projects/${project.id}`);
-  const actions = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Project Actions/ }) });
+  const actions = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Massive Action Plan/ }) });
   await expect(actions.getByRole("heading", { name: "Build" })).toBeVisible();
 
   // Click a title and edit it in place.

@@ -1411,6 +1411,146 @@ def ai_chunk(payload: ChunkPayload, token: str = Depends(ai_token)) -> dict:
     return {"chunks": chunks}
 
 
+class SequencePayload(BaseModel):
+    project_id: Annotated[str, Field(max_length=64)]
+
+
+MAX_SEQUENCE_ACTIONS = 40
+
+SEQUENCE_SYSTEM = (
+    "You help someone turn a project's action plan into an order of operations, Tony Robbins RPM style: "
+    "Result (what they want), Purpose (why), Massive Action Plan (what they'll do). A good recipe done out of "
+    "order gives a different result, so sequence matters.\n"
+    "You get the Result, Purpose and the open actions, each with an id like a1 and its current chunk (a label "
+    "grouping related actions; may be empty).\n"
+    "1. Must or Maybe: for every action, verdict \"must\" if doing it directly moves the Result now, \"maybe\" if "
+    "it is nice to have, premature, or redundant. Give one short reason tied to the Result (max 14 words). Be "
+    "honest; most plans have some maybes, but never mark the only path to the Result as maybe.\n"
+    "2. Order of operations: put the must actions into chunks in the order they should happen, and the actions "
+    "inside each chunk in order. Keep existing chunk labels; give an unlabeled action the label of the chunk it "
+    "belongs with, or a new 2-4 word label. Each chunk gets a why: one sentence on why it comes at that point "
+    "(what it unlocks or depends on).\n"
+    "3. Waits on: only where an action truly cannot start until another is done, list {\"id\", \"on\"}. Do not "
+    "chain everything; most actions do not wait on anything.\n"
+    "Also write take: one or two sentences summarizing the Must/Maybe split, and order_note: one sentence on the "
+    "overall order. Use plain words, no hype. Use only the ids given.\n"
+    'Return ONLY valid JSON (no markdown): {"take": string, "order_note": string, '
+    '"verdicts": [{"id": string, "verdict": "must"|"maybe", "why": string}], '
+    '"chunks": [{"name": string, "why": string, "ids": [string]}], "waits": [{"id": string, "on": string}]}.'
+)
+
+
+def parse_sequence(raw: str, actions: list[dict]) -> dict | None:
+    """Check the model's plan against the real actions: unknown ids are dropped and every action lands somewhere.
+
+    `actions` are {key, id, chunk}. Returns ids, not keys. None when the answer is unusable.
+    """
+    try:
+        data = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    by_key = {a["key"]: a for a in actions}
+    verdicts: dict[str, dict] = {}
+    for v in data.get("verdicts") or []:
+        if isinstance(v, dict) and v.get("id") in by_key and v["id"] not in verdicts:
+            verdicts[v["id"]] = {"maybe": v.get("verdict") == "maybe", "why": str(v.get("why") or "").strip()[:160]}
+    if not verdicts:
+        return None
+    placed: set[str] = set()
+    chunks: list[dict] = []
+    for c in data.get("chunks") or []:
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("name") or "").strip()[:80] or "Actions"
+        keys = [k for k in (c.get("ids") or []) if k in by_key and k not in placed and not verdicts.get(k, {}).get("maybe")]
+        placed.update(keys)
+        existing = next((x for x in chunks if x["name"].lower() == name.lower()), None)
+        if existing:
+            existing["keys"] += keys
+        elif keys:
+            chunks.append({"name": name, "why": str(c.get("why") or "").strip()[:200], "keys": keys})
+    # Musts the model forgot to place go after the rest, in their own chunk (or "Other").
+    for a in actions:
+        k = a["key"]
+        verdicts.setdefault(k, {"maybe": False, "why": ""})
+        if k in placed or verdicts[k]["maybe"]:
+            continue
+        name = a["chunk"] or "Other"
+        existing = next((x for x in chunks if x["name"].lower() == name.lower()), None)
+        if existing:
+            existing["keys"].append(k)
+        else:
+            chunks.append({"name": name, "why": "", "keys": [k]})
+        placed.add(k)
+    waits: dict[str, str] = {}
+    for w in data.get("waits") or []:
+        if isinstance(w, dict) and w.get("id") in placed and w.get("on") in placed and w["id"] != w["on"]:
+            waits.setdefault(w["id"], w["on"])
+    # Drop links that would loop.
+    for k in list(waits):
+        seen, cur = {k}, waits.get(k)
+        while cur in waits:
+            if cur in seen:
+                waits.pop(k, None)
+                break
+            seen.add(cur)
+            cur = waits.get(cur)
+    ident = lambda k: by_key[k]["id"]  # noqa: E731
+    return {
+        "take": str(data.get("take") or "").strip()[:400],
+        "order_note": str(data.get("order_note") or "").strip()[:300],
+        "verdicts": [{"id": ident(k), **v} for k, v in verdicts.items()],
+        "chunks": [{"name": c["name"], "why": c["why"], "ids": [ident(k) for k in c["keys"]]} for c in chunks],
+        "waits": [{"id": ident(k), "on": ident(o)} for k, o in waits.items()],
+    }
+
+
+@app.post("/api/ai/sequence")
+def ai_sequence(payload: SequencePayload, token: str = Depends(ai_token)) -> dict:
+    """One bounded call: propose Must/Maybe, an order of operations and waits-on for a project's open actions.
+
+    Advisory only; nothing is saved until the person approves it in the app (apply_sequence).
+    """
+    with rest(token) as c:
+        pr = c.get("/projects", params={"id": f"eq.{payload.project_id}", "select": "title,purpose"})
+        pr.raise_for_status()
+        if not pr.json():
+            raise HTTPException(404, "Project not found")
+        project = pr.json()[0]
+        g = c.get("/goals", params={"project_id": f"eq.{payload.project_id}", "select": "goal,purpose", "limit": "1"})
+        g.raise_for_status()
+        goal = (g.json() or [{}])[0]
+        it = c.get("/items", params={
+            "project_id": f"eq.{payload.project_id}", "done_at": "is.null",
+            "select": "id,title,notes,chunk", "order": "chunk.nullslast,seq.nullslast,created_at",
+            "limit": str(MAX_SEQUENCE_ACTIONS),
+        })
+        it.raise_for_status()
+        rows = it.json()
+        guidance = user_guidance(c)
+    if not rows:
+        return {"take": "", "order_note": "", "verdicts": [], "chunks": [], "waits": []}
+    actions = [{"key": f"a{n + 1}", "id": r["id"], "chunk": r.get("chunk") or ""} for n, r in enumerate(rows)]
+    lines = []
+    for a, r in zip(actions, rows):
+        note = (r.get("notes") or "").strip().replace("\n", " ")[:160]
+        lines.append(f"{a['key']} [{a['chunk'] or '-'}] {r['title'][:200]}" + (f" ({note})" if note else ""))
+    purpose = goal.get("purpose") or re.sub(r"<[^>]+>", " ", project.get("purpose") or "")
+    purpose = re.sub(r"\s+", " ", purpose).strip()[:600] or "-"
+    user = (
+        f"Project: {project['title']}\nResult: {goal.get('goal') or project['title']}\n"
+        f"Purpose: {purpose}\nActions:\n" + "\n".join(lines)
+    )
+    raw = _call_llm("chunk", system=with_guidance(SEQUENCE_SYSTEM, guidance), user_content=user, max_tokens=3000, timeout=60)
+    plan = parse_sequence(raw, actions)
+    if not plan:
+        logger.warning("Sequence answer unusable: %s", raw[:300])
+        raise HTTPException(502, "Helm couldn't sequence that. Try again.")
+    return plan
+
+
 async def read_upload(file: UploadFile, kind: str) -> bytes:
     """Read an upload only if it is the expected kind (audio/ or image/) and within MAX_UPLOAD_BYTES."""
     ctype = (file.content_type or "").lower()

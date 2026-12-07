@@ -16,7 +16,7 @@ test("add a single action to a project, with and without a date", async ({ page,
   expect((await first).ok()).toBe(true);
   await expect(page.getByText(plain, { exact: true })).toBeVisible();
   await expect(input).toHaveValue("");
-  await expect(page.getByRole("heading", { name: "Project Actions (1)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Massive Action Plan (1)" })).toBeVisible();
 
   // Dated through the schedule picker: Tomorrow.
   const dated = uid("Book the studio");

@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { MoreHorizontal, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, MoreHorizontal, Plus, Star } from "lucide-react";
 import { completeItem, db, mutate, useBlocks } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
 import { deleteTask, moveTask } from "@/lib/task-moves";
 import { INBOX_WHEN, whenLabel, whenOf, type When } from "@/lib/when";
-import type { Item, Milestone, Project } from "@/lib/types";
+import { orderPlan } from "@/lib/sequence";
+import type { ChunkOrder, Item, Milestone, Project } from "@/lib/types";
 import { EditText } from "./plan-ui";
 import { SchedulePicker } from "./schedule-picker";
 
@@ -22,11 +23,16 @@ type Pane = "menu" | "title" | "date" | "milestone" | "chunk" | "notes" | "delet
  * One project action: tick it, click the title to edit, and a ⋯ menu for date, milestone, chunk, notes and delete.
  * The menu is a popover on a Mac and a bottom sheet on iPhone. `show` picks which pills the row carries.
  */
-export function ActionRow({ item, milestones, chunks, show }: {
+export function ActionRow({ item, milestones, chunks, show, step, waitsOn, upNext }: {
   item: Item;
   milestones: Milestone[];
   chunks: string[];
-  show: { milestone?: boolean; chunk?: boolean };
+  show: { milestone?: boolean; chunk?: boolean; must?: boolean };
+  /** "2.1": its place in the project's order of operations. */
+  step?: string;
+  /** The step number of the action it waits on, while that one is still open. */
+  waitsOn?: string;
+  upNext?: boolean;
 }) {
   const t = today();
   const { blocks } = useBlocks(t, addDays(t, 13));
@@ -43,7 +49,7 @@ export function ActionRow({ item, milestones, chunks, show }: {
   const close = () => setPane(null);
 
   return (
-    <div className="relative flex items-center gap-3 py-2">
+    <div className={`relative flex items-center gap-3 py-2 ${upNext ? "-mx-2 rounded-lg bg-[var(--primary-soft)] px-2 shadow-[inset_3px_0_0_var(--primary)]" : ""}`}>
       <input
         type="checkbox"
         checked={done}
@@ -52,13 +58,29 @@ export function ActionRow({ item, milestones, chunks, show }: {
         aria-label={`Mark ${item.title} complete`}
         className="size-4 shrink-0 cursor-pointer accent-[var(--primary)]"
       />
+      <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
       <EditText
         value={item.title}
         onSave={(v) => v.trim() && void save({ title: v.trim() })}
         label={`Title of ${item.title}`}
         wrap
-        className={`min-w-0 flex-1 resize-none bg-transparent text-sm leading-5 outline-none focus:rounded focus:ring-1 focus:ring-[var(--primary)] ${done ? "text-[var(--muted)] line-through" : "text-[var(--text)]"}`}
+        className={`w-full min-w-0 flex-1 resize-none bg-transparent text-sm leading-5 outline-none focus:rounded focus:ring-1 focus:ring-[var(--primary)] ${done ? "text-[var(--muted)] line-through" : "text-[var(--text)]"}`}
       />
+      {(step || waitsOn || upNext) && (
+        <span className="mt-1 flex shrink-0 flex-wrap items-center gap-1.5 sm:mt-0">
+          {upNext && <span className={`${pill} bg-[var(--primary)] font-bold text-white`}>Up next</span>}
+          {waitsOn && <span className={`${pill} bg-[var(--idea-bg)] font-semibold text-[var(--idea)]`}>Waits on {waitsOn}</span>}
+          {step && <span className={`${pill} bg-[var(--surface-muted)] font-semibold text-[var(--muted)]`} aria-label={`Step ${step}`}>{step}</span>}
+        </span>
+      )}
+      </div>
+      {show.must && (
+        <button type="button" onClick={() => void save({ must: !item.must })} aria-pressed={item.must} aria-label={`Must: ${item.title}`}
+          className={`grid size-7 shrink-0 place-items-center rounded-md ${item.must ? "text-[var(--sun-strong)]" : "text-[var(--line-strong)] hover:text-[var(--muted)]"}`}>
+          <Star className="size-4" fill={item.must ? "currentColor" : "none"} aria-hidden="true" />
+        </button>
+      )}
+
       <span className="hidden items-center gap-1.5 sm:flex">
         {show.chunk && item.chunk && <span className={`${pill} bg-[var(--surface-muted)] text-[var(--muted)]`}>{item.chunk}</span>}
         {show.milestone && milestone && (
@@ -98,6 +120,12 @@ export function ActionRow({ item, milestones, chunks, show }: {
                   Move to chunk <span className="truncate text-xs text-[var(--muted)]">{item.chunk ?? "None"} ›</span>
                 </button>
                 <button role="menuitem" type="button" className={menuItem} onClick={() => open("notes", item.notes ?? "")}>Notes</button>
+                {item.project_id && (
+                  <button role="menuitem" type="button" className={menuItem}
+                    onClick={async () => { if (await save(item.maybe ? { maybe: false } : { maybe: true, seq: null, waits_on: null })) close(); }}>
+                    {item.maybe ? "Back to the plan" : "Move to Maybe shelf"}
+                  </button>
+                )}
                 <div className="my-1 h-px bg-[var(--line)]" />
                 <button role="menuitem" type="button" className={`${menuItem} text-[var(--danger)]`} onClick={() => open("delete")}>Delete action</button>
               </div>
@@ -232,23 +260,48 @@ export function QuickAdd({ owner, fields, label }: { owner: ActionOwner; fields:
  * "New chunk" starts one with its first action. Actions without a chunk sit last under "Other".
  */
 export function ProjectActionGroups({ project, items, milestones }: {
-  project: Pick<Project, "id" | "area_id">;
+  project: Pick<Project, "id" | "area_id" | "chunk_order">;
   items: Item[];
   milestones: Milestone[];
 }) {
   const owner: ActionOwner = { area_id: project.area_id, project_id: project.id };
-  const groups = new Map<string, Item[]>();
-  for (const item of items) groups.set(item.chunk ?? "", [...(groups.get(item.chunk ?? "") ?? []), item]);
-  const ordered = [...groups.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : 0));
-  const chunks = ordered.map(([c]) => c).filter(Boolean);
+  const plan = orderPlan(items, project.chunk_order);
+  const chunks = plan.chunks.map((c) => c.name).filter(Boolean);
+  const sequenced = (project.chunk_order?.length ?? 0) > 0;
+  const byId = new Map(items.map((i) => [i.id, i]));
   const [newChunk, setNewChunk] = useState<string | null>(null);
+  const [shelfOpen, setShelfOpen] = useState(false);
+  const rowProps = (i: Item) => {
+    const before = i.waits_on ? byId.get(i.waits_on) : undefined;
+    return {
+      step: sequenced ? plan.steps.get(i.id) : undefined,
+      waitsOn: before && !before.done_at && !before.maybe && !i.done_at ? plan.steps.get(before.id) : undefined,
+      upNext: plan.upNext === i.id,
+    };
+  };
 
   return (
     <div className="space-y-5">
-      {ordered.map(([chunk, groupItems]) => (
-        <ChunkGroup key={chunk || "other"} chunk={chunk} items={groupItems} chunks={chunks} milestones={milestones} owner={owner}
-          projectId={project.id} showHeader={!!chunk || ordered.length > 1} />
+      {plan.chunks.map((c, n) => (
+        <ChunkGroup key={c.name || "other"} chunk={c.name} why={c.why} number={sequenced ? n + 1 : undefined} done={c.done}
+          items={c.items} chunks={chunks} milestones={milestones} owner={owner} chunkOrder={project.chunk_order ?? []}
+          projectId={project.id} showHeader={!!c.name || plan.chunks.length > 1} rowProps={rowProps} />
       ))}
+      {plan.maybes.length > 0 && (
+        <section aria-label="Maybe shelf" className="rounded-xl border border-dashed border-[var(--line-strong)] bg-[var(--bg)] px-3 py-2">
+          <button type="button" onClick={() => setShelfOpen((v) => !v)} aria-expanded={shelfOpen}
+            className="flex min-h-9 w-full items-center gap-1.5 text-left text-xs font-semibold text-[var(--muted)]">
+            {shelfOpen ? <ChevronDown className="size-4" aria-hidden="true" /> : <ChevronRight className="size-4" aria-hidden="true" />}
+            Maybe shelf ({plan.maybes.length})
+            {!shelfOpen && <span className="hidden truncate font-normal sm:inline">· {plan.maybes.map((i) => i.title).join(" · ")}</span>}
+          </button>
+          {shelfOpen && (
+            <div className="divide-y divide-[var(--line)]">
+              {plan.maybes.map((item) => <ActionRow key={item.id} item={item} milestones={milestones} chunks={chunks} show={{ milestone: true }} />)}
+            </div>
+          )}
+        </section>
+      )}
       {newChunk === null ? (
         <button type="button" onClick={() => setNewChunk("")}
           className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--line)] px-3 text-xs font-semibold text-[var(--navy)] hover:border-[var(--primary)]">
@@ -268,19 +321,32 @@ export function ProjectActionGroups({ project, items, milestones }: {
   );
 }
 
-function ChunkGroup({ chunk, items, chunks, milestones, owner, projectId, showHeader }: {
+function ChunkGroup({ chunk, why, number, done, items, chunks, milestones, owner, chunkOrder, projectId, showHeader, rowProps }: {
   chunk: string;
+  why?: string;
+  /** Its step in the approved order, once the plan has been sequenced. */
+  number?: number;
+  done?: boolean;
   items: Item[];
   chunks: string[];
   milestones: Milestone[];
   owner: ActionOwner;
+  chunkOrder: ChunkOrder[];
   projectId: string;
   showHeader: boolean;
+  rowProps: (i: Item) => { step?: string; waitsOn?: string; upNext?: boolean };
 }) {
   const [renaming, setRenaming] = useState(false);
   const [attaching, setAttaching] = useState(false);
   // Renaming moves every action carrying this label in the project, done ones too; attaching takes the open ones.
-  const rename = (name: string) => mutate(db().from("items").update({ chunk: name.slice(0, 80) }).eq("project_id", projectId).eq("chunk", chunk));
+  const rename = async (name: string) => {
+    const label = name.slice(0, 80);
+    if (!(await mutate(db().from("items").update({ chunk: label }).eq("project_id", projectId).eq("chunk", chunk)))) return false;
+    // Keep its place in the approved order under the new name.
+    if (!chunkOrder.some((c) => c.name === chunk)) return true;
+    const next = chunkOrder.map((c) => (c.name === chunk ? { ...c, name: label } : c));
+    return mutate(db().from("projects").update({ chunk_order: next }).eq("id", projectId));
+  };
   const attach = (milestoneId: string) =>
     mutate(db().from("items").update({ milestone_id: milestoneId }).eq("project_id", projectId).eq("chunk", chunk).is("done_at", null));
 
@@ -293,7 +359,14 @@ function ChunkGroup({ chunk, items, chunks, milestones, owner, projectId, showHe
               onSave={async (v) => { if (v.trim() && (await rename(v.trim()))) setRenaming(false); }}
               className="min-w-0 rounded border border-[var(--primary)] bg-white px-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--navy)] outline-none" />
           ) : (
-            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">{chunk || "Other"}</h3>
+            <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+              {number !== undefined && (
+                <span aria-hidden="true" className={`grid size-5 place-items-center rounded-full text-[10px] font-bold text-white ${done ? "bg-[var(--success)]" : "bg-[var(--primary)]"}`}>
+                  {done ? "✓" : number}
+                </span>
+              )}
+              {chunk || "Other"}
+            </h3>
           )}
           {chunk && (
             <>
@@ -319,8 +392,9 @@ function ChunkGroup({ chunk, items, chunks, milestones, owner, projectId, showHe
           )}
         </div>
       )}
+      {why && <p className="mb-1 text-xs text-[var(--muted)]">{why}</p>}
       <div className="divide-y divide-[var(--line)]">
-        {items.map((item) => <ActionRow key={item.id} item={item} milestones={milestones} chunks={chunks} show={{ milestone: true }} />)}
+        {items.map((item) => <ActionRow key={item.id} item={item} milestones={milestones} chunks={chunks} show={{ milestone: true, must: true }} {...rowProps(item)} />)}
       </div>
       {chunk && <QuickAdd owner={owner} fields={{ chunk }} label={`Add to ${chunk}`} />}
     </section>

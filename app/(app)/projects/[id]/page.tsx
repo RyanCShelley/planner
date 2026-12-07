@@ -12,6 +12,7 @@ import { AddProjectAction } from "@/components/add-project-action";
 import { BrainDumpPlanner } from "@/components/brain-dump-planner";
 import { ProjectActionGroups } from "@/components/project-actions";
 import { CoachShareDialog } from "@/components/coach-share";
+import { ArrowDownUp, PencilLine } from "lucide-react";
 import type { Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
 
@@ -36,6 +37,8 @@ export default function ProjectPage() {
   const [deleting, setDeleting] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  // The brain dump opens on its own for a project with no actions yet; otherwise it waits behind its button.
+  const [capturing, setCapturing] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!project) return;
@@ -68,6 +71,12 @@ export default function ProjectPage() {
   const doneCount = projectItems.filter((i) => i.done_at).length;
   const totalCount = projectItems.length;
   const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
+  const openCount = projectItems.filter((i) => !i.done_at && !i.maybe).length;
+  const showCapture = !!capturing;
+  // Decide once, when the actions first load, so saving a brain dump doesn't fold the planner away.
+  useEffect(() => {
+    if (capturing === null && !itemsLoading) setCapturing(totalCount === 0);
+  }, [capturing, itemsLoading, totalCount]);
 
   const loadByDate = useMemo(() => {
     const map: Record<string, number> = {};
@@ -167,95 +176,105 @@ export default function ProjectPage() {
         className="w-full bg-transparent text-[28px] font-semibold tracking-tight text-[var(--navy)] outline-none"
       />
 
-      {/* 2-Column Multimodal Purpose & Goal Cards */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-xl border border-[var(--line)] bg-white p-4">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Purpose</span>
-            <span aria-live="polite" className="text-[11px] text-[var(--muted)]">
-              {purposeSave.state === "saving" ? "Saving…" : purposeSave.state === "saved" ? "✓ Saved" : "Saves as you type"}
-            </span>
-          </div>
-          {loadedId === project.id && <RichText
-            key={`${project.id}-purpose`}
-            value={purpose}
-            onChange={setPurpose}
-            label="Purpose"
-            placeholder="Why does this project matter?"
-          />}
+      {/* R: Result. The project's goal (what do I want?) with progress. */}
+      <section aria-labelledby="rpm-result" className={rpmCard}>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className={rpmDot}>R</span>
+          <h2 id="rpm-result" className={rpmLabel}>Result</h2>
+          <span className="text-xs text-[var(--muted)]">· What do I want?</span>
         </div>
-
-        <section aria-labelledby="project-goal" className="rounded-xl border border-[var(--line)] bg-white p-4">
-          <h2 id="project-goal" className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Goal</h2>
-          {goal && (
-            <EditText
-              key={goal.id}
-              value={goal.goal}
-              onSave={(v) => v.trim() && v.trim() !== goal.goal && void updateGoal({ goal: v.trim() })}
-              label="Project goal"
-              placeholder="What is the finite outcome?"
-              wrap
-              className="w-full bg-transparent text-[15px] font-medium leading-6 text-[var(--navy)] outline-none"
-            />
-          )}
+        {goal && (
+          <EditText
+            key={goal.id}
+            value={goal.goal}
+            onSave={(v) => v.trim() && v.trim() !== goal.goal && void updateGoal({ goal: v.trim() })}
+            label="Project goal"
+            placeholder="What is the finite outcome?"
+            wrap
+            className="w-full bg-transparent text-lg font-semibold leading-7 tracking-tight text-[var(--navy)] outline-none md:text-xl"
+          />
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <div className="h-2 min-w-40 flex-1 overflow-hidden rounded-full bg-[var(--primary-soft)]">
+            <div className="h-full rounded-full bg-[var(--primary)] transition-all duration-300" style={{ width: `${pct}%` }} />
+          </div>
+          <span className="text-xs font-semibold text-[var(--primary)]">{doneCount} of {totalCount} actions done ({pct}%)</span>
           {goal && (
             <RoleSelect areaId={project.area_id} value={goal.role_id} onChange={(role_id) => void updateGoal({ role_id })}
-              className="mt-2 rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs text-[var(--navy)] outline-none" />
+              className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs text-[var(--navy)] outline-none" />
           )}
-          <p className="mt-2 text-xs text-[var(--muted)]">Tasks in this project count toward this goal{goal?.role_id ? " and start with its role" : ""}.</p>
-        </section>
-      </div>
+        </div>
+      </section>
 
-      {/* Goal Progress card */}
-      <div className="rounded-xl border border-[var(--line)] bg-white p-5">
-        <div className="mb-2.5 flex items-center justify-between text-sm">
-          <span className="font-semibold text-[var(--navy)]">Goal Progress</span>
-          <span className="font-semibold text-[var(--primary)]">
-            {doneCount} of {totalCount} actions done ({pct}%)
+      {/* P: Purpose (why do I want it?). */}
+      <section aria-labelledby="rpm-purpose" className={rpmCard}>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className={rpmDot}>P</span>
+            <h2 id="rpm-purpose" className={rpmLabel}>Purpose</h2>
+            <span className="text-xs text-[var(--muted)]">· Why do I want it?</span>
+          </div>
+          <span aria-live="polite" className="text-[11px] text-[var(--muted)]">
+            {purposeSave.state === "saving" ? "Saving…" : purposeSave.state === "saved" ? "✓ Saved" : "Saves as you type"}
           </span>
         </div>
-        <div className="h-3 w-full overflow-hidden rounded-full bg-[var(--primary-soft)]">
-          <div
-            className="h-full rounded-full transition-all duration-300"
-            style={{
-              width: `${pct}%`,
-              background: "var(--primary)",
-            }}
-          />
-        </div>
-      </div>
+        {loadedId === project.id && <RichText
+          key={`${project.id}-purpose`}
+          value={purpose}
+          onChange={setPurpose}
+          label="Purpose"
+          placeholder="Why does this project matter?"
+        />}
+      </section>
 
-      <div className="space-y-6 rounded-xl border border-[var(--line)] bg-white p-5">
-        {paceOwner && (
-          <Milestones owner={paceOwner} actions={itemsLoading ? undefined : projectItems}
-            actionOwner={{ area_id: project.area_id, project_id: project.id }} />
+      {/* M: Massive Action Plan, in order of operations once sequenced. Capture & chunk sits behind a button. */}
+      <section aria-labelledby="rpm-plan" className={rpmCard}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className={rpmDot}>M</span>
+            <h2 id="rpm-plan" className={rpmLabel}>Massive Action Plan ({totalCount})</h2>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setCapturing((v) => !v)} aria-expanded={showCapture}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--line)] px-3 text-xs font-semibold text-[var(--navy)] hover:border-[var(--primary)]">
+              <PencilLine className="size-3.5" aria-hidden="true" /> Capture &amp; chunk
+            </button>
+            {openCount > 1 && (
+              <Link href={`/projects/${project.id}/sequence`}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3 text-xs font-semibold text-white">
+                <ArrowDownUp className="size-3.5" aria-hidden="true" /> Sort &amp; sequence
+              </Link>
+            )}
+          </div>
+        </div>
+        {showCapture && (
+          <div className="mb-4">
+            <BrainDumpPlanner
+              project={project}
+              loadByDate={loadByDate}
+              onScheduled={() => {
+                setSavedMsg("Scheduled");
+                setTimeout(() => setSavedMsg(null), 2000);
+              }}
+            />
+          </div>
         )}
-        {paceOwner && <WeeklyRhythm owner={paceOwner} />}
-      </div>
-
-      {/* Deliberate 3-Step Planning Stepper */}
-      <BrainDumpPlanner
-        project={project}
-        loadByDate={loadByDate}
-        onScheduled={() => {
-          setSavedMsg("Scheduled");
-          setTimeout(() => setSavedMsg(null), 2000);
-        }}
-      />
-
-      {/* Active & Completed Project Actions */}
-      <section className="rounded-2xl border border-[var(--line)] bg-white p-5">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[var(--navy)]">Project Actions ({totalCount})</h2>
-          {totalCount > 0 && <span className="text-[11px] text-[var(--muted)]">Click a title to edit it</span>}
-        </div>
         {projectItems.length === 0 ? (
-          <p className="text-xs text-[var(--muted)]">No actions yet. Add one below, or use the Brain Dump above for a batch.</p>
+          <p className="text-xs text-[var(--muted)]">No actions yet. Add one below, or use Capture &amp; chunk for a batch.</p>
         ) : (
           <ProjectActionGroups project={project} items={projectItems} milestones={milestones} />
         )}
         <AddProjectAction project={project} />
       </section>
+
+      {/* Tracking: milestones and weekly rhythm, at the bottom. */}
+      {paceOwner && (
+        <div className="space-y-6 rounded-xl border border-[var(--line)] bg-white p-5">
+          <Milestones owner={paceOwner} actions={itemsLoading ? undefined : projectItems}
+            actionOwner={{ area_id: project.area_id, project_id: project.id }} />
+          <WeeklyRhythm owner={paceOwner} />
+        </div>
+      )}
 
       <div className="border-t border-[var(--line)] pt-4 text-xs">
         {!deleting ? (
@@ -276,6 +295,10 @@ export default function ProjectPage() {
     </div>
   );
 }
+
+const rpmCard = "rounded-xl border border-[var(--line)] bg-white p-4 md:p-5";
+const rpmDot = "grid size-6 shrink-0 place-items-center rounded-full bg-[var(--navy)] text-xs font-bold text-white";
+const rpmLabel = "text-xs font-bold uppercase tracking-wider text-[var(--navy)]";
 
 function plainText(html: string) {
   const text = new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";

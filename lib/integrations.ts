@@ -211,6 +211,28 @@ export async function chunkProject(
   return res.json();
 }
 
+/** Helm's proposed order of operations for a project's open actions. Nothing is saved until approved. */
+export type SequencePlan = {
+  take: string;
+  order_note: string;
+  verdicts: { id: string; maybe: boolean; why: string }[];
+  chunks: { name: string; why: string; ids: string[] }[];
+  waits: { id: string; on: string }[];
+};
+
+export async function sequenceProject(projectId: string): Promise<SequencePlan> {
+  const res = await fetch("/api/ai/sequence", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ project_id: projectId }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Helm couldn't sequence that. Try again.");
+  }
+  return res.json();
+}
+
 export async function transcribeAudio(blob: Blob, filename = "capture.webm"): Promise<string> {
   const form = new FormData();
   form.append("file", blob, filename);

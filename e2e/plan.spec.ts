@@ -24,7 +24,7 @@ test("a project can be created, given a title, and run through the 3-step Brain 
   const titleInput = page.getByLabel("Project title");
   await titleInput.fill(title);
   await titleInput.blur();
-  await expect(page.getByText("Goal Progress")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Result" })).toBeVisible();
 
   // No AI key in CI: stand in for the model, and check the whole dump is what gets sent.
   let sent: { text?: string } = {};
@@ -62,7 +62,7 @@ async function newProject(page: Page, title: string) {
   const titleInput = page.getByLabel("Project title");
   await titleInput.fill(title);
   await titleInput.blur();
-  await expect(page.getByText("Goal Progress")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Result" })).toBeVisible();
 }
 
 test("a paragraph brain dump comes back as separate actions in labeled chunks", async ({ page }, info) => {
