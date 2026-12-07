@@ -1554,6 +1554,83 @@ def capture(payload: CapturePayload, user_id: str = Depends(capture_user)) -> di
     return {"message": capture_reply(saved, cleaned), "lines": saved, "cleaned": cleaned}
 
 
+# --- Gmail capture: label an email "Helm" (Apps Script in each Gmail account) ---------
+# Same capture token and hourly limit as the Shortcut. One email = one Inbox task, linked back to Gmail.
+
+GMAIL_LINK_RE = re.compile(r"^https://mail\.google\.com/[^\s]*$")
+EMAIL_TITLE_SYSTEM = (
+    "You turn an email into one task for a personal planner's Inbox. "
+    "Write ONE short line that starts with a verb and says what the reader needs to do about this email "
+    "(reply, review, pay, schedule, read...), naming the person or thing it's about. Use only what the email says. "
+    "If there is no clear action, write 'Review: ' followed by the subject. "
+    'Return ONLY valid JSON (no markdown): {"title": string}.'
+)
+
+
+class EmailCapturePayload(BaseModel):
+    message_id: Annotated[str, Field(min_length=1, max_length=120)]
+    subject: Annotated[str, Field(max_length=500)] = ""
+    sender: Annotated[str, Field(max_length=300, alias="from")] = ""
+    account: Annotated[str, Field(max_length=120)] = ""
+    text: Annotated[str, Field(max_length=MAX_TEXT)] = ""
+    link: Annotated[str | None, Field(max_length=500)] = None
+
+
+def email_title(payload: EmailCapturePayload, guidance: str) -> str:
+    subject = payload.subject.strip() or "(no subject)"
+    try:
+        raw = _call_llm("cleanup", system=with_guidance(EMAIL_TITLE_SYSTEM, guidance),
+                        user_content=f"From: {payload.sender}\nSubject: {subject}\n\n{payload.text[:2500]}",
+                        max_tokens=120, timeout=20)
+        title = str(json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```")).get("title", "")).strip()
+        if title:
+            return title[:MAX_LINE]
+    except Exception:  # noqa: BLE001 - the subject is a fine title when the model is down
+        logger.warning("email title failed; using the subject", exc_info=True)
+    return f"Email: {subject}"[:MAX_LINE]
+
+
+def email_notes(payload: EmailCapturePayload) -> str:
+    """Task notes as the HTML Helm's editor stores: who, subject, a link back to Gmail, then the start of the email."""
+    esc = html_lib.escape
+    lines = [f"From Gmail{f' ({payload.account.strip()})' if payload.account.strip() else ''}"]
+    if payload.sender.strip():
+        lines.append(f"From: {payload.sender.strip()}")
+    lines.append(f"Subject: {payload.subject.strip() or '(no subject)'}")
+    out = "".join(f"<p>{esc(line)}</p>" for line in lines)
+    if payload.link and GMAIL_LINK_RE.match(payload.link):
+        out += f'<p><a href="{esc(payload.link, quote=True)}" target="_blank" rel="noopener noreferrer">Open in Gmail</a></p>'
+    body = payload.text.strip()[:2000]
+    for para in re.split(r"\n\s*\n", body):
+        para = re.sub(r"\s*\n\s*", " ", para).strip()
+        if para:
+            out += f"<p>{esc(para)}</p>"
+    return out
+
+
+@app.post("/api/capture/email")
+def capture_email(payload: EmailCapturePayload, user_id: str = Depends(capture_user)) -> dict:
+    """One labelled email becomes one Inbox task. Sending the same email again does nothing (200, added: false)."""
+    external_id = f"gmail:{payload.message_id.strip()}"
+    with service_rest("Capture is missing server credentials") as c:
+        r = c.get("/items", params={"select": "id,title", "user_id": f"eq.{user_id}", "external_id": f"eq.{external_id}"})
+        r.raise_for_status()
+        if r.json():
+            return {"added": False, "message": f"Already in Helm: {r.json()[0]['title']}"}
+        title = email_title(payload, user_guidance(c, user_id=user_id, docs=False))
+        r = c.post("/items", params={"select": "id,title", "on_conflict": "user_id,external_id"},
+                   headers={"Prefer": "resolution=ignore-duplicates,return=representation"},
+                   json={"user_id": user_id, "title": title, "notes": email_notes(payload), "source": "Gmail",
+                         "external_id": external_id})
+    if not r.is_success:
+        logger.warning("email capture insert failed %s: %s", r.status_code, r.text[:200])
+        raise HTTPException(502, "Helm couldn't save that email. It will try again.")
+    rows = r.json()
+    if not rows:  # a parallel run saved it first
+        return {"added": False, "message": "Already in Helm"}
+    return {"added": True, "message": f"Added to Helm: {rows[0]['title']}", "title": rows[0]["title"]}
+
+
 @app.post("/api/ai/extract-image")
 async def ai_extract_image(file: UploadFile = File(...), token: str = Depends(ai_token)) -> dict:
     """Extract handwritten or photographed list items using Vision."""
