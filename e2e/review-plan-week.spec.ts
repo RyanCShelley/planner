@@ -35,7 +35,7 @@ async function spot(page: Page, date: string, hour: number) {
   return { x: box.x + box.width / 2, y: box.y + hour * HOUR_PX + 8 };
 }
 
-async function mouseDrag(page: Page, from: Locator, to: () => Promise<{ x: number; y: number }> | Locator, shot?: string) {
+async function mouseDrag(page: Page, from: Locator, to: (() => Promise<{ x: number; y: number }>) | Locator, shot?: string) {
   await from.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
   const a = (await from.boundingBox())!;
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
