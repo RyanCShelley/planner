@@ -1016,5 +1016,40 @@ do $$ begin
 end $$;
 reset role;
 
+-- Celebrations: the starter menu seeds once; wins prompt once per (kind, ref); own rows only;
+-- a win can't point at someone else's celebration.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare n int; c uuid;
+begin
+  perform public.seed_celebrations();
+  perform public.seed_celebrations();
+  select count(*) into n from public.celebrations;
+  if n <> 15 then raise exception 'starter menu seeded % items, expected 15', n; end if;
+  select id into c from public.celebrations where need = 'connection' limit 1;
+  perform set_config('test.celebration', c::text, true);
+  insert into public.wins (kind, ref_key, title) values ('milestone', 'm1', 'Portal beta');
+  insert into public.wins (kind, ref_key, title) values ('milestone', 'm1', 'Portal beta') on conflict do nothing;
+  select count(*) into n from public.wins;
+  if n <> 1 then raise exception 'the same win was logged % times', n; end if;
+  update public.wins set celebration_id = c, need = 'connection', celebrated_at = now();
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.celebrations;
+  if n <> 0 then raise exception 'another user can read % celebrations', n; end if;
+  select count(*) into n from public.wins;
+  if n <> 0 then raise exception 'another user can read % wins', n; end if;
+  begin
+    insert into public.wins (kind, ref_key, title, celebration_id) values ('project', 'p1', 'x', current_setting('test.celebration')::uuid);
+    raise exception 'a win pointed at someone else''s celebration';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

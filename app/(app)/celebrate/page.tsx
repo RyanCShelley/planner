@@ -1,0 +1,155 @@
+"use client";
+
+import { useState } from "react";
+import { Plus, X } from "lucide-react";
+import { Segmented } from "@/components/ui/segmented";
+import { Button } from "@/components/ui/button";
+import { NEEDS, needInfo, type Need, type Size } from "@/lib/celebrate";
+import { addCelebration, archiveCelebration, openCelebration, updateCelebration, useCelebrations, useWins, type Celebration, type Win } from "@/lib/celebrations";
+
+const SIZES: Size[] = ["S", "M", "L"];
+const KIND_LABEL: Record<Win["kind"], string> = { three: "Today's three", streak: "Streak", milestone: "Milestone", project: "Project", goal: "Goal" };
+
+export default function CelebratePage() {
+  const [tab, setTab] = useState<"menu" | "wins">("menu");
+  return (
+    <div className="mx-auto max-w-[1280px] space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted">Rewards that feed your six human needs</p>
+          <h1 className="text-[28px] font-bold tracking-tight text-navy">Celebrate</h1>
+        </div>
+        <Segmented label="Show" value={tab} onChange={setTab} options={[["menu", "Celebrations"], ["wins", "Wins"]] as const} />
+      </header>
+      {tab === "menu" ? <Menu /> : <Wins />}
+    </div>
+  );
+}
+
+function NeedTag({ need }: { need: Need }) {
+  const n = needInfo(need);
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold"
+      style={{ background: `color-mix(in srgb, ${n.color} 13%, white)`, color: `color-mix(in srgb, ${n.color} 72%, #0B2436)` }}>
+      <i className="size-2 rounded-full" style={{ background: n.color }} />{n.label}
+    </span>
+  );
+}
+
+function Menu() {
+  const { celebrations, loading } = useCelebrations();
+  return (
+    <div className="flex flex-col gap-5 lg:flex-row">
+      <div className="min-w-0 flex-1">
+        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+          {NEEDS.map((n) => (
+            <NeedCard key={n.key} need={n.key} items={celebrations.filter((c) => c.need === n.key)} loading={loading} />
+          ))}
+        </div>
+        <p className="mt-3 text-xs text-muted">
+          Size: <b>S</b> fits a discipline streak, <b>M</b> a milestone, <b>L</b> a finished project or goal. Helm offers items that match the size of the win, starting with the need you&apos;ve fed least.
+        </p>
+      </div>
+      <aside className="w-full shrink-0 lg:w-[340px]">
+        <div className="rounded-[var(--radius-card)] border border-line bg-white p-4">
+          <h2 className="text-base font-bold text-navy">Celebrate at</h2>
+          <ul className="mt-2 divide-y divide-line text-sm">
+            {[["Today's three done", "Animation"], ["Discipline streak 7 / 30 / 100", "Card · S"], ["Milestone done", "Card · M"], ["Project or goal done", "Recap · L"]].map(([what, how]) => (
+              <li key={what} className="flex min-h-10 items-center justify-between gap-3">
+                <span>{what}</span><span className="rounded-md bg-surface-muted px-2 py-0.5 text-xs font-medium text-muted">{how}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-muted">Pick &ldquo;Later&rdquo; on a card and the win waits for you under Wins.</p>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function NeedCard({ need, items, loading }: { need: Need; items: Celebration[]; loading: boolean }) {
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState("");
+  const [size, setSize] = useState<Size>("M");
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    if (await addCelebration(title, need, size)) { setTitle(""); setAdding(false); }
+  };
+  return (
+    <section aria-label={needInfo(need).label} className="rounded-[var(--radius-card)] border border-line bg-white px-4 py-3.5">
+      <NeedTag need={need} />
+      <ul className="mt-1.5">
+        {items.map((c) => <MenuRow key={c.id} c={c} />)}
+        {!loading && !items.length && <li className="py-2 text-sm text-muted">Nothing here yet.</li>}
+      </ul>
+      {adding ? (
+        <form onSubmit={save} className="mt-2 flex items-center gap-2">
+          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} aria-label={`New ${needInfo(need).label} celebration`}
+            placeholder="A celebration…" className="h-9 min-w-0 flex-1 rounded-[var(--radius-control)] border border-line px-2.5 text-sm" />
+          <SizePick value={size} onChange={setSize} />
+          <Button type="submit" size="sm">Add</Button>
+        </form>
+      ) : (
+        <button type="button" onClick={() => setAdding(true)} className="mt-2 inline-flex items-center gap-1 text-[13px] font-semibold text-primary">
+          <Plus className="size-3.5" aria-hidden="true" />Add
+        </button>
+      )}
+    </section>
+  );
+}
+
+function SizePick({ value, onChange, label = "Size" }: { value: Size; onChange: (s: Size) => void; label?: string }) {
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Size)}
+      className="h-8 rounded-md border border-line bg-surface-muted px-1.5 text-xs font-semibold text-muted">
+      {SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+    </select>
+  );
+}
+
+function MenuRow({ c }: { c: Celebration }) {
+  const [title, setTitle] = useState(c.title);
+  return (
+    <li className="group flex min-h-10 items-center gap-2 border-t border-line first:border-t-0">
+      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} aria-label="Celebration"
+        onBlur={() => { const t = title.trim(); if (t && t !== c.title) void updateCelebration(c.id, { title: t }); else setTitle(c.title); }}
+        className="h-9 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 text-sm hover:border-line focus:border-line" />
+      <SizePick value={c.size} onChange={(size) => void updateCelebration(c.id, { size })} label={`Size of ${c.title}`} />
+      <button type="button" aria-label={`Remove ${c.title}`} onClick={() => void archiveCelebration(c.id)}
+        className="grid size-8 place-items-center rounded-md text-muted opacity-60 hover:bg-surface-muted hover:text-navy group-hover:opacity-100">
+        <X className="size-3.5" aria-hidden="true" />
+      </button>
+    </li>
+  );
+}
+
+function Wins() {
+  const { wins, loading } = useWins();
+  const { celebrations } = useCelebrations();
+  const titleOf = (id: string | null) => celebrations.find((c) => c.id === id)?.title;
+  if (!loading && !wins.length) {
+    return (
+      <div className="rounded-[var(--radius-card)] border border-dashed border-line-strong bg-white p-6 text-sm text-muted">
+        <p className="font-semibold text-navy">No wins logged yet.</p>
+        <p className="mt-1">Finish Today&apos;s three, a milestone, a project, or hit a 7-day streak, and it shows up here.</p>
+      </div>
+    );
+  }
+  return (
+    <ul className="divide-y divide-line rounded-[var(--radius-card)] border border-line bg-white">
+      {wins.map((w) => (
+        <li key={w.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+          <span className="w-20 shrink-0 text-xs text-muted">{new Date(w.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+          <span className="rounded-md bg-idea-bg px-2 py-0.5 text-xs font-medium text-idea">{KIND_LABEL[w.kind]}</span>
+          <span className="min-w-0 flex-1 text-sm font-medium text-navy">{w.title}</span>
+          {w.kind === "three" ? null : w.celebrated_at ? (
+            <span className="flex items-center gap-2 text-sm text-muted">{titleOf(w.celebration_id) ?? "Celebrated"}{w.need && <NeedTag need={w.need} />}</span>
+          ) : (
+            <Button size="sm" variant="secondary" onClick={() => openCelebration(w)}>Pick a celebration</Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}

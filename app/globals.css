@@ -147,3 +147,19 @@ body {
   .helm-wheel, .helm-sweep::before { animation: none; }
   .helm-sweep::before { display: none; }
 }
+
+/* Celebrations (components/celebrate-host.tsx): the logo mark settles in, confetti falls, a wave
+   passes under the words. The logo itself never animates inside (HELM-DESIGN.md §2); only the whole
+   mark scales in. Everything is still under reduced motion. */
+@keyframes helm-cheer-in { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.06); opacity: 1; } 100% { transform: scale(1); } }
+.helm-cheer-in { animation: helm-cheer-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes helm-cheer-up { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.helm-cheer-up { animation: helm-cheer-up 0.45s ease-out 0.25s both; }
+@keyframes helm-confetti { 0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; } 100% { transform: translateY(105vh) rotate(540deg); opacity: 0.9; } }
+.helm-confetti i { position: absolute; top: 0; width: 8px; height: 14px; border-radius: 2px; animation: helm-confetti 2.2s ease-in forwards; }
+@keyframes helm-swell { from { transform: translateX(-60%); } to { transform: translateX(60%); } }
+.helm-swell { animation: helm-swell 1.8s ease-in-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .helm-cheer-in, .helm-cheer-up, .helm-swell { animation: none; }
+  .helm-confetti { display: none; }
+}
