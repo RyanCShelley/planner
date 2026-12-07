@@ -1,7 +1,7 @@
 // Run with: node --experimental-strip-types --test lib/celebrate.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { daysBetween, needAges, nudgeLine, rankMenu, sizeFor, staleNeed, streakKey, streakMark, type MenuItem } from "./celebrate.ts";
+import { daysBetween, needAges, needCounts, reviewNudge, nudgeLine, rankMenu, sizeFor, staleNeed, streakKey, streakMark, type MenuItem } from "./celebrate.ts";
 
 const now = new Date("2026-12-06T20:00:00Z");
 const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
@@ -65,4 +65,24 @@ test("the menu puts the win's size first, then the hungriest need", () => {
 test("days between counts both ends", () => {
   assert.equal(daysBetween("2026-09-14", "2026-12-06"), 84);
   assert.equal(daysBetween("2026-12-06", "2026-12-06"), 1);
+});
+
+test("needCounts counts celebrations picked in the last four weeks", () => {
+  const now = new Date("2026-12-07T12:00:00Z");
+  const counts = needCounts([
+    { need: "connection", celebrated_at: "2026-12-01T12:00:00Z" },
+    { need: "connection", celebrated_at: "2026-11-20T12:00:00Z" },
+    { need: "growth", celebrated_at: "2026-10-01T12:00:00Z" },
+    { need: "variety", celebrated_at: null },
+  ], now);
+  assert.equal(counts.connection, 2);
+  assert.equal(counts.growth, 0);
+  assert.equal(counts.variety, 0);
+});
+
+test("reviewNudge names the two quietest needs, never-fed first", () => {
+  const ages = { certainty: 3, variety: 2, significance: 1, connection: 23, growth: 4, contribution: 37 } as const;
+  assert.equal(reviewNudge(ages)?.text, "No Contribution in 5 weeks and no Connection in 3.");
+  assert.equal(reviewNudge({ ...ages, growth: null })?.need, "growth");
+  assert.equal(reviewNudge({ certainty: 1, variety: 1, significance: 1, connection: 13, growth: 1, contribution: 1 }), null);
 });

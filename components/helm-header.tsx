@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AskHelmDrawer } from "./ask-helm-drawer";
-import { Bell, Plus, X } from "lucide-react";
+import { Bell, Heart, Plus, X } from "lucide-react";
 import { HelmLockup, HelmMark } from "./brand/helm-logo";
 import { buttonClass } from "./ui/button";
 import { CapturePanel, type CaptureMode } from "./capture-panel";
 import { OPEN_ASK_HELM, OPEN_CAPTURE } from "@/lib/data";
+import { openResets } from "@/lib/resets";
 import { connectGoogleCalendar, enablePushNotifications, sendTestNotification } from "@/lib/integrations";
 
 export function HelmHeader() {
@@ -76,6 +77,14 @@ export function HelmHeader() {
         </Link>
 
         <div className="flex shrink-0 items-center gap-1 md:gap-2">
+          <button type="button" onClick={openResets} aria-label="What do I need?"
+            className="grid size-11 place-items-center rounded-[var(--radius-control)] text-muted transition-colors hover:bg-surface-muted hover:text-navy md:hidden">
+            <Heart className="size-5" strokeWidth={2} aria-hidden="true" />
+          </button>
+          <button type="button" onClick={openResets} className={buttonClass("secondary", "md", "max-md:hidden")}>
+            <Heart className="size-4" strokeWidth={2.25} aria-hidden="true" />
+            <span>What do I need?</span>
+          </button>
           <button
             type="button"
             onClick={() => setSetupOpen((v) => !v)}

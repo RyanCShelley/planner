@@ -1,17 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Segmented } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
 import { NEEDS, needInfo, type Need, type Size } from "@/lib/celebrate";
+import { saveUserSettings, useUserSettings } from "@/lib/data";
+import { addReset, archiveReset, RESET_KINDS, updateReset, useResets, type Reset, type ResetKind } from "@/lib/resets";
 import { addCelebration, archiveCelebration, openCelebration, updateCelebration, useCelebrations, useWins, type Celebration, type Win } from "@/lib/celebrations";
 
 const SIZES: Size[] = ["S", "M", "L"];
 const KIND_LABEL: Record<Win["kind"], string> = { three: "Today's three", streak: "Streak", milestone: "Milestone", project: "Project", goal: "Goal" };
 
 export default function CelebratePage() {
-  const [tab, setTab] = useState<"menu" | "wins">("menu");
+  const [tab, setTab] = useState<"menu" | "wins" | "resets">("menu");
+  // "Edit my resets" links here with ?tab=resets.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "wins" || t === "resets") setTab(t);
+  }, []);
   return (
     <div className="mx-auto max-w-[1280px] space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -19,9 +26,9 @@ export default function CelebratePage() {
           <p className="text-sm text-muted">Rewards that feed your six human needs</p>
           <h1 className="text-[28px] font-bold tracking-tight text-navy">Celebrate</h1>
         </div>
-        <Segmented label="Show" value={tab} onChange={setTab} options={[["menu", "Celebrations"], ["wins", "Wins"]] as const} />
+        <Segmented label="Show" value={tab} onChange={setTab} options={[["menu", "Celebrations"], ["wins", "Wins"], ["resets", "Resets"]] as const} />
       </header>
-      {tab === "menu" ? <Menu /> : <Wins />}
+      {tab === "menu" ? <Menu /> : tab === "wins" ? <Wins /> : <Resets />}
     </div>
   );
 }
@@ -62,6 +69,7 @@ function Menu() {
           </ul>
           <p className="mt-2 text-xs text-muted">Pick &ldquo;Later&rdquo; on a card and the win waits for you under Wins.</p>
         </div>
+        <NeedsCheckin />
       </aside>
     </div>
   );
@@ -151,5 +159,100 @@ function Wins() {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The Sunday 8 PM check-in toward the least-fed need, with its off switch. */
+function NeedsCheckin() {
+  const settings = useUserSettings();
+  const on = settings?.needs_push ?? true;
+  return (
+    <div className="mt-3.5 rounded-[var(--radius-card)] border border-line bg-white p-4">
+      <label className="flex items-start justify-between gap-3">
+        <span>
+          <span className="block text-base font-bold text-navy">Sunday needs check-in</span>
+          <span className="mt-0.5 block text-xs text-muted">Sundays at 8 PM, a nudge toward the need you&apos;ve fed least, if one has gone two weeks without a celebration.</span>
+        </span>
+        <input type="checkbox" role="switch" aria-label="Sunday needs check-in" checked={on}
+          onChange={(e) => void saveUserSettings({ needs_push: e.target.checked })} className="mt-1 size-5 shrink-0 accent-[var(--primary)]" />
+      </label>
+    </div>
+  );
+}
+
+const MINUTES = [1, 2, 5, 10, 15, 20, 30];
+
+function MinutesPick({ value, onChange, label }: { value: number; onChange: (m: number) => void; label: string }) {
+  const opts = MINUTES.includes(value) ? MINUTES : [...MINUTES, value].sort((a, b) => a - b);
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(Number(e.target.value))}
+      className="h-8 rounded-md border border-line bg-surface-muted px-1.5 text-xs font-semibold text-muted">
+      {opts.map((m) => <option key={m} value={m}>{m} min</option>)}
+    </select>
+  );
+}
+
+/** "What do I need?" resets: private, not wins. Edited here, used from the header button. */
+function Resets() {
+  const { resets, loading } = useResets();
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted">Restorative, not anesthetic. Open these any time from <b>What do I need?</b> at the top. Using one is private: nothing is logged.</p>
+      <div className="grid gap-3.5 md:grid-cols-2">
+        {RESET_KINDS.map((k) => <ResetCard key={k.key} kind={k.key} items={resets.filter((r) => r.kind === k.key)} loading={loading} />)}
+      </div>
+    </div>
+  );
+}
+
+function ResetCard({ kind, items, loading }: { kind: ResetKind; items: Reset[]; loading: boolean }) {
+  const k = RESET_KINDS.find((x) => x.key === kind)!;
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState("");
+  const [minutes, setMinutes] = useState(5);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    if (await addReset(kind, title, minutes)) { setTitle(""); setMinutes(5); setAdding(false); }
+  };
+  return (
+    <section aria-label={k.label} className="rounded-[var(--radius-card)] border border-line bg-white px-4 py-3.5">
+      <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold"
+        style={{ background: `color-mix(in srgb, ${k.color} 13%, white)`, color: `color-mix(in srgb, ${k.color} 72%, #0B2436)` }}>
+        <i className="size-2 rounded-full" style={{ background: k.color }} />{k.label}
+      </span>
+      <ul className="mt-1.5">
+        {items.map((r) => <ResetRow key={r.id} r={r} />)}
+        {!loading && !items.length && <li className="py-2 text-sm text-muted">Nothing here yet.</li>}
+      </ul>
+      {adding ? (
+        <form onSubmit={save} className="mt-2 flex items-center gap-2">
+          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} aria-label={`New ${k.label} reset`}
+            placeholder="A reset…" className="h-9 min-w-0 flex-1 rounded-[var(--radius-control)] border border-line px-2.5 text-sm" />
+          <MinutesPick value={minutes} onChange={setMinutes} label="Minutes" />
+          <Button type="submit" size="sm">Add</Button>
+        </form>
+      ) : (
+        <button type="button" onClick={() => setAdding(true)} className="mt-2 inline-flex items-center gap-1 text-[13px] font-semibold text-primary">
+          <Plus className="size-3.5" aria-hidden="true" />Add
+        </button>
+      )}
+    </section>
+  );
+}
+
+function ResetRow({ r }: { r: Reset }) {
+  const [title, setTitle] = useState(r.title);
+  return (
+    <li className="group flex min-h-10 items-center gap-2 border-t border-line first:border-t-0">
+      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} aria-label="Reset"
+        onBlur={() => { const t = title.trim(); if (t && t !== r.title) void updateReset(r.id, { title: t }); else setTitle(r.title); }}
+        className="h-9 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 text-sm hover:border-line focus:border-line" />
+      <MinutesPick value={r.minutes} onChange={(minutes) => void updateReset(r.id, { minutes })} label={`Minutes for ${r.title}`} />
+      <button type="button" aria-label={`Remove ${r.title}`} onClick={() => void archiveReset(r.id)}
+        className="grid size-8 place-items-center rounded-md text-muted opacity-60 hover:bg-surface-muted hover:text-navy group-hover:opacity-100">
+        <X className="size-3.5" aria-hidden="true" />
+      </button>
+    </li>
   );
 }

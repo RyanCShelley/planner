@@ -482,6 +482,9 @@ end $$;
 reset role;
 
 -- Daily prompts: due once per device per day at the set time, service-only, with the pick counts.
+-- (2026-11-29 is a Sunday; the Sunday needs check-in is off here and tested on its own below.)
+insert into public.user_settings (user_id, needs_push) values ('00000000-0000-0000-0000-0000000000a0', false)
+  on conflict (user_id) do update set needs_push = false;
 insert into public.items (user_id, title, due_date, picked_for, pick_rank, done_at) values
   ('00000000-0000-0000-0000-0000000000a0', 'Pick one', '2026-11-29', '2026-11-29', 1, now()),
   ('00000000-0000-0000-0000-0000000000a0', 'Pick two', '2026-11-29', '2026-11-29', 2, null);
@@ -517,6 +520,58 @@ begin
   end if;
 end $$;
 reset role;
+
+-- Sunday needs check-in: 8 PM Sundays only, names the least-fed need, skipped when every need was fed
+-- in the last two weeks, and has its own off switch (morning/evening prompts are off here).
+update public.user_settings set needs_push = true where user_id = '00000000-0000-0000-0000-0000000000a0';
+set local role service_role;
+do $$
+declare p record;
+begin
+  if exists (select 1 from public.claim_daily_prompts('2026-12-07 20:10')) then
+    raise exception 'The needs check-in went out on a Monday';
+  end if;
+  select * into p from public.claim_daily_prompts('2026-12-06 20:10');
+  if p.kind is distinct from 'needs' or p.need is distinct from 'certainty' or p.need_days is not null then
+    raise exception 'Expected a needs check-in for never-fed Certainty, got % % %', p.kind, p.need, p.need_days;
+  end if;
+  if exists (select 1 from public.claim_daily_prompts('2026-12-06 20:15')) then
+    raise exception 'The needs check-in was claimed twice';
+  end if;
+end $$;
+reset role;
+insert into public.wins (user_id, kind, ref_key, title, need, celebrated_at)
+select '00000000-0000-0000-0000-0000000000a0', 'milestone', 'needs-' || n, 'Fed', n,
+       now() - case when n = 'growth' then interval '20 days' else interval '2 days' end
+from unnest(array['certainty', 'variety', 'significance', 'connection', 'growth', 'contribution']) n;
+set local role service_role;
+do $$
+declare p record;
+begin
+  select * into p from public.claim_daily_prompts('2026-12-13 20:10');
+  if p.need is distinct from 'growth' or p.need_days <> 20 then
+    raise exception 'Expected Growth quiet for 20 days, got % %', p.need, p.need_days;
+  end if;
+end $$;
+reset role;
+update public.wins set celebrated_at = now() where ref_key = 'needs-growth';
+set local role service_role;
+do $$ begin
+  if exists (select 1 from public.claim_daily_prompts('2026-12-20 20:10')) then
+    raise exception 'A needs check-in went out though every need was fed this fortnight';
+  end if;
+end $$;
+reset role;
+update public.wins set celebrated_at = now() - interval '30 days' where ref_key = 'needs-variety';
+update public.user_settings set needs_push = false where user_id = '00000000-0000-0000-0000-0000000000a0';
+set local role service_role;
+do $$ begin
+  if exists (select 1 from public.claim_daily_prompts('2026-12-27 20:10')) then
+    raise exception 'A needs check-in went out with it switched off';
+  end if;
+end $$;
+reset role;
+delete from public.wins where ref_key like 'needs-%';
 
 -- Triage feedback: a user writes and reads only their own decisions.
 set local role authenticated;
@@ -1048,6 +1103,26 @@ begin
     raise exception 'a win pointed at someone else''s celebration';
   exception when insufficient_privilege then null;
   end;
+end $$;
+reset role;
+
+-- Resets: seeded once from Ryan's list, own rows only.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  perform public.seed_resets();
+  perform public.seed_resets();
+  select count(*) into n from public.resets;
+  if n <> 11 then raise exception 'resets seeded % items, expected 11', n; end if;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.resets;
+  if n <> 0 then raise exception 'another user can read % resets', n; end if;
 end $$;
 reset role;
 
