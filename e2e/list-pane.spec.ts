@@ -66,6 +66,8 @@ test.describe("Mac", () => {
     const title = uid("Timed task");
     await (await rest(page.context()))("items", { title, due_date: localToday(), due_time: "10:00:00", est_min: 30 });
     await page.goto("/inbox");
+    // Wait for the pane to read and re-save its setting first, or that save can overwrite ours before the reload.
+    await expect(page.getByRole("button", { name: /^(Show|Hide) task list$/ })).toBeVisible();
     await page.evaluate(() => localStorage.setItem("helm:list-pane", JSON.stringify({ width: 520, collapsed: true })));
     await page.reload();
     await expect(page.getByRole("button", { name: "Show task list" })).toBeVisible();

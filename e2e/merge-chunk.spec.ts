@@ -119,9 +119,11 @@ test("select several tasks: merge them, chunk them, plan them for next week", as
   await bar.getByRole("button", { name: /^Next w/i }).click();
   await expect(page.getByText(t3, { exact: true })).toHaveCount(0);
   await expect(page.getByText(t4, { exact: true })).toHaveCount(0);
-  const nextMon = shiftDays(mondayOf(localToday()), 7);
-  const planned = await call<Row>(`items?id=in.(${r3.id},${r4.id})&select=due_date,chunk`);
-  expect(planned.map((r) => r.due_date)).toEqual([nextMon, nextMon]);
+  // A week window: dated next week's Sunday.
+  const nextSun = shiftDays(mondayOf(localToday()), 13);
+  const planned = await call<Row & { due_window: string | null }>(`items?id=in.(${r3.id},${r4.id})&select=due_date,due_window,chunk`);
+  expect(planned.map((r) => r.due_date)).toEqual([nextSun, nextSun]);
+  expect(planned.map((r) => r.due_window)).toEqual(["week", "week"]);
   expect(planned.map((r) => r.chunk)).toEqual(["Holiday prep", "Holiday prep"]);
   await noErrors(page);
 });

@@ -12,11 +12,14 @@ import { Segmented } from "@/components/ui/segmented";
 import { Moon, Plus, Sparkles, Sun } from "lucide-react";
 import { CloseDay, dropOutOfThree, TodayThree } from "@/components/today-three";
 import { TodayDisciplines } from "@/components/disciplines";
-import { db, mutate, openAskHelm, useAreas, useDayPicks, useItems } from "@/lib/data";
+import { openAskHelm, useAreas, useDayPicks, useItems } from "@/lib/data";
 import { addTasks } from "@/lib/auto-area";
-import { nextMonday, today } from "@/lib/dates";
-import { isInbox, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
+import { today } from "@/lib/dates";
+import { inThisWeek, isInbox, moveTask, nextWeek, onDay, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
+
+// A week window ("This week", "Next week") is not a day: its date is only the week's Sunday.
+const onTheDay = (i: Item, d: string) => !i.done_at && i.due_date === d && i.due_window !== "week";
 
 export default function TodayPage() {
   const t = today();
@@ -60,18 +63,18 @@ export default function TodayPage() {
     () => items.filter((i) => !i.done_at && i.due_date && i.due_date < t),
     [items, t],
   );
-  const todayAll = useMemo(
-    () => items.filter((i) => !i.done_at && i.due_date === t),
-    [items, t],
-  );
+  const todayAll = useMemo(() => items.filter((i) => onTheDay(i, t)), [items, t]);
+  // Planned for this Mon–Sun week without a day: shown every day of the week, below today's tasks.
+  const thisWeek = useMemo(() => items.filter((i) => inThisWeek(i, t) && !pickIds.has(i.id)), [items, t, pickIds]);
+  const weekEndsToday = thisWeek.length > 0 && thisWeek[0].due_date === t;
   const overdue = overdueAll.filter((i) => !pickIds.has(i.id));
   const todayItems = todayAll.filter((i) => !pickIds.has(i.id));
   const openPicks = picks.filter((p) => !p.done_at);
 
   const inboxCount = useMemo(() => items.filter(isInbox).length, [items]);
-  const busyDays = useMemo(() => new Set(items.flatMap((i) => i.due_date ? [i.due_date] : [])), [items]);
+  const busyDays = useMemo(() => new Set(items.flatMap((i) => i.due_date && i.due_window !== "week" ? [i.due_date] : [])), [items]);
   // Another day shows only what is planned on it; today also shows overdue tasks and Today's three.
-  const dayItems = useMemo(() => isToday ? todayItems : items.filter((i) => !i.done_at && i.due_date === day), [isToday, todayItems, items, day]);
+  const dayItems = useMemo(() => isToday ? todayItems : items.filter((i) => onTheDay(i, day)), [isToday, todayItems, items, day]);
   const timed = dayItems.filter((item) => item.due_time).sort((a, b) => a.due_time!.localeCompare(b.due_time!));
   const anytime = dayItems.filter((item) => !item.due_time);
   const pullToToday = (item: Item) => moveTask(item, onDay(t), "Moved to Today");
@@ -81,10 +84,12 @@ export default function TodayPage() {
   ) : groupMode === "area" ? [
     { label: "Overdue", tasks: overdue },
     { label: "Today", tasks: [...timed, ...anytime] },
+    { label: "This week", tasks: thisWeek },
   ] : [
     { label: "Overdue", tasks: overdue },
     { label: "Timed", tasks: timed },
     { label: "Anytime", tasks: anytime },
+    { label: "This week", tasks: thisWeek },
   ];
 
   async function addQuickTask(e: React.FormEvent) {
@@ -144,7 +149,7 @@ export default function TodayPage() {
             </div>}
             {!isToday && dayItems.length > 0 && <div className="flex justify-end"><GroupToggle mode={groupMode} onChange={setGroupMode} /></div>}
             {isToday && <TodayDisciplines />}
-            {isToday && <TodayThree day={t} picks={picks} candidates={[...overdue, ...todayItems]} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} />}
+            {isToday && <TodayThree day={t} picks={picks} candidates={[...overdue, ...todayItems, ...thisWeek]} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} />}
             {/* Grouped by area, today's tasks stay in time order (timed first) so the day can still be planned. */}
             {sections.filter(({ tasks }) => tasks.length > 0).map(({ label, tasks }) => (
               <section key={label} aria-label={label} className="space-y-2">
@@ -154,13 +159,11 @@ export default function TodayPage() {
                 </div>
                 <ItemList items={tasks} areas={areas} onOpen={setOpenItem} showDate={label === "Overdue"}
                   activeId={openItem?.id} grouped={groupMode === "area" && label !== "Overdue"}
-                  {...(!isToday ? { scheduleLabel: "Today", scheduleIcon: Sun, onSchedule: pullToToday }
-                    : label === "Overdue" ? { scheduleLabel: "Next week", onSchedule: (item: Item) => mutate(db().from("items").update({
-                      due_date: nextMonday(t), block_id: null,
-                    }).eq("id", item.id)) } : {})} />
+                  {...(!isToday || label === "This week" ? { scheduleLabel: "Today", scheduleIcon: Sun, onSchedule: pullToToday }
+                    : label === "Overdue" ? { scheduleLabel: "Next week", onSchedule: (item: Item) => moveTask(item, nextWeek(t)) } : {})} />
               </section>
             ))}
-            {isToday && !overdueAll.length && !todayAll.length && !picks.length && <p className="text-sm text-muted">No tasks planned for today.</p>}
+            {isToday && !overdueAll.length && !todayAll.length && !thisWeek.length && !picks.length && <p className="text-sm text-muted">No tasks planned for today.</p>}
             {!isToday && !dayItems.length && <p className="text-sm text-muted">{past ? `Nothing left open on ${dayHeading(day)}.` : `Nothing planned for ${dayHeading(day)} yet.`}</p>}
             {day <= t && <div id="completed-today"><CompletedTasks key={day} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} day={day} /></div>}
           </div>
@@ -172,7 +175,7 @@ export default function TodayPage() {
         className={`${mobileTab === "calendar" ? "flex" : "hidden"} h-[calc(100dvh-330px)] min-h-[460px] bg-white lg:flex lg:h-full lg:min-h-0`} />
 
       <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
-      <CloseDay day={t} open={closing} items={[...openPicks, ...overdue, ...todayItems]} onClose={() => {
+      <CloseDay day={t} open={closing} items={[...openPicks, ...overdue, ...todayItems, ...(weekEndsToday ? thisWeek : [])]} onClose={() => {
         setClosing(false);
         if (window.location.search.includes("close=1")) window.history.replaceState(null, "", "/actions");
       }} />

@@ -10,9 +10,10 @@ import { buttonClass } from "@/components/ui/button";
 import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
 import { Segmented } from "@/components/ui/segmented";
 import { fmtLen } from "@/lib/blocks";
+import { addDays } from "@/lib/dates";
 import { showError } from "@/lib/data";
 import { findSimilar, saveOrder, type SimilarGroup } from "@/lib/merge";
-import { deleteTask, deleteTasks, moveTask, moveTasks, onDay, SOMEDAY } from "@/lib/task-moves";
+import { deleteTask, deleteTasks, moveTask, moveTasks, nextWeek, SOMEDAY } from "@/lib/task-moves";
 import type { Area, Item } from "@/lib/types";
 import { useMediaQuery } from "@/lib/use-media-query";
 
@@ -253,8 +254,8 @@ export function ProcessInbox({ items, areas, nextMon }: { items: Item[]; areas: 
     const targets = picked;
     if (!targets.length) return;
     if (kind === "discard") deleteTasks(targets);
-    else if (targets.length === 1) await moveTask(targets[0], kind === "next" ? onDay(nextMon) : SOMEDAY, kind === "next" ? "Planned for next week" : undefined);
-    else await moveTasks(targets, kind === "next" ? onDay(nextMon) : SOMEDAY, kind === "next" ? `Planned ${targets.length} for next week` : undefined);
+    else if (targets.length === 1) await moveTask(targets[0], kind === "next" ? nextWeek(addDays(nextMon, -1)) : SOMEDAY, kind === "next" ? "Planned for next week" : undefined);
+    else await moveTasks(targets, kind === "next" ? nextWeek(addDays(nextMon, -1)) : SOMEDAY, kind === "next" ? `Planned ${targets.length} for next week` : undefined);
     clear();
   }
 
@@ -345,7 +346,7 @@ export function ProcessInbox({ items, areas, nextMon }: { items: Item[]; areas: 
                       {menu === i.id && (
                         <div role="menu" className="absolute right-0 top-9 z-20 w-40 rounded-[var(--radius-control)] border border-line bg-white py-1 shadow-lg">
                           <button role="menuitem" type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-surface-muted"
-                            onClick={() => { setMenu(null); void moveTask(i, onDay(nextMon), "Planned for next week"); }}>Next Week</button>
+                            onClick={() => { setMenu(null); void moveTask(i, nextWeek(addDays(nextMon, -1)), "Planned for next week"); }}>Next Week</button>
                           <button role="menuitem" type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-surface-muted"
                             onClick={() => { setMenu(null); void moveTask(i, SOMEDAY); }}>Someday</button>
                           <button role="menuitem" type="button" className="block w-full px-3 py-2 text-left text-sm text-danger hover:bg-surface-muted"

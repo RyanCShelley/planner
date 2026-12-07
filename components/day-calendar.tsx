@@ -332,13 +332,15 @@ export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
   const { blocks } = useBlocks(days[0], days[days.length - 1]);
   const { hides, takenOver } = useCalendarHides();
   const shown = useMemo(() => visibleEvents(gcalEvents, hides, takenOver, showHidden), [gcalEvents, hides, takenOver, showHidden]);
-  const todayItems = useMemo(() => items.filter((i) => !i.done_at && i.due_date === t), [items, t]);
+  const todayItems = useMemo(() => items.filter((i) => !i.done_at && i.due_date === t && i.due_window !== "week"), [items, t]);
   // Tasks the new-slot card offers to batch in: today's, or in weekly planning the unscheduled pile (the slot's area first).
   const batchItems = useMemo(() => {
     if (!week) return todayItems;
-    const pile = items.filter((i) => !i.done_at && !i.due_date && !i.block_id && !i.someday && i.area_id);
+    // Next week's window tasks (planned in Process Inbox) are still waiting for a day, so they count as pile.
+    const weekEnd = days[days.length - 1];
+    const pile = items.filter((i) => !i.done_at && ((!i.due_date && !i.block_id && !i.someday && i.area_id) || (i.due_window === "week" && i.due_date === weekEnd)));
     return slotAreaId ? [...pile.filter((i) => i.area_id === slotAreaId), ...pile.filter((i) => i.area_id !== slotAreaId)] : pile;
-  }, [week, items, todayItems, slotAreaId]);
+  }, [week, items, todayItems, slotAreaId, days]);
   const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
 
   useEffect(() => {

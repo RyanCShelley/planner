@@ -10,7 +10,7 @@ import { askHelm, fetchCalendarEvents, type CalendarEvent } from "@/lib/integrat
 import { WeekPlanner } from "@/components/week-planner";
 import { Scorecard } from "@/components/review-scorecard";
 import { ProcessInbox } from "@/components/process-inbox";
-import { deleteTask, INBOX, isInbox, isSomeday, moveTask, onDay } from "@/lib/task-moves";
+import { deleteTask, INBOX, isInbox, isSomeday, moveTask, nextWeek, SOMEDAY } from "@/lib/task-moves";
 import { HELM_BUSY, HelmWorkingLabel } from "@/components/ui/helm-working";
 
 const STEPS = [
@@ -152,8 +152,10 @@ export default function ReviewPage() {
   const openItems = useMemo(() => items.filter((i) => !i.done_at), [items]);
   const inboxItems = useMemo(() => openItems.filter(isInbox), [openItems]);
   const somedayItems = useMemo(() => openItems.filter(isSomeday), [openItems]);
-  // The planning pile: unscheduled work with an area, not parked in Someday / Maybe.
-  const unscheduledItems = useMemo(() => openItems.filter((i) => !i.due_date && !i.block_id && !i.someday && i.area_id), [openItems]);
+  // The planning pile: unscheduled work with an area, not parked in Someday / Maybe,
+  // plus what Process Inbox planned for next week (a week window, not yet given a day).
+  const unscheduledItems = useMemo(() => openItems.filter((i) =>
+    (!i.due_date && !i.block_id && !i.someday && i.area_id) || (i.due_window === "week" && i.due_date === nextSun)), [openItems, nextSun]);
   // Next week's meetings, for the planning load.
   const weekMeetings = useMemo(() => nextEvents.filter((e) => e.start && e.start.slice(0, 10) >= nextMon && e.start.slice(0, 10) <= nextSun), [nextEvents, nextMon, nextSun]);
   const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
@@ -450,7 +452,7 @@ export default function ReviewPage() {
                       </div>
                       <div className="flex gap-1.5">
                         <button
-                          onClick={() => moveTask(i, { ...onDay(nextMon), someday: false }, "Planned for next week")}
+                          onClick={() => moveTask(i, nextWeek(t), "Planned for next week")}
                           className="rounded-lg bg-[var(--primary)] px-3 py-1 text-xs font-medium text-white"
                         >
                           Activate This Week

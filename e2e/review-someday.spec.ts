@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { rest, uid } from "./helpers";
+import { localToday, mondayOf, rest, shiftDays, uid } from "./helpers";
 
 // Someday / Maybe holds only tasks marked that way; the Inbox is processed in its own Review step.
 test("Process Inbox parks a task in Someday / Maybe, which leaves the Inbox and shows only there", async ({ page, context }, info) => {
@@ -28,6 +28,9 @@ test("Process Inbox parks a task in Someday / Maybe, which leaves the Inbox and 
     await bar.getByRole("button", { name: "Next wk" }).click();
   }
   await expect(page.getByText(plan, { exact: true })).toHaveCount(0);
+  // Next Week plans the whole coming Mon–Sun week (a window), not next Monday.
+  const [planned] = await call<{ due_date: string; due_window: string | null }>(`items?title=eq.${encodeURIComponent(plan)}&select=due_date,due_window`);
+  expect(planned).toEqual({ due_date: shiftDays(mondayOf(localToday()), 13), due_window: "week" });
   await expect(page.getByText(plain, { exact: true })).toBeVisible();
   await page.screenshot({ path: `test-results/screens/${info.project.name}-review-process-inbox.png`, fullPage: true });
 
