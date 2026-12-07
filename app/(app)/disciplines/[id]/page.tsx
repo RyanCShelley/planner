@@ -70,7 +70,7 @@ export default function DisciplinePage() {
         {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} />)}
         {days.map((day) => <DayCell key={day} d={d} day={day} checks={c} color={color} showDate className="h-10 w-full !rounded-lg md:h-12" />)}
       </div>
-      <p className="text-xs text-muted">Tap a day: done, then excused (sick, travel), then clear. One miss is forgiven; two in a row reset the streak.</p>
+      <p className="text-xs text-muted">Tap a day: done, then excused (sick, travel), then clear. A missed day resets the streak; excused days don't.</p>
       {d.why && (
         <section className="rounded-[var(--radius-card)] border border-line bg-white p-3.5">
           <h2 className="text-xs font-semibold text-muted">Why it matters</h2>
