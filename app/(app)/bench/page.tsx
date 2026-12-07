@@ -11,6 +11,7 @@ const KINDS: { id: "all" | NoteKind; label: string }[] = [
   { id: "note", label: "Note" },
   { id: "quote", label: "Quote" },
   { id: "reflection", label: "Reflection" },
+  { id: "recording", label: "Recording" },
 ];
 
 
@@ -244,6 +245,7 @@ export default function NotesPage() {
                     >
                       {n.kind}
                       {area ? ` · ${area.name}` : ""}
+                      {n.source ? ` · from ${n.source}` : ""}
                     </span>
                     <span>{new Date(n.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
                   </div>
@@ -279,6 +281,7 @@ export default function NotesPage() {
                   <option value="note">Note</option>
                   <option value="quote">Quote</option>
                   <option value="reflection">Reflection</option>
+                  <option value="recording">Recording</option>
                 </select>
                 <select
                   value={areaId}

@@ -82,3 +82,17 @@ insert into private.signup_allowlist (entry) values ('name@example.com');  -- or
 
 The API also accepts only the emails in `HELM_ALLOWED_EMAILS` (comma-separated, same
 format) when that Vercel variable is set. For local E2E runs, allow `@test.local`.
+
+### Claude (Helm MCP)
+
+Claude reads and changes Helm through a remote MCP server at `/api/mcp` (Settings → Claude has the steps).
+Claude signs in with Supabase Auth's OAuth 2.1 server, so its token is an ordinary Supabase token for the
+user and every tool runs under row-level security. One-time setup in the Supabase dashboard:
+
+1. **Authentication → OAuth Server**: turn it on, set the authorization path to `/oauth/consent`, and turn on
+   **Allow dynamic client registration** (Claude registers itself).
+2. **Authentication → URL Configuration**: the Site URL must be the production Helm URL, because the consent
+   page is Site URL + `/oauth/consent`.
+
+Connected apps are listed, and can be disconnected, in Settings → Claude. Locally, run
+`python3 scripts/enable-oauth-server.py supabase` before `supabase start`.

@@ -149,7 +149,7 @@ export type AreaFocus = {
 
 export type FocusNote = { id: string; focus_id: string; body: string; created_at: string };
 
-export type NoteKind = "note" | "quote" | "reflection";
+export type NoteKind = "note" | "quote" | "reflection" | "recording";
 
 export type Note = {
   id: string;
@@ -158,6 +158,8 @@ export type Note = {
   kind: NoteKind;
   area_id: string | null;
   image_url: string | null;
+  /** Where it came from when it wasn't written in Helm, e.g. "Claude" or "Plaud". */
+  source?: string | null;
   linked_note_ids: string[];
   created_at: string;
   updated_at: string;

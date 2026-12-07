@@ -21,7 +21,9 @@ export async function GET(request: Request) {
       }
       // Back to the page that asked for Google access (a same-site path only).
       const next = searchParams.get("next") ?? "";
-      const safe = /^\/[A-Za-z0-9/_-]*$/.test(next) && !next.startsWith("//") ? next : "/actions";
+      // Claude's sign-in comes back to its consent page with the request id.
+      const safe = (/^\/[A-Za-z0-9/_-]*$/.test(next) || /^\/oauth\/consent\?authorization_id=[A-Za-z0-9_-]{8,128}$/.test(next))
+        && !next.startsWith("//") ? next : "/actions";
       return NextResponse.redirect(`${origin}${safe}`);
     }
   }
