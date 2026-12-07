@@ -24,7 +24,11 @@ from zoneinfo import ZoneInfo
 import httpx
 import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field
 
 TZ = ZoneInfo("America/New_York")
@@ -51,6 +55,27 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("Cache-Control", "no-store")
     return response
+
+
+def _capture_error(request: Request, status: int, detail: str):
+    """/api/capture errors also carry "message", the one field the Shortcut shows, so the watch says what went wrong."""
+    return JSONResponse({"detail": detail, "message": f"Not added to Helm: {detail}"}, status_code=status)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    if request.url.path == "/api/capture":
+        return _capture_error(request, exc.status_code, str(exc.detail))
+    return await http_exception_handler(request, exc)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path == "/api/capture":
+        too_long = any(e.get("type") == "string_too_long" and "text" in e.get("loc", ()) for e in exc.errors())
+        detail = f"that was longer than {MAX_TEXT:,} characters." if too_long else "the Shortcut sent something Helm didn't expect."
+        return _capture_error(request, 422, detail)
+    return await request_validation_exception_handler(request, exc)
 
 
 def _supabase_url() -> str:
@@ -156,17 +181,22 @@ def hash_capture_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+CAPTURES_PER_HOUR = 30  # per token: plenty for a person, a ceiling for a leaked token
+
+
 def capture_token_user(token: str) -> str:
-    """The user a live capture token belongs to (401 otherwise). Marks the token as just used."""
+    """The user a live capture token belongs to (401 otherwise, 429 past the hourly limit). Marks it used."""
     if not token.startswith(CAPTURE_TOKEN_PREFIX) or len(token) > 200:
         raise HTTPException(401, "Invalid capture token")
     with service_rest("Capture is missing server credentials") as c:
-        r = c.post("/rpc/capture_token_owner", json={"p_hash": hash_capture_token(token)})
+        r = c.post("/rpc/capture_token_use", json={"p_hash": hash_capture_token(token), "p_max_per_hour": CAPTURES_PER_HOUR})
         r.raise_for_status()
-        user_id = r.json()
-    if not user_id:
+        rows = r.json()
+    if not rows or not rows[0].get("user_id"):
         raise HTTPException(401, "Invalid capture token")
-    return user_id
+    if not rows[0].get("allowed"):
+        raise HTTPException(429, f"That's {CAPTURES_PER_HOUR} captures this hour. Try again later.")
+    return rows[0]["user_id"]
 
 
 # --- Repeats -----------------------------------------------------------------
@@ -1366,6 +1396,80 @@ def ai_clean_dictation(payload: DictationPayload, token: str = Depends(ai_token)
     guidance = guidance_for(token, docs=False)
     raw = _call_llm("cleanup", system=with_guidance(CLEANUP_SYSTEM, guidance), user_content=transcript, max_tokens=600)
     return {"lines": clean_lines(raw, transcript)}
+
+
+# --- Capture from anywhere (Apple Shortcut on the watch, iPhone, Mac) ----------
+# The Shortcut authenticates with a personal capture token, not a Supabase session, so this route
+# uses the service role and always writes as the token's owner.
+
+class CaptureTokenPayload(BaseModel):
+    label: Annotated[str, Field(min_length=1, max_length=40)] = "Shortcut"
+
+
+@app.post("/api/capture/tokens")
+def create_capture_token(payload: CaptureTokenPayload, token: str = Depends(current_token)) -> dict:
+    """Make a capture token. The token is returned this once; only its hash is stored."""
+    raw, hashed = new_capture_token()
+    with rest(token) as c:
+        r = c.post("/capture_tokens", params={"select": "id,label,created_at"},
+                   json={"label": payload.label.strip() or "Shortcut", "token_hash": hashed})
+    if not r.is_success:
+        logger.warning("capture token insert failed %s: %s", r.status_code, r.text[:200])
+        raise HTTPException(502, "Helm couldn't make a capture token. Try again.")
+    return {**r.json()[0], "token": raw}
+
+
+class CapturePayload(BaseModel):
+    text: Annotated[str, Field(max_length=MAX_TEXT)]
+    source: Annotated[str | None, Field(max_length=40)] = None  # e.g. the Shortcut's Device Model
+    raw: bool = False  # true: save exactly what was said, skip the cleanup call
+
+
+def capture_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
+    if creds is None:
+        raise HTTPException(401, "Missing capture token")
+    return capture_token_user(creds.credentials)
+
+
+def capture_reply(lines: list[str], cleaned: bool) -> str:
+    """What the watch shows: "Added to Helm" and the lines that were saved."""
+    head = "Added to Helm" if cleaned else "Added to Helm (not tidied up)"
+    if len(lines) == 1:
+        return f"{head}: {lines[0]}"
+    return head + "\n" + "\n".join(f"• {line}" for line in lines)
+
+
+@app.post("/api/capture")
+def capture(payload: CapturePayload, user_id: str = Depends(capture_user)) -> dict:
+    """Dictated text from a Shortcut becomes Inbox items, after the same cleanup as in-app voice capture.
+    If cleanup fails the text is saved as said, so a capture is never lost to an AI hiccup."""
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(400, "Nothing to add: the dictation was empty.")
+    source = (payload.source or "").strip() or None
+    lines, cleaned = [text], not payload.raw
+    if not payload.raw:
+        try:
+            with service_rest() as c:
+                guidance = user_guidance(c, user_id=user_id, docs=False)
+            out = _call_llm("cleanup", system=with_guidance(CLEANUP_SYSTEM, guidance), user_content=text,
+                            max_tokens=600, timeout=20)
+            lines = clean_lines(out, text)
+        except Exception:  # noqa: BLE001 - keep the capture even when the model or gateway is down
+            logger.warning("capture cleanup failed; saving the text as said", exc_info=True)
+            lines, cleaned = [text], False
+    lines = lines[:30]
+    # Keep what was actually said next to anything the cleanup rewrote.
+    original = text if lines != [text] or len(text) > MAX_LINE else None
+    rows = [{"user_id": user_id, "title": line[:MAX_LINE], "notes": f"Dictated: {original}" if original else None,
+             "source": source} for line in lines]
+    with service_rest("Capture is missing server credentials") as c:
+        r = c.post("/items", params={"select": "id"}, json=rows)
+    if not r.is_success:
+        logger.warning("capture insert failed %s: %s", r.status_code, r.text[:200])
+        raise HTTPException(502, "Helm couldn't save that. Try again.")
+    saved = [line[:MAX_LINE] for line in lines]
+    return {"message": capture_reply(saved, cleaned), "lines": saved, "cleaned": cleaned}
 
 
 @app.post("/api/ai/extract-image")
