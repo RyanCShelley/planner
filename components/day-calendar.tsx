@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BlockSheet } from "@/components/block-sheet";
-import { db, mutate, openAskHelm, showError, useAreas, useBlocks, useCalendarHides, useItems } from "@/lib/data";
+import { db, mutate, openAskHelm, showError, useAreas, useBlocks, useCalendarHides, useItems, useProjects } from "@/lib/data";
 import { hideFor, visibleEvents } from "@/lib/calendar-visibility";
 import { Eye, EyeOff } from "lucide-react";
 import { addDays, today } from "@/lib/dates";
 import { connectGoogleCalendar, deleteCalendarEvent, fetchCalendarEvents, moveCalendarEvent, syncSlot, type CalendarEvent } from "@/lib/integrations";
-import { atTime, describe, moveTask, notify, taskDragProps, taskDropHandlers } from "@/lib/task-moves";
+import { atTime, describe, moveTask, notify, taskDragProps, taskDropHandlers, touchHoldProps, useTouchTarget, type DropAt } from "@/lib/task-moves";
 import { dragTimes, isDrag, type DragKind } from "@/lib/calendar-drag";
 import { useFinePointer } from "@/lib/use-media-query";
 import { initialWheel, touchStep, wheelStep } from "@/lib/day-swipe";
@@ -47,6 +47,11 @@ function fmtMinutes(min: number) {
   const suffix = h24 < 12 ? "am" : "pm";
   const h12 = h24 % 12 || 12;
   return m === 0 ? `${h12}${suffix}` : `${h12}:${String(m).padStart(2, "0")}${suffix}`;
+}
+
+/** 90 -> "1.5h", 0 -> "0h". */
+export function fmtHours(min: number) {
+  return `${Math.round((min / 60) * 10) / 10}h`;
 }
 
 function fmtRange(startMin: number, endMin: number) {
@@ -206,18 +211,23 @@ export { useMediaQuery } from "@/lib/use-media-query";
  * The 1/3/5-day calendar (Google events, Focus Slots, timed tasks) shown beside Today and, on a Mac, beside Inbox.
  * `className` sets its visibility and height for the page it sits in.
  */
-export function DayCalendar({ className, onOpenItem, anchor }: {
+export function DayCalendar({ className, onOpenItem, anchor, week = false }: {
   className: string;
   onOpenItem: (item: Item) => void;
   /** The day the calendar should start on; it follows when this changes (Today's day switcher). */
   anchor?: string;
+  /**
+   * Weekly planning (Review): offers a 7-day Week view and starts on it, opens on the time grid (also on
+   * iPhone), and takes tasks dragged by a long press on touch screens.
+   */
+  week?: boolean;
 }) {
   const t = today();
   const [startDate, setStartDate] = useState(anchor ?? t);
   useEffect(() => {
     if (anchor) setStartDate(anchor);
   }, [anchor]);
-  const [daySpan, setDaySpan] = useState<1 | 3 | 5>(3);
+  const [daySpan, setDaySpan] = useState<1 | 3 | 5 | 7>(week ? 7 : 3);
   const [calMode, setCalMode] = useState<"agenda" | "24h" | "slots">("24h");
   const [openBlock, setOpenBlock] = useState<Block | null>(null);
   const [openGcal, setOpenGcal] = useState<{ event: ShownEvent; dayIso: string; startMin: number; endMin: number } | null>(null);
@@ -239,6 +249,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
   const [slotTitle, setSlotTitle] = useState("Focus Slot");
   const [slotLen, setSlotLen] = useState(60);
   const [slotAreaId, setSlotAreaId] = useState("");
+  const [slotProjectId, setSlotProjectId] = useState("");
   const [slotTaskIds, setSlotTaskIds] = useState<Set<string>>(new Set());
   const [nowMin, setNowMin] = useState<number>(() => {
     const d = new Date();
@@ -280,6 +291,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     };
     const onTouchEnd = (e: TouchEvent) => {
       if (!touch) return;
+      if (document.body.dataset.taskDrag) return void (touch = null); // the finger carried a task, not a swipe
       const p = e.changedTouches[0];
       const step = touchStep(p.clientX - touch.x, p.clientY - touch.y, dayPx(), e.timeStamp - touch.at);
       touch = null;
@@ -306,20 +318,30 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
   useEffect(() => {
     if (window.innerWidth < 768) {
       setDaySpan(1);
-      setCalMode("agenda");
+      if (!week) setCalMode("agenda"); // planning needs the time grid to drop on
     }
-  }, []);
+  }, [week]);
 
   const days = useMemo(
     () => Array.from({ length: daySpan }, (_, i) => addDays(startDate, i)),
     [startDate, daySpan],
   );
   const { areas } = useAreas();
+  const { projects } = useProjects();
   const { items } = useItems();
   const { blocks } = useBlocks(days[0], days[days.length - 1]);
   const { hides, takenOver } = useCalendarHides();
   const shown = useMemo(() => visibleEvents(gcalEvents, hides, takenOver, showHidden), [gcalEvents, hides, takenOver, showHidden]);
   const todayItems = useMemo(() => items.filter((i) => !i.done_at && i.due_date === t && i.due_window !== "week"), [items, t]);
+  // Tasks the new-slot card offers to batch in: today's, or in weekly planning the unscheduled pile (the slot's area first).
+  const batchItems = useMemo(() => {
+    if (!week) return todayItems;
+    // Next week's window tasks (planned in Process Inbox) are still waiting for a day, so they count as pile.
+    const weekEnd = days[days.length - 1];
+    const pile = items.filter((i) => !i.done_at && ((!i.due_date && !i.block_id && !i.someday && i.area_id) || (i.due_window === "week" && i.due_date === weekEnd)));
+    return slotAreaId ? [...pile.filter((i) => i.area_id === slotAreaId), ...pile.filter((i) => i.area_id !== slotAreaId)] : pile;
+  }, [week, items, todayItems, slotAreaId, days]);
+  const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
 
   useEffect(() => {
     fetchCalendarEvents(days[0], addDays(days[days.length - 1], 1))
@@ -398,6 +420,35 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     return Math.max(0, Math.min(23 * 60 + 45, Math.floor(raw / 15) * 15));
   }
 
+  /** Touch drop (Review): onto a slot adds the task to it; onto a day column schedules it at that time. */
+  function touchSpot(at: DropAt) {
+    const el = at.target instanceof Element ? at.target : null;
+    const blockId = el?.closest<HTMLElement>("[data-block]")?.dataset.block;
+    const block = blockId ? blocks.find((b) => b.id === blockId) : undefined;
+    if (block) return { kind: "block", block } as const;
+    const col = el?.closest<HTMLElement>("[data-day]");
+    if (!col?.dataset.day || at.y === undefined) return null;
+    const raw = ((at.y - col.getBoundingClientRect().top) / HOUR_PX) * 60;
+    return { kind: "time", date: col.dataset.day, min: Math.max(0, Math.min(23 * 60 + 45, Math.floor(raw / 15) * 15)) } as const;
+  }
+  const touchDropRef = useTouchTarget(
+    (item, at) => {
+      setDropHint(null);
+      const spot = touchSpot(at);
+      if (!spot) return;
+      if (spot.kind === "block") return void moveTask(item, { block_id: spot.block.id, due_date: spot.block.date, due_time: null }, `Added to ${spot.block.name}`);
+      const patch = atTime(spot.date, minToHHMM(spot.min));
+      void moveTask(item, patch, `Scheduled for ${describe(patch)}`);
+    },
+    {
+      move: (at) => {
+        const spot = touchSpot(at);
+        setDropHint(spot?.kind === "time" ? { date: spot.date, min: spot.min } : null);
+      },
+      setOver: (over) => !over && setDropHint(null),
+    },
+  );
+
   const dropOnBlock = (block: Block) => taskDropHandlers({
     drop: (item) => void moveTask(item, { block_id: block.id, due_date: block.date, due_time: null }, `Added to ${block.name}`),
   });
@@ -407,6 +458,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
     setSlotTitle(presetTitle);
     setSlotLen(presetLen);
     setSlotAreaId("");
+    setSlotProjectId("");
     setSlotTaskIds(new Set());
   }
 
@@ -423,6 +475,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
         length_min: slotLen,
         start_time: `${slotDraft.startTime}:00`,
         area_id: slotAreaId || null,
+        project_id: slotProjectId || null,
         source_event_id: slotDraft.sourceEventId ?? null,
       })
       .select("id")
@@ -615,7 +668,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
           <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
             {/* 1/3/5 Day Switcher (Desktop/Tablet; mobile defaults cleanly to 1 Day) */}
             <div className="hidden rounded-[10px] bg-[var(--surface-muted)] p-1 md:inline-flex">
-              {([1, 3, 5] as const).map((n) => (
+              {(week ? ([1, 3, 5, 7] as const) : ([1, 3, 5] as const)).map((n) => (
                 <button
                   key={n}
                   onClick={() => setDaySpan(n)}
@@ -623,12 +676,12 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                     daySpan === n ? "bg-white text-[var(--navy)] shadow-xs" : "text-[var(--muted)]"
                   }`}
                 >
-                  {n} {n === 1 ? "Day" : "Days"}
+                  {n === 7 ? "Week" : `${n} ${n === 1 ? "Day" : "Days"}`}
                 </button>
               ))}
             </div>
 
-            <div className="inline-flex rounded-[10px] bg-[var(--surface-muted)] p-1">
+            <div className={`${week ? "hidden" : "inline-flex"} rounded-[10px] bg-[var(--surface-muted)] p-1`}>
               <button type="button" onClick={() => setCalMode("agenda")} aria-pressed={calMode === "agenda"}
                 className="min-h-11 rounded-[var(--radius-control)] px-3 text-xs font-medium aria-pressed:bg-white aria-pressed:text-text md:min-h-8">
                 Agenda
@@ -762,6 +815,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
         ) : calMode === "24h" ? (
           <div ref={calScrollRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2.5">
             <div
+              ref={week ? touchDropRef : undefined}
               data-cal-slide
               className="relative grid"
               style={{
@@ -856,6 +910,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                             type="button"
                             data-task-chip={task.id}
                             {...taskDragProps(task, fine)}
+                            {...touchHoldProps(task, week && !fine)}
                             onClick={(ev) => {
                               ev.stopPropagation();
                               onOpenItem(task);
@@ -935,7 +990,11 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                         );
                       }
 
-                      const taskCount = items.filter((i) => !i.done_at && i.block_id === item.block.id).length;
+                      const slotTasks = items.filter((i) => !i.done_at && i.block_id === item.block.id);
+                      const taskCount = slotTasks.length;
+                      const slotArea = areas.find((a) => a.id === item.block.area_id);
+                      // Weekly planning: how full the slot is, from the tasks' estimates (30 min when unset).
+                      const booked = `${fmtHours(slotTasks.reduce((sum, i) => sum + (i.est_min ?? 30), 0))}/${fmtHours(item.endMin - item.startMin)}`;
                       const slotTarget: DragTarget = { type: "block", block: item.block };
                       const slotDragging = drag?.started && drag.target.type === "block" && drag.target.block.id === item.block.id;
                       return (
@@ -955,7 +1014,9 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                             height: `${heightPx}px`,
                             left: `calc(${leftPct}% + 2px)`,
                             width: `calc(${widthPct}% - 4px)`,
+                            ...(slotArea ? { borderLeftColor: `var(--area-${slotArea.color})` } : {}),
                           }}
+                          data-booked={week ? booked : undefined}
                           className={`absolute z-10 select-none overflow-hidden rounded-lg border border-[var(--primary-soft)] border-l-4 border-l-[var(--primary)] bg-[var(--primary-soft)]/95 px-2 py-1 text-left text-[var(--navy)] shadow-2xs transition hover:z-30 hover:bg-[var(--primary-soft)] ${
                             fine ? "cursor-grab active:cursor-grabbing" : ""
                           } ${slotDragging ? "z-40 opacity-90 shadow-lg ring-2 ring-[var(--primary)]" : ""}`}
@@ -968,9 +1029,13 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                             <>
                               <div className="truncate text-[12px] font-semibold leading-tight">{item.title}</div>
                               <div className="truncate text-[10.5px] text-[var(--muted)]">
+                                {week && <span className="font-semibold text-[var(--navy)]">{booked} · </span>}
                                 {range}
-                                {taskCount > 0 ? ` · ${taskCount} task${taskCount === 1 ? "" : "s"}` : ""}
+                                {!week && taskCount > 0 ? ` · ${taskCount} task${taskCount === 1 ? "" : "s"}` : ""}
                               </div>
+                              {week && slotTasks.map((task) => (
+                                <div key={task.id} className="truncate text-[10.5px] font-medium leading-snug">○ {task.title}</div>
+                              ))}
                             </>
                           )}
                           {fine && (
@@ -1243,7 +1308,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
           <form
             onSubmit={saveSlot}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-2xl"
+            className="flex max-h-full w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-muted)] px-4 py-3">
               <span className="text-xs font-semibold text-[var(--navy)]">{fmtFullDate(slotDraft.date)} · {slotDraft.sourceEventId ? "Take over event" : "New Slot"}</span>
@@ -1251,12 +1316,36 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                 ✕
               </button>
             </div>
-            <div className="space-y-3 p-4">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
               {slotDraft.sourceEventId && (
                 <p className="rounded-lg bg-[var(--primary-soft)] px-3 py-2 text-xs text-[var(--navy)]">
                   This slot replaces the Google event in Helm, so you see it once. Google keeps the event, so you still show as busy.
                 </p>
               )}
+              {/* Quick picks: an area or project names the slot and files it (weekly planning batches by these). */}
+              <div data-slot-picks className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">Slot for</div>
+                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                  {[
+                    ...areas.map((a) => ({ key: a.id, name: a.name, area: a, project_id: "" })),
+                    ...activeProjects.map((p) => ({ key: p.id, name: p.title, area: areas.find((a) => a.id === p.area_id), project_id: p.id })),
+                  ].map((o) => {
+                    const on = o.project_id ? slotProjectId === o.project_id : !slotProjectId && slotAreaId === o.area?.id && slotTitle === o.name;
+                    return (
+                      <button key={o.key} type="button" aria-pressed={on}
+                        onClick={() => {
+                          setSlotTitle(o.name);
+                          setSlotAreaId(o.area?.id ?? "");
+                          setSlotProjectId(o.project_id);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--navy)] hover:border-[var(--primary)] aria-pressed:border-[var(--primary)] aria-pressed:bg-[var(--primary-soft)]">
+                        <span aria-hidden className="size-2 rounded-full" style={{ background: o.area ? `var(--area-${o.area.color})` : "var(--muted)" }} />
+                        {o.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <input
                 value={slotTitle}
                 onChange={(e) => setSlotTitle(e.target.value)}
@@ -1279,7 +1368,10 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                   Area
                   <select
                     value={slotAreaId}
-                    onChange={(e) => setSlotAreaId(e.target.value)}
+                    onChange={(e) => {
+                      setSlotAreaId(e.target.value);
+                      setSlotProjectId("");
+                    }}
                     className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--navy)] outline-none focus:border-[var(--primary)]"
                   >
                     <option value="">General</option>
@@ -1307,12 +1399,12 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
                   </button>
                 ))}
               </div>
-              {todayItems.length > 0 && (
+              {batchItems.length > 0 && (
                 <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--surface)] p-2">
                   <div className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                     Batch Tasks Into Slot
                   </div>
-                  {todayItems.slice(0, 8).map((item) => (
+                  {batchItems.slice(0, week ? 40 : 8).map((item) => (
                     <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-white">
                       <input
                         type="checkbox"
@@ -1335,7 +1427,7 @@ export function DayCalendar({ className, onOpenItem, anchor }: {
               <button
                 type="button"
                 onClick={() => {
-                  const chosen = todayItems.filter((i) => slotTaskIds.has(i.id)).map((i) => i.title);
+                  const chosen = batchItems.filter((i) => slotTaskIds.has(i.id)).map((i) => i.title);
                   openAskHelm(
                     `Do these tasks fit realistically in a ${slotLen}-minute "${slotTitle}" block? ${chosen.join(", ") || "No tasks selected yet."}`,
                   );

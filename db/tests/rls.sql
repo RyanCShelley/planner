@@ -67,6 +67,22 @@ begin
   insert into public.areas (name) values ('Side project');
 end $$;
 
+-- A task put in a slot takes the slot's day (its own time cleared); moving the slot carries it along.
+do $$
+declare bid uuid; iid uuid; r record;
+begin
+  insert into public.blocks (date, name, start_time, length_min) values (current_date + 3, 'Deep work', '10:00', 60) returning id into bid;
+  insert into public.items (title, due_date, due_time) values ('Write the outline', current_date, '08:00') returning id into iid;
+  update public.items set block_id = bid where id = iid;
+  select due_date, due_time, someday into r from public.items where id = iid;
+  if r.due_date <> current_date + 3 or r.due_time is not null then
+    raise exception 'task in a slot did not take the slot''s day: %', r;
+  end if;
+  update public.blocks set date = current_date + 5 where id = bid;
+  select due_date into r from public.items where id = iid;
+  if r.due_date <> current_date + 5 then raise exception 'task did not move with its slot: %', r.due_date; end if;
+end $$;
+
 reset role;
 create function pg_temp.reject_test_successor() returns trigger language plpgsql as $$
 begin
@@ -784,6 +800,74 @@ do $$ begin
 end $$;
 reset role;
 
+-- Merge & chunk (0034): merge folds tasks into one (estimates add, links fill in, attachments move,
+-- the others go); reorder saves "My order"; neither touches another person's tasks.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  a uuid; b uuid; c uuid; fort uuid; m public.items; n int;
+begin
+  select id into fort from public.areas where name = 'Fortitude' and user_id = auth.uid();
+  insert into public.items (title, notes, est_min) values ('Explore other uses for Caliber', 'nutrition?', 30) returning id into a;
+  insert into public.items (title, area_id, est_min, chunk) values ('Use the Caliber app for gym', fort, 15, 'Gym plan') returning id into b;
+  insert into public.items (title) values ('Unrelated') returning id into c;
+  insert into public.item_attachments (item_id, path, name, mime, size)
+    values (b, auth.uid()::text || '/' || b::text || '/x-photo.jpg', 'photo.jpg', 'image/jpeg', 10);
+
+  m := public.merge_items(a, array[b], '  Use Caliber for gym and check nutrition ', 'combined notes');
+  if m.id <> a or m.title <> 'Use Caliber for gym and check nutrition' or m.notes <> 'combined notes' then
+    raise exception 'merge kept the wrong title/notes: %', row_to_json(m);
+  end if;
+  if m.est_min <> 45 then raise exception 'merged estimate is %, expected 45', m.est_min; end if;
+  if m.area_id is distinct from fort or m.chunk is distinct from 'Gym plan' then raise exception 'merge lost the other task''s links'; end if;
+  if m.attachment_count <> 1 then raise exception 'merged attachment count is %', m.attachment_count; end if;
+  select count(*) into n from public.item_attachments where item_id = a;
+  if n <> 1 then raise exception 'attachment did not move to the merged task'; end if;
+  if exists (select 1 from public.items where id = b) then raise exception 'merged-away task still exists'; end if;
+
+  begin
+    perform public.merge_items(a, array[a], 'x', null);
+    raise exception 'merging a task into itself was allowed';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.merge_items(a, array[c], '   ', null);
+    raise exception 'a blank merged title was allowed';
+  exception when invalid_parameter_value then null;
+  end;
+
+  perform public.reorder_items(array[c, a]);
+  if (select inbox_sort from public.items where id = c) <> 1 or (select inbox_sort from public.items where id = a) <> 2 then
+    raise exception 'reorder did not save the order';
+  end if;
+  perform set_config('test.merge_keep', a::text, true);
+  perform set_config('test.merge_other', c::text, true);
+end $$;
+reset role;
+-- Another user can't merge, reorder, or pull in someone else's tasks.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare mine uuid;
+begin
+  insert into public.items (title) values ('Mine') returning id into mine;
+  begin
+    perform public.merge_items(mine, array[current_setting('test.merge_keep')::uuid], 'stolen', null);
+    raise exception 'merged another user''s task';
+  exception when no_data_found then null;
+  end;
+  perform public.reorder_items(array[current_setting('test.merge_other')::uuid]);
+end $$;
+reset role;
+do $$ begin
+  if (select inbox_sort from public.items where id = current_setting('test.merge_other')::uuid) <> 1 then
+    raise exception 'another user reordered someone else''s task';
+  end if;
+  if not exists (select 1 from public.items where id = current_setting('test.merge_keep')::uuid) then
+    raise exception 'another user deleted a task through merge';
+  end if;
+end $$;
 -- Google tokens are write-only from the browser; only the server (service role) reads them.
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
@@ -866,8 +950,13 @@ begin
   exception when insufficient_privilege then null;
   end;
   begin
-    perform public.capture_token_owner(repeat('ab', 32));
+    perform public.capture_token_use(repeat('ab', 32), 30);
     raise exception 'a signed-in user can resolve capture tokens';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform window_count from public.capture_tokens;
+    raise exception 'a signed-in user can read the capture rate counter';
   exception when insufficient_privilege then null;
   end;
   begin
@@ -886,17 +975,33 @@ end $$;
 reset role;
 set local role anon;
 do $$ begin
-  perform public.capture_token_owner(repeat('ab', 32));
+  perform public.capture_token_use(repeat('ab', 32), 30);
   raise exception 'anon can resolve capture tokens';
 exception when insufficient_privilege then null;
 end $$;
 reset role;
 set local role service_role;
-do $$ begin
-  if public.capture_token_owner(repeat('ab', 32)) is distinct from '00000000-0000-0000-0000-0000000000a0' then
+do $$
+declare r record;
+begin
+  select * into r from public.capture_token_use(repeat('ab', 32), 2);
+  if r.user_id is distinct from '00000000-0000-0000-0000-0000000000a0' or not r.allowed then
     raise exception 'the server cannot resolve a live capture token';
   end if;
-  if public.capture_token_owner(repeat('cd', 32)) is not null then raise exception 'an unknown capture token resolved'; end if;
+  if (select last_used_at from public.capture_tokens where token_hash = repeat('ab', 32)) is null then
+    raise exception 'using a capture token does not record last use';
+  end if;
+  select * into r from public.capture_token_use(repeat('ab', 32), 2);
+  if not r.allowed then raise exception 'second capture refused under a limit of 2'; end if;
+  select * into r from public.capture_token_use(repeat('ab', 32), 2);
+  if r.allowed then raise exception 'third capture in an hour allowed past a limit of 2'; end if;
+  -- An hour later the window starts over.
+  update public.capture_tokens set window_start = now() - interval '61 minutes' where token_hash = repeat('ab', 32);
+  select * into r from public.capture_token_use(repeat('ab', 32), 2);
+  if not r.allowed then raise exception 'capture limit did not reset after an hour'; end if;
+  if exists (select 1 from public.capture_token_use(repeat('cd', 32), 30)) then
+    raise exception 'an unknown capture token resolved';
+  end if;
 end $$;
 reset role;
 set local role authenticated;
@@ -905,7 +1010,44 @@ update public.capture_tokens set revoked_at = now() where label = 'Watch';
 reset role;
 set local role service_role;
 do $$ begin
-  if public.capture_token_owner(repeat('ab', 32)) is not null then raise exception 'a revoked capture token still resolves'; end if;
+  if exists (select 1 from public.capture_token_use(repeat('ab', 32), 30)) then
+    raise exception 'a revoked capture token still resolves';
+  end if;
+end $$;
+reset role;
+
+-- Celebrations: the starter menu seeds once; wins prompt once per (kind, ref); own rows only;
+-- a win can't point at someone else's celebration.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare n int; c uuid;
+begin
+  perform public.seed_celebrations();
+  perform public.seed_celebrations();
+  select count(*) into n from public.celebrations;
+  if n <> 15 then raise exception 'starter menu seeded % items, expected 15', n; end if;
+  select id into c from public.celebrations where need = 'connection' limit 1;
+  perform set_config('test.celebration', c::text, true);
+  insert into public.wins (kind, ref_key, title) values ('milestone', 'm1', 'Portal beta');
+  insert into public.wins (kind, ref_key, title) values ('milestone', 'm1', 'Portal beta') on conflict do nothing;
+  select count(*) into n from public.wins;
+  if n <> 1 then raise exception 'the same win was logged % times', n; end if;
+  update public.wins set celebration_id = c, need = 'connection', celebrated_at = now();
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.celebrations;
+  if n <> 0 then raise exception 'another user can read % celebrations', n; end if;
+  select count(*) into n from public.wins;
+  if n <> 0 then raise exception 'another user can read % wins', n; end if;
+  begin
+    insert into public.wins (kind, ref_key, title, celebration_id) values ('project', 'p1', 'x', current_setting('test.celebration')::uuid);
+    raise exception 'a win pointed at someone else''s celebration';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 reset role;
 

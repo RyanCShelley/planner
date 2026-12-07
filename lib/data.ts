@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings } from "./types";
+import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings } from "./types";
 
 export const db = () => createClient();
 
@@ -392,6 +392,15 @@ export const saveEditedProfile = (latestVersion: number, rules: string[]) =>
 export const INSTRUCTIONS_MAX = 8000; // GUIDANCE_INSTRUCTIONS_MAX in api/index.py
 export const DOC_MAX = 20000; // per doc, as the database allows
 export const DOCS_BUDGET = 16000; // GUIDANCE_DOCS_MAX: all enabled docs together
+
+export function useCaptureTokens() {
+  const { rows } = useTable<CaptureToken>("capture_tokens", () =>
+    db().from("capture_tokens").select("id,label,created_at,last_used_at,revoked_at").order("created_at", { ascending: false }));
+  return { tokens: rows ?? [], loading: rows === null };
+}
+
+export const revokeCaptureToken = (id: string) =>
+  mutate(db().from("capture_tokens").update({ revoked_at: new Date().toISOString() }).eq("id", id));
 
 export function useHelmContext() {
   const { rows } = useTable<HelmContext>("helm_context", () => db().from("helm_context").select("*").order("created_at"));

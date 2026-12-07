@@ -10,6 +10,8 @@ export type Item = {
   id: string;
   title: string;
   notes: string | null;
+  /** Where a capture came from when it wasn't typed in Helm, e.g. "Apple Watch" (the Shortcut's device). */
+  source?: string | null;
   area_id: string | null;
   project_id: string | null;
   goal_id: string | null;
@@ -35,6 +37,8 @@ export type Item = {
   pick_rank?: number | null;
   /** Parked on purpose in Someday / Maybe; only counts while the task has no day or block. */
   someday?: boolean;
+  /** Place in "My order" (Review step 4), set by dragging; null until moved. */
+  inbox_sort?: number | null;
   /** How many files are attached (kept by the database). */
   attachment_count?: number;
   done_at: string | null;
@@ -145,7 +149,7 @@ export type AreaFocus = {
 
 export type FocusNote = { id: string; focus_id: string; body: string; created_at: string };
 
-export type NoteKind = "note" | "quote" | "reflection";
+export type NoteKind = "note" | "quote" | "reflection" | "recording";
 
 export type Note = {
   id: string;
@@ -154,6 +158,8 @@ export type Note = {
   kind: NoteKind;
   area_id: string | null;
   image_url: string | null;
+  /** Where it came from when it wasn't written in Helm, e.g. "Claude" or "Plaud". */
+  source?: string | null;
   linked_note_ids: string[];
   created_at: string;
   updated_at: string;
@@ -203,6 +209,9 @@ export type TriageDecision = { type?: string; area?: string | null; target?: str
 export type TriageFeedback = { id: string; title: string; suggested: TriageDecision; chosen: TriageDecision; edited: boolean; created_at: string };
 
 /** Settings → Instructions / Context: what every Helm AI call reads (see guidance_block in api/index.py). */
+/** A personal token the Apple Shortcut uses to add to the Inbox. Only its hash is stored. */
+export type CaptureToken = { id: string; label: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
+
 export type HelmContext = { id: string; kind: "instructions" | "doc"; title: string; body: string; enabled: boolean; created_at: string; updated_at: string };
 
 /** A file attached to a task; the file is in the private "attachments" storage bucket at `path`. */

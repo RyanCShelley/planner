@@ -5,7 +5,8 @@
 // - Only scheduled days count. Days a discipline isn't scheduled never break anything.
 // - Today not done yet never breaks a streak.
 // - Excused days (sick, travel) neither count nor break.
-// - Never miss twice: one missed scheduled day is forgiven; two in a row reset the streak to 0.
+// - A missed scheduled day resets the current streak to 0 (Ryan, 2026-12-07); best keeps the longest run.
+//   The "don't miss twice" nudge still shows after a miss.
 // - "Times a week" disciplines count streaks in weeks: a week counts when it reaches the target.
 
 export type Cadence = "daily" | "weekdays" | "days" | "weekly";
@@ -54,7 +55,7 @@ export function dayState(rule: Rule, checks: Checks, day: string, today: string)
   return rule.cadence === "weekly" ? "open" : "missed";
 }
 
-/** Walks outcomes oldest first: "hit" adds one, "skip" changes nothing, "miss" is forgiven once and resets on the second in a row. */
+/** Walks outcomes oldest first: "hit" adds one, "skip" changes nothing, "miss" resets the current run to 0. */
 function run(outcomes: ("hit" | "miss" | "skip")[]) {
   let current = 0;
   let best = 0;
@@ -65,7 +66,7 @@ function run(outcomes: ("hit" | "miss" | "skip")[]) {
       current += 1;
       lastMissed = false;
     } else {
-      if (lastMissed) current = 0;
+      current = 0;
       lastMissed = true;
     }
     best = Math.max(best, current);

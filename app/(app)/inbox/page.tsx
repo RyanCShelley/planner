@@ -10,11 +10,14 @@ import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { DayCalendar, useMediaQuery } from "@/components/day-calendar";
+import { useListPane } from "@/components/list-pane";
 import { changed, convertItemToNote, db, mutate, showError, useAreas, useGoals, useItems, useProjects, useTriageProfiles } from "@/lib/data";
 import { draftFromSuggestion, sameDraft, SuggestionRow, type TriageDraft } from "@/components/triage-suggestions";
 import { suggestTriage, triageBatch, type TriageSuggestion } from "@/lib/integrations";
 import { INBOX, isInbox, moveTask, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
+import { SimilarCard } from "@/components/similar-tasks";
+import { findSimilar, type SimilarGroup } from "@/lib/merge";
 
 export default function InboxPage() {
   const { areas } = useAreas();
@@ -28,15 +31,20 @@ export default function InboxPage() {
   const [applying, setApplying] = useState(false);
   // Helm's guess per task (original) and what Apply will save (draft, editable in the row).
   const [suggestions, setSuggestions] = useState<Record<string, { suggestion: TriageSuggestion; original: TriageDraft; draft: TriageDraft }>>({});
+  // Tasks Helm thinks are the same (merge) or belong together (chunk), from the same Organize.
+  const [similar, setSimilar] = useState<SimilarGroup[]>([]);
   const [groupMode, setGroupMode] = useGroupMode("inbox");
   // On a Mac-sized screen the Inbox sits beside the calendar, as in Akiflow.
   const wide = useMediaQuery("(min-width: 1024px)");
+  const pane = useListPane(wide);
   // A task dragged here from the calendar (or elsewhere) goes back to the Inbox.
   const inboxDrop = useTaskDrop((item) => void moveTask(item, INBOX, "Moved to Inbox"), { ignoreOwn: true });
 
   const inbox = openItems.filter(isInbox);
   const items = showAll ? openItems.filter((item) => !areaFilter || item.area_id === areaFilter) : inbox;
   const proposed = openItems.filter((item) => suggestions[item.id]);
+  const openById = new Map(openItems.map((item) => [item.id, item]));
+  const lookAlike = similar.filter((g) => g.ids.filter((id) => openById.has(id)).length >= 2);
 
   // Quick Capture's "Organize" saves the tasks, then opens the Inbox with their ids to organize just those.
   const [organizeRequest, setOrganizeRequest] = useState<string[] | null>(null);
@@ -62,8 +70,13 @@ export default function InboxPage() {
     if (organizing || applying) return;
     setOrganizing(true);
     try {
+      const batch = only ?? inbox;
+      // Looking for look-alikes is a second, independent call: if it fails, filing still works.
+      const lookAlikes = item ? Promise.resolve(null) : findSimilar(batch).catch(() => null);
       const results = item ? [{ ...await suggestTriage(item.title), id: item.id }]
-        : await triageBatch((only ?? inbox).map(({ id, title }) => ({ id, title })));
+        : await triageBatch(batch.map(({ id, title }) => ({ id, title })));
+      const groups = await lookAlikes;
+      if (groups) setSimilar(groups);
       if (!results.length) showError("Helm did not return any suggestions.");
       const byId = new Map(openItems.map((open) => [open.id, open]));
       setSuggestions((existing) => ({
@@ -139,8 +152,8 @@ export default function InboxPage() {
   }
 
   return (
-    <div className="lg:-m-8 lg:grid lg:h-[calc(100dvh-64px)] lg:grid-cols-[minmax(420px,1fr)_minmax(460px,1.15fr)] lg:overflow-hidden">
-    <div className="mx-auto max-w-3xl space-y-4 lg:w-full lg:max-w-none lg:overflow-y-auto lg:border-r lg:border-line lg:px-6 lg:py-6 md:pt-2 lg:pt-6">
+    <div ref={pane.ref} style={pane.gridStyle} className={`lg:-m-8 lg:grid lg:h-[calc(100dvh-64px)] lg:grid-cols-[520px_minmax(0,1fr)] lg:overflow-hidden ${pane.gridClass}`}>
+    <div style={pane.listStyle} className="mx-auto max-w-3xl space-y-4 lg:w-full lg:max-w-none lg:overflow-y-auto lg:px-6 lg:py-6 md:pt-2 lg:pt-6">
       <header className="relative flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold leading-8 text-navy">{showAll ? "All Tasks" : "Inbox"}</h1>
@@ -170,15 +183,25 @@ export default function InboxPage() {
 
       <RulesWaiting />
       {organizing && <HelmWorking label="Helm is organizing tasks…" />}
-      {proposed.length > 0 && (
+      {(proposed.length > 0 || lookAlike.length > 0) && (
         <section className="space-y-2 rounded-[var(--radius-card)] border border-line bg-white p-4" aria-label="Helm suggestions">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">Helm suggestions</h2>
-            <button type="button" className="min-h-11 px-2 text-sm font-semibold text-button" disabled={applying}
-              onClick={() => void applySuggestions(proposed)}>Apply all</button>
-            <button type="button" className="min-h-11 px-2 text-sm" disabled={applying} onClick={() => setSuggestions({})}>Dismiss</button>
+            {proposed.length > 0 && <button type="button" className="min-h-11 px-2 text-sm font-semibold text-button" disabled={applying}
+              onClick={() => void applySuggestions(proposed)}>Apply all</button>}
+            <button type="button" className="min-h-11 px-2 text-sm" disabled={applying} onClick={() => { setSuggestions({}); setSimilar([]); }}>Dismiss</button>
           </div>
           <p className="text-xs text-muted">Change anything before you apply it.</p>
+          {lookAlike.length > 0 && (
+            <div className="space-y-2 pb-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Looks alike · {lookAlike.length}</h3>
+              {lookAlike.map((g) => (
+                <SimilarCard key={g.ids.join()} group={g} items={g.ids.map((id) => openById.get(id)).filter((i): i is Item => !!i)}
+                  onDone={() => setSimilar((all) => all.filter((x) => x !== g))} />
+              ))}
+              {proposed.length > 0 && <h3 className="pt-2 text-xs font-semibold uppercase tracking-wide text-muted">Filing · {proposed.length}</h3>}
+            </div>
+          )}
           <ul className="divide-y divide-line">
             {proposed.map((item) => (
               <SuggestionRow key={item.id} item={item} draft={suggestions[item.id].draft} original={suggestions[item.id].original}
@@ -197,9 +220,11 @@ export default function InboxPage() {
       )}
       </div>
       <CompletedTasks areas={areas} onOpen={setEditing} activeId={editing?.id} />
-      <ItemSheet item={editing} areas={areas} onClose={() => setEditing(null)} onSuggest={(item) => void organize(item)} />
     </div>
+    {pane.divider}
     {wide && <DayCalendar className="flex h-full min-h-0" onOpenItem={setEditing} />}
+    {/* Outside the list so a task opened from the calendar still shows while the list is tucked away. */}
+    <ItemSheet item={editing} areas={areas} onClose={() => setEditing(null)} onSuggest={(item) => void organize(item)} />
     </div>
   );
 }

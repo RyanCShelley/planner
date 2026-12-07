@@ -82,6 +82,41 @@ export function quickMoves(item: Item): { label: string; patch: TaskPatch }[] {
 
 // --- Delete with Undo ----------------------------------------------------------------------------------
 
+/** Moves several tasks at once, with one Undo for all of them. */
+export async function moveTasks(items: Item[], patch: TaskPatch, message = `Moved ${items.length} to ${describe(patch)}`) {
+  if (!items.length) return true;
+  const keys = Object.keys(patch) as (keyof TaskPatch)[];
+  const before = items.map((item) => [item.id, Object.fromEntries(keys.map((key) => [key, item[key] ?? null])) as TaskPatch] as const);
+  const ok = await mutate(db().from("items").update(patch).in("id", items.map((i) => i.id)));
+  if (ok) notify({ message, undo: () => void Promise.all(before.map(([id, b]) => db().from("items").update(b).eq("id", id))).then(changed) });
+  return ok;
+}
+
+/** Deletes several tasks with one Undo (they disappear now and are removed when the toast closes). */
+export function deleteTasks(items: Item[]) {
+  if (items.length === 1) return deleteTask(items[0]);
+  items.forEach((item) => setPendingDelete(item.id, true));
+  let settled = false;
+  notify({
+    message: `${items.length} tasks deleted`,
+    undo: () => {
+      settled = true;
+      items.forEach((item) => setPendingDelete(item.id, false));
+    },
+    onExpire: () => {
+      if (settled) return;
+      settled = true;
+      void Promise.all(items.map((item) => removeItemFiles(item.id))).then(() => db().from("items").delete().in("id", items.map((i) => i.id))).then(({ error }) => {
+        if (error) {
+          showError(error.message);
+          items.forEach((item) => setPendingDelete(item.id, false));
+        }
+        changed();
+      });
+    },
+  });
+}
+
 export function deleteTask(item: Item) {
   setPendingDelete(item.id, true);
   let settled = false;
@@ -109,6 +144,7 @@ export function deleteTask(item: Item) {
 // --- Drag and drop (Mac) -------------------------------------------------------------------------------
 
 export const TASK_MIME = "application/x-helm-task";
+
 let dragged: Item | null = null;
 let draggedFrom: Element | null = null;
 
@@ -136,7 +172,7 @@ export function taskDragProps(item: Item, enabled = true) {
 const isTaskDrag = (event: React.DragEvent) => event.dataTransfer.types.includes(TASK_MIME);
 
 /** Where a task was dropped: the element under the pointer (a mouse drop event, or the finger's spot on touch). */
-export type DropAt = { target: EventTarget | null };
+export type DropAt = { target: EventTarget | null; x?: number; y?: number };
 type DropFn = (item: Item, at: DropAt) => void;
 /** Lists: a task dragged from inside the list and dropped back on it stays as it is (true, or per task). */
 type IgnoreOwn = boolean | ((item: Item) => boolean);
@@ -194,15 +230,7 @@ export function useTaskDrop(onDrop: DropFn, { ignoreOwn = false, touch = false }
       window.removeEventListener("drop", clear);
     };
   }, [over]);
-  const ref = useCallback((el: HTMLElement | null) => {
-    if (!el) return;
-    touchTargets.set(el, {
-      drop: (item, at) => latest.current.onDrop(item, at),
-      ignores: (item) => ignores(latest.current.ignoreOwn, item),
-      setOver,
-    });
-    return () => void touchTargets.delete(el);
-  }, []);
+  const ref = useTouchTarget((item, at) => latest.current.onDrop(item, at), { ignores: (item) => ignores(latest.current.ignoreOwn, item), setOver });
   return {
     over,
     props: {
@@ -215,7 +243,26 @@ export function useTaskDrop(onDrop: DropFn, { ignoreOwn = false, touch = false }
 
 // --- Drag and drop (touch: long press, then drag) ----------------------------------------------------
 
-type TouchTarget = { drop: DropFn; ignores: (item: Item) => boolean; setOver: (over: boolean) => void };
+type TouchTarget = { drop: DropFn; ignores: (item: Item) => boolean; setOver: (over: boolean) => void; move?: (at: DropAt) => void };
+
+/**
+ * A ref that makes an element take tasks dragged by touch. `move` hears where the finger is while it
+ * carries a task over the element (for a time hint); handlers may change between renders.
+ */
+export function useTouchTarget(onDrop: DropFn, opts: { ignores?: (item: Item) => boolean; setOver?: (over: boolean) => void; move?: (at: DropAt) => void } = {}) {
+  const latest = useRef({ onDrop, opts });
+  latest.current = { onDrop, opts };
+  return useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    touchTargets.set(el, {
+      drop: (item, at) => latest.current.onDrop(item, at),
+      ignores: (item) => latest.current.opts.ignores?.(item) ?? false,
+      setOver: (over) => latest.current.opts.setOver?.(over),
+      move: (at) => latest.current.opts.move?.(at),
+    });
+    return () => void touchTargets.delete(el);
+  }, []);
+}
 const touchTargets = new Map<Element, TouchTarget>();
 
 /** True when this page has somewhere to drop a task by touch, so a long press should start a drag. */
@@ -267,6 +314,7 @@ export function startTouchDrag(item: Item, from: HTMLElement, x: number, y: numb
       hit?.target.setOver(true);
       current = hit;
     }
+    hit?.target.move?.({ target: hit.under, x: point.x, y: point.y });
   };
   const autoscroll = () => {
     const edge = 72;
@@ -298,7 +346,7 @@ export function startTouchDrag(item: Item, from: HTMLElement, x: number, y: numb
     const hit = drop ? touchTargetAt(point.x, point.y, item, from) : null;
     current?.target.setOver(false);
     current = null;
-    if (hit) hit.target.drop(item, { target: hit.under });
+    if (hit) hit.target.drop(item, { target: hit.under, x: point.x, y: point.y });
   };
   const end = finish(true);
   const cancel = finish(false);
@@ -307,4 +355,55 @@ export function startTouchDrag(item: Item, from: HTMLElement, x: number, y: numb
   window.addEventListener("touchcancel", cancel);
   place();
   frame = requestAnimationFrame(autoscroll);
+}
+
+const HOLD_MS = 450;
+let hold: { timer: ReturnType<typeof setTimeout>; x: number; y: number; dragging: boolean } | null = null;
+
+/**
+ * Touch props for a plain task card (not a list row): hold it about half a second to pick it up and drag
+ * it; moving the finger first scrolls as usual. Only arms when the page has somewhere to drop by touch.
+ */
+export function touchHoldProps(item: Item, enabled = true) {
+  if (!enabled) return {};
+  return {
+    onTouchStart: (event: React.TouchEvent<HTMLElement>) => {
+      if (hold) clearTimeout(hold.timer);
+      hold = null;
+      const t = event.touches[0];
+      if (event.touches.length !== 1 || !touchDragAvailable()) return;
+      const el = event.currentTarget;
+      const h = {
+        x: t.clientX,
+        y: t.clientY,
+        dragging: false,
+        timer: setTimeout(() => {
+          if (hold !== h) return;
+          h.dragging = true;
+          startTouchDrag(item, el, h.x, h.y);
+        }, HOLD_MS),
+      };
+      hold = h;
+    },
+    onTouchMove: (event: React.TouchEvent) => {
+      const t = event.touches[0];
+      if (hold && !hold.dragging && Math.hypot(t.clientX - hold.x, t.clientY - hold.y) > 10) {
+        clearTimeout(hold.timer);
+        hold = null;
+      }
+    },
+    onTouchEnd: (event: React.TouchEvent) => {
+      if (!hold) return;
+      clearTimeout(hold.timer);
+      if (hold.dragging) event.preventDefault(); // the drag handled it: no tap afterwards
+      hold = null;
+    },
+    onTouchCancel: () => {
+      if (hold) clearTimeout(hold.timer);
+      hold = null;
+    },
+    onContextMenu: (event: React.MouseEvent) => {
+      if (touchDragAvailable()) event.preventDefault(); // a long press drags; no callout menu
+    },
+  };
 }
