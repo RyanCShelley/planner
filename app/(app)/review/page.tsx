@@ -3,10 +3,11 @@
 import { stripHtml } from "@/lib/text";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { db, mutate, openAskHelm, openCapture, useAreas, useBlocks, useGoals, useItems, useLifePlanDocs, useMilestones, useNotes, useProjects } from "@/lib/data";
+import { db, mutate, openAskHelm, openCapture, useAreas, useGoals, useItems, useLifePlanDocs, useMilestones, useNotes, useProjects } from "@/lib/data";
 import { addTasks } from "@/lib/auto-area";
 import { addDays, today } from "@/lib/dates";
-import { askHelm, fetchCalendarEvents, syncSlot, type CalendarEvent } from "@/lib/integrations";
+import { askHelm, fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
+import { WeekPlanner } from "@/components/week-planner";
 import { Scorecard } from "@/components/review-scorecard";
 import { ProcessInbox } from "@/components/process-inbox";
 import { deleteTask, INBOX, isInbox, isSomeday, moveTask, onDay } from "@/lib/task-moves";
@@ -89,8 +90,6 @@ function MeetingRow({ event, label, verb }: { event: CalendarEvent; label: strin
   );
 }
 
-const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const HOURS = ["6 AM", "7 AM", "8 AM", "9 AM", "10 AM", "11 AM", "12 PM", "1 PM", "2 PM", "3 PM", "4 PM", "5 PM"];
 const STORAGE_KEY = "helm:review:step:v3";
 // Older paused reviews used other numbering: v1 had no scorecard (B8), v2 had no Process Inbox step.
 const OLD_STORAGE_KEY = "helm:review:step";
@@ -103,10 +102,10 @@ export default function ReviewPage() {
   const [scanning, setScanning] = useState(false);
   const [pastEvents, setPastEvents] = useState<CalendarEvent[]>([]);
   const [nextEvents, setNextEvents] = useState<CalendarEvent[]>([]);
-  const [selectedPileId, setSelectedPileId] = useState<string | null>(null);
   const [pausedMsg, setPausedMsg] = useState<string | null>(null);
 
   const t = today();
+  const planning = step >= 10; // the week planner needs the room: the step list shrinks to numbers
   const thisMon = mondayOfWeek(t);
   const nextMon = addDays(thisMon, 7);
   const nextSun = addDays(nextMon, 6);
@@ -118,7 +117,6 @@ export default function ReviewPage() {
   const { projects } = useProjects();
   const { notes } = useNotes();
   const { docs } = useLifePlanDocs();
-  const { blocks } = useBlocks(nextMon, nextSun);
 
   useEffect(() => {
     const old = window.localStorage.getItem(OLD_STORAGE_KEY);
@@ -156,6 +154,8 @@ export default function ReviewPage() {
   const somedayItems = useMemo(() => openItems.filter(isSomeday), [openItems]);
   // The planning pile: unscheduled work with an area, not parked in Someday / Maybe.
   const unscheduledItems = useMemo(() => openItems.filter((i) => !i.due_date && !i.block_id && !i.someday && i.area_id), [openItems]);
+  // Next week's meetings, for the planning load.
+  const weekMeetings = useMemo(() => nextEvents.filter((e) => e.start && e.start.slice(0, 10) >= nextMon && e.start.slice(0, 10) <= nextSun), [nextEvents, nextMon, nextSun]);
   const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
 
   const resDoc = docs.find((d) => d.slug === "resolutions");
@@ -196,91 +196,6 @@ export default function ReviewPage() {
     }
   }
 
-  async function placePileItem(date: string, hour24: number) {
-    const chosen = unscheduledItems.find((i) => i.id === selectedPileId) ?? unscheduledItems[0];
-    if (!chosen) return;
-    const part = hour24 < 12 ? "morning" : hour24 < 17 ? "afternoon" : "evening";
-    const hh = String(hour24).padStart(2, "0");
-    const { data } = await db()
-      .from("blocks")
-      .insert({
-        date,
-        name: chosen.title,
-        part_of_day: part,
-        length_min: 60,
-        start_time: `${hh}:00:00`,
-        area_id: chosen.area_id,
-        project_id: chosen.project_id,
-      })
-      .select("id")
-      .single();
-    if (data) {
-      await mutate(db().from("items").update({ due_date: date, block_id: data.id }).eq("id", chosen.id));
-      void syncSlot(data.id); // busy on Google Calendar too
-    }
-    setSelectedPileId(null);
-  }
-
-  function renderWeekGrid(interactive: boolean) {
-    const weekDates = Array.from({ length: 7 }, (_, i) => addDays(nextMon, i));
-    return (
-      <div className="overflow-x-auto rounded-xl border border-[var(--line)] bg-white">
-        <div className="min-w-[680px]">
-          <div className="grid grid-cols-[54px_repeat(7,1fr)] border-b border-[var(--line)] bg-[var(--surface)] text-center text-xs font-semibold text-[var(--navy)]">
-            <div className="p-2 text-[var(--muted)]">Time</div>
-            {weekDates.map((d, i) => (
-              <div key={d} className="border-l border-[var(--line)] p-2">
-                {DAY_LABELS[i]} {d.slice(8)}
-              </div>
-            ))}
-          </div>
-          {HOURS.map((hr, hIdx) => {
-            const hour24 = hIdx + 6;
-            return (
-              <div key={hr} className="grid min-h-11 grid-cols-[54px_repeat(7,1fr)] border-b border-[var(--line)]">
-                <div className="pr-2 pt-1 text-right text-[11px] text-[var(--muted)]">{hr}</div>
-                {weekDates.map((d) => {
-                  const dayEvents = nextEvents.filter(
-                    (e) => e.start?.startsWith(d) && !e.all_day && new Date(e.start).getHours() === hour24,
-                  );
-                  const dayBlocks = blocks.filter(
-                    (b) => b.date === d && b.start_time && parseInt(b.start_time.slice(0, 2), 10) === hour24,
-                  );
-                  return (
-                    <div
-                      key={d}
-                      onClick={() => interactive && placePileItem(d, hour24)}
-                      className={`space-y-1 border-l border-[var(--line)] p-1 ${
-                        interactive ? "cursor-pointer hover:bg-[var(--primary-soft)]/50" : ""
-                      }`}
-                    >
-                      {dayEvents.map((e) => (
-                        <div
-                          key={e.id}
-                          className="truncate rounded border-l-2 border-[var(--sun-strong)] bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--navy)]"
-                        >
-                          {e.title}
-                        </div>
-                      ))}
-                      {dayBlocks.map((b) => (
-                        <div
-                          key={b.id}
-                          className="truncate rounded border-l-2 border-[var(--primary)] bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--primary)]"
-                        >
-                          {b.name}
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6 pb-10">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
@@ -299,7 +214,7 @@ export default function ReviewPage() {
         </div>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[240px_1fr]">
+      <div className={`grid gap-6 ${planning ? "lg:grid-cols-[52px_1fr]" : "lg:grid-cols-[240px_1fr]"}`}>
         <nav className="flex gap-1.5 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
           {STEPS.map((label, idx) => {
             const n = idx + 1;
@@ -309,6 +224,7 @@ export default function ReviewPage() {
               <button
                 key={label}
                 onClick={() => setStep(n)}
+                title={label}
                 className={`flex shrink-0 items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
                   active
                     ? "border-[var(--primary)] bg-white font-semibold text-[var(--navy)] shadow-xs"
@@ -322,7 +238,7 @@ export default function ReviewPage() {
                 >
                   {n}
                 </span>
-                {label}
+                <span className={planning ? "lg:sr-only" : ""}>{label}</span>
               </button>
             );
           })}
@@ -574,38 +490,14 @@ export default function ReviewPage() {
                   ✦ Suggest Fit
                 </button>
               </div>
-              <div className="grid gap-4 xl:grid-cols-[220px_1fr]">
-                <div className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                    Unscheduled Pile ({unscheduledItems.length})
-                  </div>
-                  {unscheduledItems.length === 0 ? (
-                    <p className="text-xs text-[var(--muted)]">All actions scheduled.</p>
-                  ) : (
-                    unscheduledItems.map((i) => (
-                      <button
-                        key={i.id}
-                        onClick={() => setSelectedPileId(i.id)}
-                        className={`w-full rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition ${
-                          selectedPileId === i.id
-                            ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--navy)]"
-                            : "border-[var(--line)] bg-white text-[var(--text)] hover:border-[var(--primary)]"
-                        }`}
-                      >
-                        {i.title}
-                      </button>
-                    ))
-                  )}
-                </div>
-                {renderWeekGrid(true)}
-              </div>
+              <WeekPlanner weekStart={nextMon} meetings={weekMeetings} areas={areas} items={openItems} pile={unscheduledItems} />
             </div>
           )}
 
           {step === 11 && (
             <div className="space-y-4">
               <h2 className="text-xl font-semibold text-[var(--navy)]">11. Full Week &amp; Launch (Mon–Sun)</h2>
-              {renderWeekGrid(false)}
+              <WeekPlanner launch weekStart={nextMon} meetings={weekMeetings} areas={areas} items={openItems} pile={unscheduledItems} />
               <div className="flex justify-end">
                 <Link
                   href="/actions"
