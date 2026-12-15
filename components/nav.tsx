@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useMemo, useState } from "react";
-import { BarChart3, BookOpen, ListChecks, ChevronDown, ChevronRight, Compass, Flame, FolderKanban, MoreHorizontal, PartyPopper, Plus, Settings, ShipWheel, X, type LucideIcon } from "lucide-react";
+import { BarChart3, NotebookPen, ListChecks, ChevronDown, ChevronRight, Compass, Flame, FolderKanban, MoreHorizontal, PartyPopper, Plus, Settings, ShipWheel, X, type LucideIcon } from "lucide-react";
 import { db, mutate, openCapture, useAreaRoles, useAreas, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
@@ -22,7 +22,7 @@ export const NAV: NavItem[] = [
   { href: "/areas", label: "Life Plan", icon: Compass },
   { href: "/disciplines", label: "Disciplines", icon: Flame },
   { href: "/celebrate", label: "Celebrate", icon: PartyPopper },
-  { href: "/bench", label: "Notes", icon: BookOpen },
+  { href: "/notebooks", label: "Notebooks", icon: NotebookPen },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 const SECOND = "/areas"; // a divider sits above Life Plan
@@ -93,7 +93,7 @@ export function TabBar() {
   const { areas } = useAreas();
   const counts = useCounts();
   const [moreOpen, setMoreOpen] = useState(false);
-  const moreItems = NAV.filter((n) => ["/review", "/areas", "/disciplines", "/celebrate", "/bench", "/settings"].includes(n.href));
+  const moreItems = NAV.filter((n) => ["/review", "/areas", "/disciplines", "/celebrate", "/notebooks", "/settings"].includes(n.href));
   const isMoreActive = moreItems.some((n) => isActive(path, n.href)) || path.startsWith("/areas/");
   const tabs = NAV.filter((n) => ["/helm", "/actions", "/projects"].includes(n.href));
 

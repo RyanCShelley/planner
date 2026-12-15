@@ -10,21 +10,23 @@ import {
   saveInstructions, showError, updateContextDoc, useHelmContext,
 } from "@/lib/data";
 import { CaptureSettings } from "@/components/capture-settings";
+import { AboutMe } from "@/components/about-me";
 import { ClaudeSettings } from "@/components/claude-settings";
 import { TeamworkSettings } from "@/components/teamwork-settings";
 import type { HelmContext } from "@/lib/types";
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-type Tab = "instructions" | "context" | "capture" | "teamwork" | "claude";
-const TABS = [["instructions", "Instructions"], ["context", "Context"], ["capture", "Capture"], ["teamwork", "Teamwork"], ["claude", "Claude"]] as const;
+type Tab = "about" | "capture" | "teamwork" | "claude";
+const TABS = [["about", "About me"], ["capture", "Capture"], ["teamwork", "Teamwork"], ["claude", "Claude"]] as const;
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<Tab>("instructions");
+  const [tab, setTab] = useState<Tab>("about");
   // /settings#teamwork etc. opens that section.
   useEffect(() => {
     const h = window.location.hash.slice(1);
-    if (h === "context" || h === "instructions" || h === "capture" || h === "teamwork" || h === "claude") setTab(h);
+    if (h === "context" || h === "instructions") setTab("about"); // the old tabs live in About me now
+    else if (h === "about" || h === "capture" || h === "teamwork" || h === "claude") setTab(h);
   }, []);
   // On iPhone the section row scrolls; keep the open section in view.
   useEffect(() => {
@@ -36,7 +38,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="max-w-5xl space-y-6">
       <header className="space-y-3">
         <div>
           <h1 className="text-2xl font-semibold leading-8 text-navy">Settings</h1>
@@ -47,8 +49,7 @@ export default function SettingsPage() {
           <Segmented label="Settings section" value={tab} options={TABS} onChange={pick} className="w-max" full={false} />
         </div>
       </header>
-      {tab === "instructions" && <Instructions />}
-      {tab === "context" && <ContextDocs />}
+      {tab === "about" && <div className="space-y-10"><AboutMe /><Instructions /><ContextDocs /></div>}
       {tab === "capture" && <CaptureSettings />}
       {tab === "teamwork" && <TeamworkSettings />}
       {tab === "claude" && <ClaudeSettings />}
@@ -132,7 +133,7 @@ function ContextDocs() {
     <section aria-labelledby="context" className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-xl">
-          <h2 id="context" className="text-lg font-semibold text-navy">Context</h2>
+          <h2 id="context" className="text-lg font-semibold text-navy">Reference documents</h2>
           <p className="text-[13px] leading-5 text-muted">
             Background Helm should know: your life plan, role descriptions, how a client relationship works. Helm reads it as reference, not as instructions.
           </p>

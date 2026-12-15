@@ -331,3 +331,35 @@ export async function aiBatch(ids: string[], headings: string[]): Promise<{ id: 
   }
   return body.items;
 }
+
+// --- Phase 5: About me drafts and coaching commitments (advisory; the page saves) --------------------------------
+export type AboutDraft = { section: "who" | "matters" | "work" | "lately"; body: string };
+
+export async function draftAbout(sections?: AboutDraft["section"][]): Promise<AboutDraft[]> {
+  const res = await fetch("/api/ai/about/draft", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify(sections ? { sections } : {}),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((j: { detail?: unknown }) => (typeof j.detail === "string" ? j.detail : ""), () => "");
+    showError(detail || "Helm couldn't draft About me.");
+    throw new Error(detail);
+  }
+  return ((await res.json()) as { sections: AboutDraft[] }).sections;
+}
+
+export type Commitment = { title: string; when: "today" | "tomorrow" | "week" | "next_week" | null };
+
+export async function findCommitments(text: string): Promise<Commitment[]> {
+  const res = await fetch("/api/ai/commitments", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) {
+    showError("Helm couldn't read the commitments. Try again.");
+    throw new Error(await res.text());
+  }
+  return ((await res.json()) as { commitments: Commitment[] }).commitments;
+}

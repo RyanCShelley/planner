@@ -24,9 +24,10 @@ const isWeekday = (day: string) => {
   return dow > 0 && dow < 6;
 };
 
-const STEPS: { key: StartStep; label: string; sub: string }[] = [
-  { key: "devotional", label: "Devotional", sub: "Purpose · Overwell" },
-  { key: "growth", label: "Personal development", sub: "Read, listen or practice" },
+// Devotional and Personal development open today's page in their notebook; saving an answer ticks the step.
+const STEPS: { key: StartStep; label: string; sub: string; write?: string }[] = [
+  { key: "devotional", label: "Devotional", sub: "Read, then write today's page", write: "devotional" },
+  { key: "growth", label: "Personal development", sub: "Read, listen or practice", write: "growth" },
   { key: "review", label: "Look over today", sub: "Today's tasks and Today's three" },
 ];
 
@@ -77,6 +78,10 @@ export function StartDay({ onPlayDeck }: { onPlayDeck: () => void }) {
                 <span className={`block text-sm font-semibold ${done.has(s.key) ? "text-muted line-through" : "text-navy"}`}>{s.label}</span>
                 <span className="block text-xs text-muted">{s.sub}</span>
               </span>
+              {s.write && !done.has(s.key) && (
+                <Link href={`/notebooks?write=${s.write}`} aria-label={`Write ${s.label}`}
+                  className="rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-hover">Write</Link>
+              )}
             </label>
           </li>
         ))}

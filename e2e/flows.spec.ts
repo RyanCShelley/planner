@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { rest } from "./helpers";
 
 const uid = (p: string) => `${p} ${Date.now().toString(36)}`;
 const noErrors = async (page: Page) => expect(page.getByText("Something went wrong")).toHaveCount(0);
@@ -19,21 +20,21 @@ test("quick capture adds an item and Inbox triage files it to an Area", async ({
   await noErrors(page);
 });
 
-test("Notes workspace creates, edits, and turns a note into a task", async ({ page }, info) => {
+test("Other notes: create, edit and turn a note into a task", async ({ page, context }, info) => {
+  const call = await rest(context);
   const title = uid("Leadership reflection");
-  await page.goto("/bench");
-  await page.getByRole("button", { name: "+ New Note" }).first().click();
-  const titleInput = page.getByPlaceholder("Note title…");
-  await expect(titleInput).toBeVisible();
+  await page.goto("/notebooks");
+  await page.getByRole("navigation", { name: "Notebooks" }).getByRole("button", { name: /Other notes/ }).click();
+  await page.getByRole("button", { name: "＋ New", exact: true }).click();
+  const titleInput = page.getByRole("textbox", { name: "Title" });
+  await expect(titleInput).toHaveValue("Untitled note");
   await titleInput.fill(title);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Turn into Task" }).click();
-  await expect(page.getByText("Created task from note")).toBeVisible();
+  await page.getByRole("button", { name: "Turn into task" }).click();
+  await expect.poll(async () => (await call<{ id: string }>(`items?title=eq.${encodeURIComponent(title)}&select=id`)).length).toBe(1);
 
-  if (info.project.name === "iphone") {
-    await page.getByRole("button", { name: "← Notes" }).click();
-  }
+  if (info.project.name === "iphone") await page.getByRole("button", { name: "Other notes" }).click();
   await expect(page.getByRole("button", { name: new RegExp(title) })).toBeVisible();
   await noErrors(page);
 });
@@ -59,7 +60,7 @@ test("Life Plan tabs and Focus Areas & Roles management work", async ({ page }) 
 });
 
 test("no page scrolls sideways across core Helm routes", async ({ page }) => {
-  for (const path of ["/inbox", "/actions", "/bench", "/projects", "/review", "/areas"]) {
+  for (const path of ["/inbox", "/actions", "/notebooks", "/projects", "/review", "/areas"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     const [scroll, width] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
