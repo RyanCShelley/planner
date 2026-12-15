@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { RichText } from "@/components/rich-text";
 import { db, mutate, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
 import { EditText } from "@/components/plan-ui";
 import { RoleSelect } from "@/components/role-ui";
@@ -27,8 +26,7 @@ export default function ProjectPage() {
   const goal = goals.find((g) => g.project_id === id);
 
   const [title, setTitle] = useState("");
-  const [purpose, setPurpose] = useState("");
-  // Which project the title/purpose fields were filled from; until then nothing is shown or saved.
+  // Which project the title field was filled from; until then nothing is shown or saved.
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -42,16 +40,10 @@ export default function ProjectPage() {
   useEffect(() => {
     if (!project) return;
     setTitle(project.title);
-    setPurpose(project.purpose ?? "");
     setLoadedId(project.id);
   }, [project?.id]);
 
-  // Purpose and title save as you type, and when you leave the page; there is no Save button to forget.
-  const purposeSave = useAutosave(purpose, project && loadedId === project.id ? (project.purpose ?? "") : undefined, async (v) => {
-    if (await mutate(db().from("projects").update({ purpose: v }).eq("id", id))) {
-      if (goal) await mutate(db().from("goals").update({ purpose: plainText(v) }).eq("id", goal.id));
-    } else throw new Error("not saved");
-  });
+  // The title saves as you type, and when you leave the page.
   const titleSave = useAutosave(title, project && loadedId === project.id ? project.title : undefined, async (v) => {
     if (!v.trim() || v.trim() === project?.title) return;
     if (!(await mutate(db().from("projects").update({ title: v.trim() }).eq("id", id)))) throw new Error("not saved");
@@ -224,27 +216,6 @@ export default function ProjectPage() {
         </section>
       )}
 
-      {/* P: Purpose (why do I want it?). */}
-      <section aria-labelledby="rpm-purpose" className={rpmCard}>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className={rpmDot}>P</span>
-            <h2 id="rpm-purpose" className={rpmLabel}>Purpose</h2>
-            <span className="text-xs text-[var(--muted)]">· Why do I want it?</span>
-          </div>
-          <span aria-live="polite" className="text-[11px] text-[var(--muted)]">
-            {purposeSave.state === "saving" ? "Saving…" : purposeSave.state === "saved" ? "✓ Saved" : "Saves as you type"}
-          </span>
-        </div>
-        {loadedId === project.id && <RichText
-          key={`${project.id}-purpose`}
-          value={purpose}
-          onChange={setPurpose}
-          label="Purpose"
-          placeholder="Why does this project matter?"
-        />}
-      </section>
-
       <div className="border-t border-[var(--line)] pt-4 text-xs">
         {!deleting ? (
           <button onClick={() => setDeleting(true)} className="text-[var(--muted)] hover:text-[var(--danger)]">
@@ -268,8 +239,3 @@ export default function ProjectPage() {
 const rpmCard = "rounded-xl border border-[var(--line)] bg-white p-4 md:p-5";
 const rpmDot = "grid size-6 shrink-0 place-items-center rounded-full bg-[var(--navy)] text-xs font-bold text-white";
 const rpmLabel = "text-xs font-bold uppercase tracking-wider text-[var(--navy)]";
-
-function plainText(html: string) {
-  const text = new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
-  return text.replace(/\s+/g, " ").trim() || null;
-}

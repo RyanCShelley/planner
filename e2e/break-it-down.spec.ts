@@ -9,7 +9,14 @@ const projectSaved = (page: Page) =>
 
 test("break a project down: result, interview, parts, order, actions", async ({ page, context }, info) => {
   const { call, project } = await makeProject(context, uid("Garage workshop"));
-  const shot = (name: string) => page.screenshot({ path: `test-results/screens/${info.project.name}-bid-${name}.png`, fullPage: true });
+  // Grow the window to the page's height rather than fullPage, which paints the fixed sidebar and header mid-page.
+  const shot = async (name: string) => {
+    const size = page.viewportSize()!;
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });
+    await page.screenshot({ path: `test-results/screens/${info.project.name}-bid-${name}.png` });
+    await page.setViewportSize(size);
+  };
 
   const asked: Record<string, unknown> = {};
   await page.route("**/api/ai/project/interview", (route) =>
