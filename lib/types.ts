@@ -19,6 +19,8 @@ export type Item = {
   role_id: string | null;
   /** The chunk label Helm grouped this project action under, for batching related ones. */
   chunk?: string | null;
+  /** Work (goes to Teamwork) or personal; set while batching (0046). */
+  work?: boolean;
   /** The milestone (of its goal) this action moves forward, or null. */
   milestone_id?: string | null;
   block_id: string | null;
@@ -73,6 +75,8 @@ export type Block = {
   gcal_event_id: string | null;
   /** The Google event ("<calendar id>:<event id>") this slot took over; Helm hides that event. */
   source_event_id?: string | null;
+  /** Plan the week: work or personal time (0046). */
+  kind?: "work" | "personal" | null;
 };
 
 export type CalendarHide = {
@@ -274,4 +278,9 @@ export type DayCheckin = {
   /** area id -> 1 (rough) | 2 (okay) | 3 (good) */
   area_ratings: Record<string, 1 | 2 | 3>;
   closed_at: string | null;
+};
+
+/** A Teamwork task planned into one of his work blocks (Plan the week). Teamwork itself is not changed. */
+export type PlannedTeamwork = {
+  id: string; teamwork_task_id: number; block_id: string; name: string; project: string; est_min: number | null; url: string;
 };

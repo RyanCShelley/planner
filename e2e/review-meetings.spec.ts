@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Review steps 5 and 6: only real meetings (the API's `meeting` flag), each with its date and time,
-// and a visible confirmation after adding a follow-up or prep task.
+// Review step 3, Past Meetings: only real meetings (the API's `meeting` flag), each with its date and time,
+// and a visible confirmation after adding a follow-up. (Upcoming meetings now sit in Plan the week > Time blocks.)
 const stamp = Date.now().toString(36);
 const at = (daysFromNow: number, hour: number) => {
   const d = new Date();
@@ -36,13 +36,13 @@ test("Past Meetings lists only real meetings with dates, and Add Follow-up confi
   await mockCalendar(page);
   await page.goto("/review");
   await page.getByRole("button", { name: /Past Meetings/ }).click();
-  await expect(page.getByRole("heading", { name: /4\. Past Week/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /3\. Past Week/ })).toBeVisible();
 
   const rows = page.getByText(`Ryan<>Haley ${stamp}`);
   await expect(rows).toHaveCount(1);
   await expect(page.getByText("Deep", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Lunch / Email")).toHaveCount(0);
-  await expect(page.getByText(`Cato <> SMA ${stamp}`)).toHaveCount(0); // future, belongs to step 6
+  await expect(page.getByText(`Cato <> SMA ${stamp}`)).toHaveCount(0); // future: not a past meeting
   await expect(page.getByText(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2} · \d{1,2}:\d{2} (AM|PM)$/)).toBeVisible();
 
   await page.getByRole("button", { name: "+ Add Follow-up" }).click();
@@ -51,20 +51,4 @@ test("Past Meetings lists only real meetings with dates, and Add Follow-up confi
 
   await page.getByRole("link", { name: "✓ Added to Inbox" }).click();
   await expect(page.getByText(new RegExp(`Follow up: Ryan<>Haley ${stamp}`))).toBeVisible();
-});
-
-test("Upcoming Meetings covers from now on, with dates, and Add Prep Task confirms on screen", async ({ page }, info) => {
-  await mockCalendar(page);
-  await page.goto("/review");
-  await page.getByRole("button", { name: /Upcoming Meetings/ }).click();
-  await expect(page.getByRole("heading", { name: /5\. Upcoming/ })).toBeVisible();
-
-  await expect(page.getByText(`Cato <> SMA ${stamp}`)).toBeVisible();
-  await expect(page.getByText(`Ryan<>Haley ${stamp}`)).toHaveCount(0);
-  await expect(page.getByText("Focus", { exact: true })).toHaveCount(0);
-  await expect(page.getByText(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2} · \d{1,2}:\d{2} (AM|PM)$/)).toBeVisible();
-
-  await page.getByRole("button", { name: "+ Add Prep Task" }).click();
-  await expect(page.getByRole("link", { name: "✓ Added to Inbox" })).toBeVisible();
-  await page.screenshot({ path: `test-results/screens/${info.project.name}-review-upcoming-meetings.png`, fullPage: true });
 });

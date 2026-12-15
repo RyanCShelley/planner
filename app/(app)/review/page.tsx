@@ -2,27 +2,30 @@
 
 import { stripHtml } from "@/lib/text";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useAreas, useGoals, useItems, useLifePlanDocs, useMilestones, useProjects } from "@/lib/data";
 import { addTasks } from "@/lib/auto-area";
 import { addDays, today } from "@/lib/dates";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
-import { WeekPlanner } from "@/components/week-planner";
+import { BatchStep, CaptureStep, ClientWorkStep, PersonalStep, TeamworkStep, TimeBlocksStep, useTeamworkWeek } from "@/components/plan-week";
 import { Scorecard } from "@/components/review-scorecard";
-import { ProcessInbox } from "@/components/process-inbox";
 import { deleteTask, INBOX, isInbox, isSomeday, moveTask, onDay } from "@/lib/task-moves";
 
+// Ryan, 2026-12-15: the Review looks back, then plans the week (his deck's weekly flow).
 const STEPS = [
   "Last Week's Scorecard",
   "Life Plan & Resolutions",
-  "Process Inbox",
   "Past Meetings",
-  "Upcoming Meetings",
   "Review Projects",
   "Someday / Maybe",
-  "Chunk & Calendar",
-  "Full Week & Launch",
+  "Capture",
+  "Batch",
+  "Teamwork",
+  "Time blocks",
+  "Client work",
+  "Personal & launch",
 ] as const;
+const PLAN_FROM = 6;
 
 function mondayOfWeek(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
@@ -87,11 +90,14 @@ function MeetingRow({ event, label, verb }: { event: CalendarEvent; label: strin
   );
 }
 
-const STORAGE_KEY = "helm:review:step:v4";
+const STORAGE_KEY = "helm:review:step:v5";
+// A review paused under the 9-step numbering (v4) resumes at the matching step of the new flow.
+const V4_STORAGE_KEY = "helm:review:step:v4";
+const FROM_V4: Record<number, number> = { 1: 1, 2: 2, 3: 7, 4: 3, 5: 9, 6: 4, 7: 5, 8: 9, 9: 11 };
 // A review paused under the 11-step numbering (v3) resumes at the same place; Gather Loose Ends (3) and
 // Process Notes (5) were removed on 2026-12-15, so those resume at the step after.
 const V3_STORAGE_KEY = "helm:review:step:v3";
-const FROM_V3: Record<number, number> = { 1: 1, 2: 2, 3: 3, 4: 3, 5: 4, 6: 4, 7: 5, 8: 6, 9: 7, 10: 8, 11: 9 };
+const FROM_V3: Record<number, number> = { 1: 1, 2: 2, 3: 7, 4: 7, 5: 3, 6: 3, 7: 9, 8: 4, 9: 5, 10: 9, 11: 11 };
 
 export default function ReviewPage() {
   const [step, setStep] = useState(1);
@@ -100,7 +106,7 @@ export default function ReviewPage() {
   const [pausedMsg, setPausedMsg] = useState<string | null>(null);
 
   const t = today();
-  const planning = step >= 8; // the week planner needs the room: the step list shrinks to numbers
+  const planning = step >= 9; // the calendar steps need the room: the step list shrinks to numbers
   const thisMon = mondayOfWeek(t);
   const nextMon = addDays(thisMon, 7);
   const nextSun = addDays(nextMon, 6);
@@ -117,6 +123,12 @@ export default function ReviewPage() {
     if (v3) {
       window.localStorage.removeItem(V3_STORAGE_KEY);
       const moved = FROM_V3[Number(v3)];
+      if (moved && !window.localStorage.getItem(STORAGE_KEY)) window.localStorage.setItem(STORAGE_KEY, String(moved));
+    }
+    const v4 = window.localStorage.getItem(V4_STORAGE_KEY);
+    if (v4) {
+      window.localStorage.removeItem(V4_STORAGE_KEY);
+      const moved = FROM_V4[Number(v4)];
       if (moved && !window.localStorage.getItem(STORAGE_KEY)) window.localStorage.setItem(STORAGE_KEY, String(moved));
     }
     // A link can open a given step (the Sunday needs check-in opens the scorecard).
@@ -143,11 +155,12 @@ export default function ReviewPage() {
   const openItems = useMemo(() => items.filter((i) => !i.done_at), [items]);
   const inboxItems = useMemo(() => openItems.filter(isInbox), [openItems]);
   const somedayItems = useMemo(() => openItems.filter(isSomeday), [openItems]);
-  // The planning pile: unscheduled work with an area, not parked in Someday / Maybe.
-  const unscheduledItems = useMemo(() => openItems.filter((i) => !i.due_date && !i.block_id && !i.someday && i.area_id), [openItems]);
   // Next week's meetings, for the planning load.
   const weekMeetings = useMemo(() => nextEvents.filter((e) => e.start && e.start.slice(0, 10) >= nextMon && e.start.slice(0, 10) <= nextSun), [nextEvents, nextMon, nextSun]);
   const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
+  const tw = useTeamworkWeek(nextMon);
+  // Work still in Helm: marked Work while batching, not a project action, not done.
+  const workItems = useMemo(() => openItems.filter((i) => i.work && !i.project_id), [openItems]);
 
   const resDoc = docs.find((d) => d.slug === "resolutions");
   const tgrDoc = docs.find((d) => d.slug === "think_and_grow_rich");
@@ -182,9 +195,11 @@ export default function ReviewPage() {
             const n = idx + 1;
             const active = step === n;
             const done = step > n;
+            const group = n === 1 ? "Look back" : n === PLAN_FROM ? "Plan the week" : null;
             return (
+              <Fragment key={label}>
+              {group && <span className={`shrink-0 self-center px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)] lg:self-start ${n > 1 ? "lg:mt-3" : ""} ${planning ? "lg:sr-only" : ""}`}>{group}</span>}
               <button
-                key={label}
                 onClick={() => setStep(n)}
                 title={label}
                 className={`flex shrink-0 items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
@@ -202,6 +217,7 @@ export default function ReviewPage() {
                 </span>
                 <span className={planning ? "lg:sr-only" : ""}>{label}</span>
               </button>
+              </Fragment>
             );
           })}
         </nav>
@@ -240,11 +256,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 3 && <ProcessInbox items={inboxItems} areas={areas} nextMon={nextMon} />}
-
-          {step === 4 && (
+          {step === 3 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">4. Past Week’s Meetings</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">3. Past Week’s Meetings</h2>
               {pastEvents.length === 0 ? (
                 <p className="text-sm text-[var(--muted)]">No meetings with other people in the last 7 days.</p>
               ) : (
@@ -253,20 +267,9 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 5 && (
+          {step === 4 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">5. Upcoming Meetings</h2>
-              {nextEvents.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">No meetings with other people between now and the end of next week.</p>
-              ) : (
-                nextEvents.map((e) => <MeetingRow key={e.id} event={e} label="+ Add Prep Task" verb="Prep" />)
-              )}
-            </div>
-          )}
-
-          {step === 6 && (
-            <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">6. Review Projects</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">4. Review Projects</h2>
               {activeProjects.map((p) => {
                 // Milestones are fixed goalposts; use the project goal's where it has any, else done/total actions.
                 const goalId = goals.find((g) => g.project_id === p.id)?.id;
@@ -304,11 +307,11 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 7 && (
+          {step === 5 && (
             <div className="space-y-3">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">7. Someday / Maybe</h2>
+              <h2 className="text-xl font-semibold text-[var(--navy)]">5. Someday / Maybe</h2>
               {somedayItems.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">Nothing parked. Mark a task Someday / Maybe from its row menu or the Process Inbox step.</p>
+                <p className="text-sm text-[var(--muted)]">Nothing parked. Mark a task Someday / Maybe from its row menu.</p>
               ) : (
                 somedayItems.map((i) => {
                   const daysOld = Math.max(0, Math.round((Date.now() - new Date(i.created_at).getTime()) / 86400000));
@@ -345,19 +348,14 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 8 && (
+          {step === 6 && <CaptureStep loose={inboxItems.filter((i) => !i.chunk?.trim())} />}
+          {step === 7 && <BatchStep items={openItems} />}
+          {step === 8 && <TeamworkStep tw={tw} />}
+          {step === 9 && <TimeBlocksStep weekStart={nextMon} meetings={weekMeetings} tw={tw} workItems={workItems} areas={areas} />}
+          {step === 10 && <ClientWorkStep weekStart={nextMon} tw={tw} workItems={workItems} areas={areas} />}
+          {step === 11 && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xl font-semibold text-[var(--navy)]">8. Chunk &amp; Calendar (Mon–Sun)</h2>
-              </div>
-              <WeekPlanner weekStart={nextMon} meetings={weekMeetings} areas={areas} items={openItems} pile={unscheduledItems} />
-            </div>
-          )}
-
-          {step === 9 && (
-            <div className="space-y-4">
-              <h2 className="text-xl font-semibold text-[var(--navy)]">9. Full Week &amp; Launch (Mon–Sun)</h2>
-              <WeekPlanner launch weekStart={nextMon} meetings={weekMeetings} areas={areas} items={openItems} pile={unscheduledItems} />
+              <PersonalStep weekStart={nextMon} meetings={weekMeetings} areas={areas} items={openItems} />
               <div className="flex justify-end">
                 <Link
                   href="/actions"

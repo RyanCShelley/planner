@@ -1221,5 +1221,40 @@ begin
 end $$;
 reset role;
 
+-- Plan the week (0046): a Teamwork task is planned into one of his own work blocks, once; others see none.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare b uuid;
+begin
+  insert into public.blocks (date, name, kind, length_min) values ('2026-12-21', 'Client work', 'work', 180) returning id into b;
+  perform set_config('test.work_block', b::text, true);
+  insert into public.planned_teamwork (teamwork_task_id, block_id, name, est_min) values (42, b, 'SEO report', 120);
+  begin
+    insert into public.planned_teamwork (teamwork_task_id, block_id, name) values (42, b, 'SEO report');
+    raise exception 'one Teamwork task planned twice';
+  exception when unique_violation then null;
+  end;
+  begin
+    insert into public.blocks (date, name, kind) values ('2026-12-21', 'x', 'play');
+    raise exception 'block kind accepted play';
+  exception when check_violation then null;
+  end;
+  insert into public.items (title, work, chunk) values ('Reply to Mark', true, 'Comms');
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.planned_teamwork;
+  if n <> 0 then raise exception 'another user can read % planned Teamwork tasks', n; end if;
+  begin
+    insert into public.planned_teamwork (teamwork_task_id, block_id, name) values (7, current_setting('test.work_block')::uuid, 'x');
+    raise exception 'planned a Teamwork task into someone else''s block';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

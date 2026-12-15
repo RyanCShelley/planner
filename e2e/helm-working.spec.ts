@@ -1,5 +1,5 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
-import { uid } from "./helpers";
+import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
+import { rest, uid } from "./helpers";
 
 // Every AI wait shows the same turning helm wheel, and it holds still under reduced motion.
 // (The Inbox "Organize with Helm" banner and the brain-dump chunker were removed on 2026-12-15.)
@@ -13,42 +13,35 @@ function hold(reply: (route: Route) => Promise<void>) {
   return { handler: async (route: Route) => { await gate; await reply(route); }, release: () => release() };
 }
 
-async function findSimilarWaiting(page: Page) {
-  const capture = page.getByRole("dialog", { name: "Quick Capture" });
-  await page.goto("/inbox");
-  for (const title of [uid("Renew passport"), uid("Get passport renewed")]) {
-    await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
-    await capture.getByRole("textbox", { name: "Task text" }).fill(title);
-    await capture.getByRole("button", { name: "Save to Inbox" }).click();
-    await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
-  }
-  await page.goto("/review");
-  await page.getByRole("button", { name: /Process Inbox/ }).click();
-  await page.getByRole("button", { name: "Find similar" }).click();
-  const busy = page.getByRole("button", { name: "Looking…" });
+async function groupingWaiting(page: Page, context: BrowserContext) {
+  const call = await rest(context);
+  await call("items", [{ title: uid("Renew passport") }, { title: uid("Call the bank") }]);
+  await page.goto("/review?step=7");
+  await page.getByRole("button", { name: "Group the loose ones" }).click();
+  const busy = page.getByRole("button", { name: "Grouping…" });
   await expect(busy).toBeDisabled();
   await expect(busy.locator("[data-helm-working]")).toHaveCount(1);
   return busy;
 }
 
-test("Find similar turns the wheel inside the button while Helm works", async ({ page }, info) => {
-  const ai = hold((route) => route.fulfill({ json: { groups: [] } }));
-  await page.route("**/api/ai/similar", ai.handler);
-  const busy = await findSimilarWaiting(page);
+test("Batch turns the wheel inside the button while Helm groups", async ({ page, context }, info) => {
+  const ai = hold((route) => route.fulfill({ json: { items: [] } }));
+  await page.route("**/api/ai/batch", ai.handler);
+  const busy = await groupingWaiting(page, context);
   expect(await wheelAnimation(page)).toBe("helm-wheel");
   await page.screenshot({ path: `test-results/screens/${info.project.name}-helm-working.png` });
   ai.release();
   await expect(busy).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Find similar" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Group the loose ones" })).toBeVisible();
 });
 
 test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("the wheel holds still", async ({ page }) => {
-    const ai = hold((route) => route.fulfill({ json: { groups: [] } }));
-    await page.route("**/api/ai/similar", ai.handler);
-    const busy = await findSimilarWaiting(page);
+  test("the wheel holds still", async ({ page, context }) => {
+    const ai = hold((route) => route.fulfill({ json: { items: [] } }));
+    await page.route("**/api/ai/batch", ai.handler);
+    const busy = await groupingWaiting(page, context);
     expect(await wheelAnimation(page)).toBe("none");
     ai.release();
     await expect(busy).toHaveCount(0);

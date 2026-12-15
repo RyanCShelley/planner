@@ -1,51 +1,27 @@
 import { expect, test } from "@playwright/test";
 import { rest, uid } from "./helpers";
 
-// Someday / Maybe holds only tasks marked that way; the Inbox is processed in its own Review step.
-test("Process Inbox parks a task in Someday / Maybe, which leaves the Inbox and shows only there", async ({ page, context }, info) => {
+// Someday / Maybe (Review step 5) holds only tasks parked there; parking takes them out of the Inbox.
+test("Someday / Maybe lists only parked tasks, and Back to Inbox returns one", async ({ page, context }, info) => {
   const call = await rest(context);
   const park = uid("Learn to sail");
-  const plan = uid("Call the plumber");
   const plain = uid("Unsorted idea");
-  await call("items", [{ title: park }, { title: plan }, { title: plain }]);
+  await call("items", [{ title: park, someday: true }, { title: plain, someday: false }]);
 
   await page.goto("/review");
-  await page.getByRole("button", { name: /Process Inbox/ }).click();
-  await expect(page.getByRole("heading", { name: /3\. Process Inbox/ })).toBeVisible();
-
-  const row = (t: string) => page.locator("div.rounded-xl").filter({ has: page.getByText(t, { exact: true }) });
-  // Step 4 acts on selected tasks (the bar at the bottom); Mac rows also have a ⋯ menu.
-  const bar = page.getByRole("toolbar", { name: "Selected tasks" });
-  await page.getByLabel(`Select ${park}`).check();
-  if (info.project.name === "iphone") await bar.getByRole("button", { name: "More actions" }).click();
-  await bar.getByRole("button", { name: "Someday" }).click();
-  await expect(page.getByText(park, { exact: true })).toHaveCount(0);
-  if (info.project.name === "mac") {
-    await page.getByRole("button", { name: `Actions for ${plan}` }).click();
-    await page.getByRole("menuitem", { name: "Next Week" }).click();
-  } else {
-    await page.getByLabel(`Select ${plan}`).check();
-    await bar.getByRole("button", { name: "Next wk" }).click();
-  }
-  await expect(page.getByText(plan, { exact: true })).toHaveCount(0);
-  await expect(page.getByText(plain, { exact: true })).toBeVisible();
-  await page.screenshot({ path: `test-results/screens/${info.project.name}-review-process-inbox.png`, fullPage: true });
-
-  // Someday lists only the parked task, not the rest of the unscheduled Inbox.
   await page.getByRole("button", { name: /Someday \/ Maybe/ }).click();
-  await expect(page.getByRole("heading", { name: /7\. Someday/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /5\. Someday/ })).toBeVisible();
   await expect(page.getByText(park, { exact: true })).toBeVisible();
   await expect(page.getByText(plain, { exact: true })).toHaveCount(0);
-  await expect(page.getByText(plan, { exact: true })).toHaveCount(0);
   await page.screenshot({ path: `test-results/screens/${info.project.name}-review-someday.png`, fullPage: true });
 
-  // It is out of the Inbox page too, and Back to Inbox returns it there.
   await page.goto("/inbox");
   await expect(page.getByText(plain, { exact: true }).first()).toBeVisible();
   await expect(page.getByText(park, { exact: true })).toHaveCount(0);
   await page.goto("/review");
   await page.getByRole("button", { name: /Someday \/ Maybe/ }).click();
-  await row(park).getByRole("button", { name: "Back to Inbox" }).click();
+  const row = page.locator("div.rounded-xl").filter({ has: page.getByText(park, { exact: true }) });
+  await row.getByRole("button", { name: "Back to Inbox" }).click();
   await expect(page.getByText(park, { exact: true })).toHaveCount(0);
   await page.goto("/inbox");
   await expect(page.getByText(park, { exact: true }).first()).toBeVisible();
