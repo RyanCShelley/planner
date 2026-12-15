@@ -2,6 +2,7 @@
 
 // B8: the weekly review opens on what last week added up to, which goals have gone quiet, and a summary draft.
 import Link from "next/link";
+import { ReviewCheckins } from "./review-checkins";
 import { useState } from "react";
 import { db, goalHref, mutate, saveReviewSummary, useAreaRoles, useCompletionsSince, useGoalActivity, useReview } from "@/lib/data";
 import { addDays, today, weekStart } from "@/lib/dates";
@@ -99,6 +100,8 @@ export function Scorecard({ areas, goals, projects }: { areas: Area[]; goals: Go
       </div>
 
       <ReviewNeeds since={since} />
+
+      <ReviewCheckins since={since} areas={areas} />
 
       <h3 className="text-sm font-semibold text-[var(--navy)]">By area</h3>
       <ul aria-label="Scorecard by area" className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)]">

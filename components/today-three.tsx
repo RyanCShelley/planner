@@ -1,10 +1,8 @@
 "use client";
 
-// B6: Today's three, pinned at the top of Today, and closing the day in the evening.
-import { useEffect, useRef, useState } from "react";
-import { Moon, Pin } from "lucide-react";
-import { completeItem, db, MAX_PICKS, mutate, pickForDay, saveUserSettings, unpick, useGoals, useUserSettings } from "@/lib/data";
-import { addDays } from "@/lib/dates";
+// B6: Today's three, pinned at the top of Today, and when the daily prompts arrive. (End the day: start-end-day.tsx.)
+import { Pin } from "lucide-react";
+import { db, MAX_PICKS, mutate, pickForDay, saveUserSettings, unpick, useGoals, useUserSettings } from "@/lib/data";
 import { notify, useTaskDrop, type DropAt } from "@/lib/task-moves";
 import { useTouch } from "@/lib/use-media-query";
 import type { Area, Item } from "@/lib/types";
@@ -96,97 +94,12 @@ export async function dropOutOfThree(item: Item) {
   if (await unpick(item)) notify({ message: "Removed from Today's three", undo: () => void mutate(db().from("items").update({ picked_for: day, pick_rank: rank }).eq("id", item.id)) });
 }
 
-/** Evening close: tick off what got done, move the rest to tomorrow, and set when the prompts come. */
-export function CloseDay({ day, open, items, onClose }: { day: string; open: boolean; items: Item[]; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [ticked, setTicked] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      setTicked(new Set());
-      dialog.showModal();
-    }
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
-
-  // Picks first, then the rest of the day in its own order.
-  const list = [...items].sort((a, b) => (a.pick_rank ?? 9) - (b.pick_rank ?? 9));
-  const rest = list.filter((i) => !ticked.has(i.id));
-  const tomorrow = addDays(day, 1);
-
-  async function finish(item: Item) {
-    setTicked((s) => new Set(s).add(item.id));
-    try {
-      await completeItem(item.id);
-    } catch {
-      setTicked((s) => {
-        const next = new Set(s);
-        next.delete(item.id);
-        return next;
-      });
-    }
-  }
-  async function moveRest() {
-    if (busy || !rest.length) return;
-    setBusy(true);
-    try {
-      const ok = await mutate(db().from("items").update({ due_date: tomorrow, block_id: null, picked_for: null, pick_rank: null })
-        .in("id", rest.map((i) => i.id)));
-      if (ok) onClose();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <dialog ref={ref} aria-labelledby="close-day-heading" onClose={onClose}
-      className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-line bg-white p-0 text-text shadow-xl backdrop:bg-navy/30">
-      <div className="space-y-4 p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 id="close-day-heading" className="flex items-center gap-1.5 text-lg font-semibold text-navy"><Moon className="size-5 text-primary" aria-hidden="true" />Close the day</h2>
-            <p className="text-sm text-muted">Tick what got done. Everything else moves to tomorrow.</p>
-          </div>
-          <button type="button" onClick={onClose} className="min-h-11 px-2 text-sm text-muted hover:text-navy">Close</button>
-        </div>
-        {list.length ? (
-          <ul aria-label="Open today" className="max-h-[50vh] space-y-1 overflow-y-auto">
-            {list.map((item) => (
-              <li key={item.id}>
-                <label className="flex min-h-11 items-center gap-3 rounded-lg px-2 hover:bg-surface-muted">
-                  <input type="checkbox" checked={ticked.has(item.id)} disabled={ticked.has(item.id)} onChange={() => void finish(item)}
-                    aria-label={`Done: ${item.title}`} className="size-5 accent-[var(--primary)]" />
-                  <span className={`min-w-0 flex-1 truncate text-sm ${ticked.has(item.id) ? "text-muted line-through" : "text-navy"}`}>{item.title}</span>
-                  {item.pick_rank && <span className="shrink-0 rounded-md bg-primary-soft px-1.5 text-[11px] font-medium text-primary">Today&apos;s three</span>}
-                </label>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="text-sm text-muted">Nothing left open today. Well done.</p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          {rest.length > 0 ? (
-            <button type="button" disabled={busy} onClick={() => void moveRest()}
-              className="h-10 rounded-[var(--radius-control)] bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50">
-              Move {rest.length} to tomorrow
-            </button>
-          ) : (
-            <button type="button" onClick={onClose} className="h-10 rounded-[var(--radius-control)] bg-primary px-4 text-sm font-semibold text-white">Done</button>
-          )}
-        </div>
-        <PromptSettings />
-      </div>
-    </dialog>
-  );
-}
-
-/** When the morning (pick three) and evening (close the day) notifications arrive. */
-function PromptSettings() {
+/** When the morning (pick up to three) and End the day notifications arrive; both are weekdays only. */
+export function PromptSettings() {
   const settings = useUserSettings();
   const on = settings?.daily_prompts ?? true;
   const morning = (settings?.morning_time ?? "07:30").slice(0, 5);
-  const evening = (settings?.evening_time ?? "20:30").slice(0, 5);
+  const evening = (settings?.evening_time ?? "16:00").slice(0, 5);
   const input = "h-9 rounded-[var(--radius-control)] border border-line bg-white px-2 text-sm text-navy outline-none focus:border-primary";
   return (
     <fieldset className="space-y-2 border-t border-line pt-3 text-sm">
@@ -200,7 +113,7 @@ function PromptSettings() {
           <label className="flex items-center gap-2">Pick up to three (weekdays) at
             <input type="time" value={morning} onChange={(e) => e.target.value && void saveUserSettings({ morning_time: e.target.value })} className={input} />
           </label>
-          <label className="flex items-center gap-2">Close the day at
+          <label className="flex items-center gap-2">End the day (weekdays) at
             <input type="time" value={evening} onChange={(e) => e.target.value && void saveUserSettings({ evening_time: e.target.value })} className={input} />
           </label>
         </div>

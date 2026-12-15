@@ -27,13 +27,16 @@ async function fourTasks(page: Page, names: string[]) {
 
 /** A mouse drag that pauses over the target (so a screenshot can catch it) before dropping. */
 async function mouseDrag(page: Page, from: Locator, to: Locator, shot?: string) {
-  await from.scrollIntoViewIfNeeded();
+  // Today's top cards (Life Plan, Start the day, End the day) vary in height, so start near the top of the window
+  // and aim at the target's top edge, which stays on screen when the target is tall.
+  await from.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await page.evaluate(() => window.scrollBy(0, -80));
   const a = (await from.boundingBox())!;
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
   await page.mouse.move(a.x + a.width / 2 + 10, a.y + a.height / 2 + 10, { steps: 3 });
   const b = (await to.boundingBox())!;
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.move(b.x + b.width / 2, b.y + Math.min(b.height / 2, 24), { steps: 8 });
   if (shot) await page.screenshot({ path: `test-results/screens/${shot}` });
   await page.mouse.up();
 }

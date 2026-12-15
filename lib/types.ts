@@ -52,7 +52,11 @@ export type Item = {
 };
 
 /** When the morning and evening prompts arrive (local time, HH:MM[:SS]) and whether they are on. */
-export type UserSettings = { user_id: string; daily_prompts: boolean; morning_time: string; evening_time: string; needs_push?: boolean };
+export type UserSettings = {
+  user_id: string; daily_prompts: boolean; morning_time: string; evening_time: string; needs_push?: boolean;
+  /** His weekday first focus block, shown in Start the day. */
+  first_focus?: string;
+};
 
 export type Part = "morning" | "afternoon" | "evening";
 
@@ -238,4 +242,36 @@ export type Attachment = {
 export type TeamworkConnection = {
   user_id: string; site: string; teamwork_user_id: number; teamwork_name: string | null;
   enabled: boolean; created_at: string; updated_at: string;
+};
+
+/** One of his values, with what living it looks like on an ordinary day. */
+export type LifeValue = { id: string; name: string; looks_like: string; sort: number };
+
+/** A Life Plan deck card (one idea, Stories-style), drafted by Helm from his documents and edited by him. */
+export type DeckCard = {
+  id: string;
+  kind: "mission" | "resolution" | "financial";
+  title: string;
+  body: string;
+  sort: number;
+  /** ♥: on "Lines that hit". */
+  saved_at: string | null;
+  /** Resolutions rotate; the ones shown longest ago come next. */
+  last_shown: string | null;
+};
+
+export type StartStep = "devotional" | "growth" | "review";
+
+/** One day's Start the day / End the day record. */
+export type DayCheckin = {
+  id: string;
+  day: string;
+  deck_read_at: string | null;
+  start_done: StartStep[];
+  value_id: string | null;
+  value_lived: "no" | "some" | "yes" | null;
+  value_note: string | null;
+  /** area id -> 1 (rough) | 2 (okay) | 3 (good) */
+  area_ratings: Record<string, 1 | 2 | 3>;
+  closed_at: string | null;
 };

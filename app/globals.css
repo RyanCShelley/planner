@@ -155,3 +155,8 @@ body {
   .helm-cheer-in, .helm-cheer-up, .helm-swell { animation: none; }
   .helm-confetti { display: none; }
 }
+
+/* Life Plan deck: the current card's progress bar fills over the card's time. */
+.deck-bar { width: 0; animation-name: deck-fill; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes deck-fill { from { width: 0; } to { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .deck-bar { animation: none; width: 50%; } }

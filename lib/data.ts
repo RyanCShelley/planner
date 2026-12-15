@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, UserSettings, TeamworkConnection } from "./types";
+import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, Note, HelmContext, Project, ScheduleRule, UserSettings, TeamworkConnection } from "./types";
 
 export const db = () => createClient();
 
@@ -399,3 +399,28 @@ export const updateContextDoc = (id: string, patch: Partial<Pick<HelmContext, "t
   mutate(db().from("helm_context").update({ ...patch, updated_at: now() }).eq("id", id));
 
 export const deleteContextDoc = (id: string) => mutate(db().from("helm_context").delete().eq("id", id));
+
+// --- Life Plan deck, Start the day, End the day (0045) -------------------------------------------------------
+
+export function useLifeValues() {
+  const { rows } = useTable<LifeValue>("life_values", () => db().from("life_values").select("*").order("sort"));
+  return { values: rows ?? [], loading: rows === null };
+}
+
+/** His six values are seeded once, the first time anything asks for them. */
+export const seedValues = () => db().rpc("seed_values").then(() => changed());
+
+export function useDeckCards() {
+  const { rows } = useTable<DeckCard>("deck_cards", () => db().from("deck_cards").select("*").order("kind").order("sort"));
+  return { cards: rows ?? [], loading: rows === null };
+}
+
+/** Check-ins from a day on (the deck streak and the Weekly Review read these). */
+export function useCheckins(from: string) {
+  const { rows } = useTable<DayCheckin>("day_checkins", () => db().from("day_checkins").select("*").gte("day", from).order("day"), [from]);
+  return { checkins: rows ?? [], loading: rows === null };
+}
+
+/** Write part of a day's check-in, making the row if it isn't there yet. */
+export const saveCheckin = (day: string, patch: Partial<Omit<DayCheckin, "id" | "day">>) =>
+  mutate(db().from("day_checkins").upsert({ day, ...patch }, { onConflict: "user_id,day" }));

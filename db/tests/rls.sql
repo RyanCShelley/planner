@@ -374,8 +374,8 @@ begin
   -- The same place is free again the next day, and settings start from the defaults.
   insert into public.items (title, due_date, picked_for, pick_rank) values ('Tomorrow first', d + 1, d + 1, 1) returning id into x;
   insert into public.user_settings default values;
-  if (select morning_time from public.user_settings) <> '07:30' or (select evening_time from public.user_settings) <> '20:30' then
-    raise exception 'prompt times did not default to 7:30 and 20:30';
+  if (select morning_time from public.user_settings) <> '07:30' or (select evening_time from public.user_settings) <> '16:00' then
+    raise exception 'prompt times did not default to 7:30 and 16:00 (End the day, 0045)';
   end if;
   delete from public.items where id in (a, b, c, x);
 end $$;
@@ -483,8 +483,8 @@ reset role;
 
 -- Daily prompts: due once per device per day at the set time, service-only, with the pick counts.
 -- (2026-11-29 is a Sunday; the Sunday needs check-in is off here and tested on its own below.)
-insert into public.user_settings (user_id, needs_push) values ('00000000-0000-0000-0000-0000000000a0', false)
-  on conflict (user_id) do update set needs_push = false;
+insert into public.user_settings (user_id, needs_push, evening_time) values ('00000000-0000-0000-0000-0000000000a0', false, '20:30')
+  on conflict (user_id) do update set needs_push = false, evening_time = '20:30';
 insert into public.items (user_id, title, due_date, picked_for, pick_rank, done_at) values
   ('00000000-0000-0000-0000-0000000000a0', 'Pick one', '2026-11-29', '2026-11-29', 1, now()),
   ('00000000-0000-0000-0000-0000000000a0', 'Pick two', '2026-11-29', '2026-11-29', 2, null);
@@ -1180,6 +1180,44 @@ begin
     raise exception 'another user applied a sequence to someone else''s project';
   exception when no_data_found then null;
   end;
+end $$;
+reset role;
+
+
+-- Day deck (0045): values seed once, own rows only; one check-in per day; ratings must be an object.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare n int; v uuid;
+begin
+  perform public.seed_values();
+  perform public.seed_values();
+  select count(*) into n from public.life_values;
+  if n <> 6 then raise exception 'values seeded % rows, expected 6', n; end if;
+  select id into v from public.life_values where name = 'Discipline';
+  perform set_config('test.value', v::text, true);
+  insert into public.deck_cards (kind, body) values ('resolution', 'Lead my family first.');
+  insert into public.day_checkins (day, value_id, area_ratings) values ('2026-12-15', v, '{"x": 3}');
+  begin
+    insert into public.day_checkins (day) values ('2026-12-15');
+    raise exception 'two check-ins on one day';
+  exception when unique_violation then null;
+  end;
+  begin
+    insert into public.day_checkins (day, area_ratings) values ('2026-12-16', '[]');
+    raise exception 'area_ratings accepted an array';
+  exception when check_violation then null;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select (select count(*) from public.life_values) + (select count(*) from public.deck_cards) + (select count(*) from public.day_checkins) into n;
+  if n <> 0 then raise exception 'another user can read % day-deck rows', n; end if;
+  update public.deck_cards set saved_at = now();
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'another user changed % deck cards', n; end if;
 end $$;
 reset role;
 
