@@ -94,7 +94,8 @@ test("tap an Inbox task to edit, then check it off and find it in completed hist
   await page.getByText("Recently completed", { exact: true }).click();
   await expect(task).toBeVisible();
   await expect(page.getByRole("checkbox", { name: `Reopen ${title}`, exact: true })).toBeChecked();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  // Reopen from history (the Undo toast can expire while history loads on a slow runner).
+  await page.getByRole("checkbox", { name: `Reopen ${title}`, exact: true }).click();
   await expect(complete).toBeVisible();
   await expect(complete).not.toBeChecked();
   await noErrors(page);

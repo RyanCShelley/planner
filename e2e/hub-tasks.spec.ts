@@ -30,7 +30,8 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await expect(stats.getByRole("link", { name: /2\s*Due today/ })).toBeVisible();
     await expect(stats.getByRole("link", { name: /1\s*Overdue/ })).toBeVisible();
     await expect(stats.getByRole("link", { name: /2\s*Not scheduled/ })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Start the day" })).toBeVisible();
+    // Shared test user: another spec may already have started the day.
+    await expect(page.getByRole("region", { name: "Start the day" }).or(page.getByRole("button", { name: /Day started/ }))).toBeVisible();
     const notScheduled = page.getByRole("region", { name: "Not scheduled yet" });
     await expect(notScheduled.getByText("Look into Roth conversion", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Add to Today's three")).toBeVisible();
