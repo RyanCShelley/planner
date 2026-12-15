@@ -55,8 +55,11 @@ test("tasks by project and part; roles moving toward or away", async ({ page, co
   await call("day_checkins", Array.from({ length: 10 }, (_, i) => ({ day: day(-i - 1), area_ratings: { [area("Faith")]: 3, [area("Family")]: 2, [area("Fortitude")]: i % 2 ? 1 : 2 } })));
 
   try {
-    // Tasks: This week, grouped by project, then part in the approved order.
+    // Tasks (one page with Today as its default filter): This week, grouped by project, then part in the approved order.
     await page.goto("/tasks");
+    await expect(page).toHaveURL(/\/actions$/);
+    await expect(page.getByRole("heading", { name: "Today", level: 1 })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Show" }).getByRole("button", { name: "Today", exact: true })).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^This week/ }).click();
     const cabinGroup = page.getByRole("region", { name: cabinTitle });
     await expect(cabinGroup.getByRole("heading", { name: "Part 2 · Demo the kitchen" })).toBeVisible();
@@ -79,6 +82,10 @@ test("tasks by project and part; roles moving toward or away", async ({ page, co
     await expect(page.getByRole("dialog")).toBeVisible();
     await shot(page, info.project.name, "tasks");
     await page.keyboard.press("Escape");
+    // Back on Today: the usual page (Today's three and the day's list) returns.
+    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: "Today", exact: true }).click();
+    await expect(page.getByRole("region", { name: cabinTitle })).toHaveCount(0);
+    await expect(page.getByRole("listitem").filter({ hasText: "Get two quotes for cabinet removal" }).first()).toBeVisible();
 
     // Roles: core four radar, then roles, with the headline lines.
     await page.goto("/projects");

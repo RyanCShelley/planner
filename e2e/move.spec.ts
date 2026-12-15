@@ -88,7 +88,7 @@ test.describe("Mac: drag and drop", () => {
     await todayRow.dragTo(page.locator("aside").getByRole("link", { name: /^Inbox/ }));
     await expect(page.getByRole("status").filter({ hasText: "Moved to Inbox" })).toBeVisible();
     await page.goto("/inbox");
-    await inboxRow(page, title).dragTo(page.locator("aside").getByRole("link", { name: /^Today/ }));
+    await inboxRow(page, title).dragTo(page.locator("aside").getByRole("link", { name: /^Tasks/ }));
     await expect(page.getByRole("status").filter({ hasText: "Moved to Today" })).toBeVisible();
     await page.goto("/actions");
     await expect(page.locator("#today-tasks").getByRole("button", { name: title, exact: true })).toBeVisible();

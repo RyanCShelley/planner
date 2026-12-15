@@ -16,7 +16,9 @@ import { EndDay, EndDayCard, StartDay } from "@/components/start-end-day";
 import { TodayDisciplines } from "@/components/disciplines";
 import { db, mutate, useAreas, useDayPicks, useItems } from "@/lib/data";
 import { addTasks } from "@/lib/auto-area";
-import { nextMonday, today } from "@/lib/dates";
+import { nextMonday, today, weekStart } from "@/lib/dates";
+import { TaskFilterBar, TaskGroups } from "@/components/task-groups";
+import { FILTERS, type TaskFilter } from "@/lib/tasks-view";
 import { isInbox, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
 
@@ -33,6 +35,21 @@ export default function TodayPage() {
   const [day, setDay] = useState(t);
   const isToday = day === t;
   const past = day < t;
+  // Teamwork-style filters: Today is the usual page; the others list every task by project, then part.
+  const [show, setShow] = useState<TaskFilter>("today");
+  const [areaId, setAreaId] = useState("");
+  const [roleId, setRoleId] = useState("");
+  useEffect(() => {
+    const asked = (new URLSearchParams(window.location.search).get("show") ?? window.sessionStorage.getItem("helm:today:show")) as TaskFilter | null;
+    if (asked && FILTERS.some(([f]) => f === asked)) setShow(asked);
+  }, []);
+  const chooseShow = (f: TaskFilter) => {
+    setShow(f);
+    window.sessionStorage.setItem("helm:today:show", f);
+    if (f !== "today") setDay(t);
+    if (window.location.search.includes("show=")) window.history.replaceState(null, "", "/actions");
+  };
+  const listing = show !== "today";
 
   // The evening prompt links here with ?close=1.
   useEffect(() => {
@@ -104,7 +121,9 @@ export default function TodayPage() {
         <div className="space-y-4 px-4 pb-2 pt-5 md:px-6 lg:pt-6">
           <TodaySummary inboxCount={inboxCount} openToday={todayAll.length} overdue={overdueAll.length} dateLabel={fmtFullDate(t)}
             title={<DaySwitcher day={day} onChange={setDay} busyDays={busyDays} />} showStats={isToday} />
-          {!isToday && (
+          <TaskFilterBar items={items} filter={show} onChange={chooseShow} today={t} monday={weekStart(t)} areas={areas}
+            areaId={areaId} roleId={roleId} onArea={setAreaId} onRole={setRoleId} />
+          {!isToday && !listing && (
             <p className="text-sm text-muted" aria-live="polite">
               {fmtFullDate(day)} · {dayItems.length ? `${dayItems.length} open ${dayItems.length === 1 ? "task" : "tasks"}${fmtTotalMin(dayItems) ? ` · ${fmtTotalMin(dayItems)}` : ""}` : "nothing open"}
               {dayItems.length > 0 && <> · <span className="text-navy">Use <span className="hidden md:inline">Today</span><Sun className="inline size-3.5 align-[-2px] md:hidden" aria-label="the sun" /> on a task to pull it to today.</span></>}
@@ -131,6 +150,10 @@ export default function TodayPage() {
             />
           </form>
 
+          {listing ? (
+            <TaskGroups items={items} filter={show as Exclude<TaskFilter, "today">} today={t} monday={weekStart(t)} areaId={areaId} roleId={roleId}
+              areas={areas} onOpen={setOpenItem} activeId={openItem?.id} />
+          ) : (
           <div className="space-y-5">
             {isToday && <div className="flex flex-wrap items-center justify-end gap-2">
               <div className="flex items-center gap-2">
@@ -166,6 +189,7 @@ export default function TodayPage() {
             {!isToday && !dayItems.length && <p className="text-sm text-muted">{past ? `Nothing left open on ${dayHeading(day)}.` : `Nothing planned for ${dayHeading(day)} yet.`}</p>}
             {day <= t && <div id="completed-today"><CompletedTasks key={day} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} day={day} /></div>}
           </div>
+          )}
         </div>
       </section>
 
