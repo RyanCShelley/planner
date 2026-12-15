@@ -27,7 +27,7 @@ test("attach a photo and a PDF to a task, open, remove, and clean up on delete",
   const title = uid("Rebuild the back deck");
   const [item] = await call<{ id: string; user_id: string }>("items", { title });
 
-  await page.goto("/inbox");
+  await page.goto("/actions?show=nodate");
   await page.getByRole("button", { name: title }).first().click();
   const card = page.getByRole("dialog");
   await expect(card.getByRole("textbox", { name: "Title" })).toHaveValue(title);

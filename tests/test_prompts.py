@@ -5,7 +5,7 @@ def test_morning_without_picks_asks_for_three():
     title, body, url = prompt_message({"kind": "morning", "picks": 0, "picks_done": 0, "open_today": 5})
     assert title == "Pick today's three"
     assert body == "5 tasks on today. What matters most? Pick up to three."
-    assert url == "/actions"
+    assert url == "/helm"
 
 
 def test_morning_with_nothing_planned():
@@ -18,7 +18,7 @@ def test_morning_with_picks():
 
 def test_evening_reports_picks_and_links_to_close():
     title, body, url = prompt_message({"kind": "evening", "picks": 3, "picks_done": 2, "open_today": 4})
-    assert (title, url) == ("End the day", "/actions?close=1")
+    assert (title, url) == ("End the day", "/helm?close=1")
     assert body.startswith("2 of 3 of today's three done.")
 
 

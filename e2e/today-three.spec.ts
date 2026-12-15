@@ -18,7 +18,7 @@ test("pick three for today; they pin to the top and leave the lists below", asyn
   await call("items", { title: a, due_date: today, goal_id: goal.id, area_id: goal.area_id });
   for (const title of [b, c, d]) await call("items", { title, due_date: today });
 
-  await page.goto("/actions");
+  await page.goto("/helm");
   // Goal-linked tasks are offered first.
   // (Other tests leave tasks on today too, so check that no plain task comes before a goal-linked one.)
   await expect(picker(page).locator("option", { hasText: a })).toHaveText(new RegExp(`^${a} · toward`));
@@ -33,9 +33,6 @@ test("pick three for today; they pin to the top and leave the lists below", asyn
   await expect(three(page)).toContainText("0 of 3 done");
   // A pick shows once: not again under Anytime, and not inside an area group.
   await expect(page.getByRole("button", { name: a, exact: true })).toHaveCount(1);
-  await page.getByRole("button", { name: "By area" }).click();
-  await expect(page.getByRole("button", { name: a, exact: true })).toHaveCount(1);
-  await page.getByRole("button", { name: "List", exact: true }).click();
   if (info.project.name === "mac") await page.screenshot({ path: "test-results/screens/mac-today-three.png" });
 
   // Picks survive a reload, and the task card can take one out again.
@@ -46,7 +43,7 @@ test("pick three for today; they pin to the top and leave the lists below", asyn
   await page.getByRole("dialog", { name: "Task", exact: true }).getByRole("button", { name: "Close" }).first().click().catch(() => {});
   await expect(three(page).getByRole("button", { name: b, exact: true })).toHaveCount(0);
   await expect(three(page)).toContainText("0 of 2 done");
-  await expect(page.getByRole("button", { name: d, exact: true })).toBeVisible();
+  await expect(picker(page).locator("option", { hasText: d })).toHaveCount(1);
 });
 
 test("End the day: done, decide the rest, tomorrow's first focus, check in, close", async ({ page, context }, info) => {

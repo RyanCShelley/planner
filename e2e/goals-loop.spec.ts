@@ -11,11 +11,11 @@ test("a task links to a goal from its details card, then shows the goal on its r
   const task = uid("Read Genesis 1");
   const { goal } = await makeGoal(context, goalTitle, { purpose });
 
-  await page.goto("/inbox");
+  await page.goto("/actions?show=nodate");
   await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
   const capture = page.getByRole("dialog", { name: "Quick Capture" });
   await capture.getByRole("textbox", { name: "Task text" }).fill(task);
-  await capture.getByRole("button", { name: "Save to Inbox" }).click();
+  await capture.getByRole("button", { name: "Save", exact: true }).click();
   await expect(capture).toHaveCount(0);
 
   // No goal yet: the row stays one line and only the card offers linking.
@@ -55,7 +55,7 @@ test("completing a linked task shows the goal's progress this week, and Undo tak
   const due = localToday();
   for (const title of [first, second]) await call("items", { title, goal_id: goal.id, area_id: goal.area_id, due_date: due });
 
-  await page.goto("/actions");
+  await page.goto("/actions?show=today");
   await page.getByRole("checkbox", { name: `Mark ${first} complete`, exact: true }).check();
   const toast = page.getByRole("status").filter({ hasText: "Task completed" });
   await expect(toast).toContainText(`1 of 2 actions toward ${goalTitle} this week`);
@@ -75,7 +75,7 @@ test("completing a task with no goal says it isn't linked yet", async ({ page, c
   const task = uid("Take out the trash");
   const call = await rest(context);
   await call("items", { title: task, due_date: localToday() });
-  await page.goto("/actions");
+  await page.goto("/actions?show=today");
   await page.getByRole("checkbox", { name: `Mark ${task} complete`, exact: true }).check();
   const toast = page.getByRole("status").filter({ hasText: "Task completed" });
   await expect(toast).toContainText("Not linked to a goal yet");

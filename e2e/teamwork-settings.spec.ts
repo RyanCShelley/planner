@@ -21,7 +21,7 @@ test("Settings shows the Teamwork connection without the key, Today has no brief
       user_id, site: "smamarketing.teamwork.com", api_key: "secret-key-never-shown", teamwork_user_id: 157449, teamwork_name: "Ryan Shelley", enabled: true,
     }) })).ok).toBe(true);
 
-    await page.goto("/actions");
+    await page.goto("/actions?show=today");
     await page.waitForLoadState("networkidle");
     await expect(page.getByTestId("work-brief")).toHaveCount(0);
 

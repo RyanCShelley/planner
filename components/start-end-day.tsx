@@ -27,7 +27,7 @@ const isWeekday = (day: string) => {
 const STEPS: { key: StartStep; label: string; sub: string }[] = [
   { key: "devotional", label: "Devotional", sub: "Purpose · Overwell" },
   { key: "growth", label: "Personal development", sub: "Read, listen or practice" },
-  { key: "review", label: "Look over today", sub: "Calendar and today's tasks" },
+  { key: "review", label: "Look over today", sub: "Today's tasks and Today's three" },
 ];
 
 /** The morning checklist on Today. Folds to one line once every step is ticked. */

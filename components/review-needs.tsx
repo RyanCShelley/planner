@@ -39,7 +39,7 @@ export function ReviewNeeds({ since }: { since: string }) {
     const label = needInfo(nudge.need).label;
     const top = celebrations.filter((c) => c.need === nudge.need).sort((a, b) => a.sort - b.sort)[0];
     const title = top?.title ?? `Plan one ${label} thing`;
-    if (await addTasks({ title })) notify({ message: `Added to Inbox: ${title}` });
+    if (await addTasks({ title })) notify({ message: `Added to Tasks: ${title}` });
   }
 
   if (loading) return null;

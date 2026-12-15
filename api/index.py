@@ -1761,12 +1761,12 @@ def prompt_message(prompt: dict) -> tuple[str, str, str]:
     picks, done, open_today = prompt.get("picks", 0), prompt.get("picks_done", 0), prompt.get("open_today", 0)
     if prompt["kind"] == "morning":
         if picks:
-            return "Today's three", f"{picks} picked for today. Make them count.", "/actions"
+            return "Today's three", f"{picks} picked for today. Make them count.", "/helm"
         tasks = f"{open_today} {'task' if open_today == 1 else 'tasks'} on today" if open_today else "Nothing planned yet"
-        return "Pick today's three", f"{tasks}. What matters most? Pick up to three.", "/actions"
+        return "Pick today's three", f"{tasks}. What matters most? Pick up to three.", "/helm"
     if picks:
-        return "End the day", f"{done} of {picks} of today's three done. Decide the rest and set tomorrow's first focus.", "/actions?close=1"
-    return "End the day", "See what got done, decide the rest, and set tomorrow's first focus.", "/actions?close=1"
+        return "End the day", f"{done} of {picks} of today's three done. Decide the rest and set tomorrow's first focus.", "/helm?close=1"
+    return "End the day", "See what got done, decide the rest, and set tomorrow's first focus.", "/helm?close=1"
 
 
 def deliver_push(subscription: dict, title: str, body: str, url: str, private_key: str) -> str:

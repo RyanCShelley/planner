@@ -21,15 +21,17 @@ test("filters by when it's due", () => {
   const nextTue = item("nextTue", { due_date: "2026-12-22" });
   const undated = item("undated", { project_id: "p" });
   const all = [t, late, sun, nextTue, undated];
-  assert.deepEqual(all.filter((i) => inFilter(i, "today", TODAY, MON)).map((i) => i.id), ["t"]);
+  assert.deepEqual(all.filter((i) => inFilter(i, "today", TODAY, MON)).map((i) => i.id), ["t", "late"], "today includes overdue");
+  assert.deepEqual(all.filter((i) => inFilter(i, "tomorrow", TODAY, MON)).map((i) => i.id), []);
+  assert.deepEqual(all.filter((i) => inFilter(i, "nodate", TODAY, MON)).map((i) => i.id), ["undated"]);
   assert.deepEqual(all.filter((i) => inFilter(i, "overdue", TODAY, MON)).map((i) => i.id), ["late"]);
   assert.deepEqual(all.filter((i) => inFilter(i, "week", TODAY, MON)).map((i) => i.id), ["t", "sun"]);
   assert.deepEqual(all.filter((i) => inFilter(i, "next7", TODAY, MON)).map((i) => i.id), ["t", "sun", "nextTue"]);
   assert.equal(filterCounts(all, TODAY, MON).all, 5);
 });
 
-test("Inbox captures, Someday, Maybe-shelf and done tasks aren't listed", () => {
-  assert.equal(isListed(item("capture")), false);
+test("Someday, Maybe-shelf and done tasks aren't listed; an undated capture is", () => {
+  assert.equal(isListed(item("capture")), true);
   assert.equal(isListed(item("parked", { due_date: TODAY, someday: true })), false);
   assert.equal(isListed(item("shelf", { project_id: "p", maybe: true })), false);
   assert.equal(isListed(item("done", { due_date: TODAY, done_at: "x" })), false);

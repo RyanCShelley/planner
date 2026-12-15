@@ -2,28 +2,30 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMemo, useState } from "react";
-import { BarChart3, BookOpen, ListChecks, ChevronDown, ChevronRight, Compass, Flame, FolderKanban, Inbox, MoreHorizontal, PartyPopper, Plus, Settings, X, type LucideIcon } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { BarChart3, BookOpen, ListChecks, ChevronDown, ChevronRight, Compass, Flame, FolderKanban, MoreHorizontal, PartyPopper, Plus, Settings, ShipWheel, X, type LucideIcon } from "lucide-react";
 import { db, mutate, openCapture, useAreaRoles, useAreas, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
-import { INBOX, isInbox, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
+import { moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
 import { AreaIcon } from "@/lib/icons";
 import { HelmLockup } from "./brand/helm-logo";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
+// Ryan, 2026-12-15: Helm (the hub) replaces the Inbox; Tasks is task management; no calendar.
 export const NAV: NavItem[] = [
-  { href: "/inbox", label: "Inbox", icon: Inbox },
+  { href: "/helm", label: "Helm", icon: ShipWheel },
   { href: "/actions", label: "Tasks", icon: ListChecks },
-  { href: "/disciplines", label: "Disciplines", icon: Flame },
-  { href: "/celebrate", label: "Celebrate", icon: PartyPopper },
   { href: "/projects", label: "Projects", icon: FolderKanban },
-  { href: "/bench", label: "Notes", icon: BookOpen },
   { href: "/review", label: "Weekly Review", icon: BarChart3 },
   { href: "/areas", label: "Life Plan", icon: Compass },
+  { href: "/disciplines", label: "Disciplines", icon: Flame },
+  { href: "/celebrate", label: "Celebrate", icon: PartyPopper },
+  { href: "/bench", label: "Notes", icon: BookOpen },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
+const SECOND = "/areas"; // a divider sits above Life Plan
 
 function isActive(path: string, href: string) {
   if (href === "/areas") return path === "/areas";
@@ -34,7 +36,6 @@ function useCounts() {
   const { items } = useItems();
   const t = today();
   return useMemo(() => ({
-    "/inbox": items.filter(isInbox).length,
     "/actions": items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t).length,
   }) as Record<string, number>, [items, t]);
 }
@@ -46,7 +47,7 @@ export function Sidebar() {
   return (
     <aside className="hidden w-[248px] shrink-0 flex-col border-r border-line bg-white md:sticky md:top-0 md:flex md:h-dvh">
       <div className="flex h-16 items-center px-5">
-        <Link href="/actions" aria-label="Helm, Today" className="text-[18px]">
+        <Link href="/helm" aria-label="Helm" className="text-[18px]">
           <HelmLockup className="h-8" />
         </Link>
       </div>
@@ -57,9 +58,11 @@ export function Sidebar() {
             const active = isActive(path, n.href);
             const count = counts[n.href];
             const Icon = n.icon;
-            const drop = n.href === "/inbox" ? { patch: INBOX, label: "Inbox" } : n.href === "/actions" ? { patch: onDay(today()), label: "Today" } : null;
+            const drop = n.href === "/actions" ? { patch: onDay(today()), label: "Today" } : null;
             return (
-              <DropTarget key={n.href} onDrop={drop ? (item) => void moveTask(item, drop.patch, `Moved to ${drop.label}`) : undefined}>
+              <Fragment key={n.href}>
+              {n.href === SECOND && <div className="mx-3 my-2 border-t border-line" aria-hidden="true" />}
+              <DropTarget onDrop={drop ? (item) => void moveTask(item, drop.patch, `Moved to ${drop.label}`) : undefined}>
               <Link href={n.href} aria-current={active ? "page" : undefined}
                 className={`group flex h-10 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm transition-colors ${
                   active ? "bg-primary-soft font-semibold text-primary-hover" : "font-medium text-navy hover:bg-surface-muted"
@@ -73,6 +76,7 @@ export function Sidebar() {
                 )}
               </Link>
               </DropTarget>
+              </Fragment>
             );
           })}
         </nav>
@@ -83,21 +87,20 @@ export function Sidebar() {
   );
 }
 
-/** Mobile: Today, Inbox, a raised Capture button in the middle, Projects, More (HELM-DESIGN.md §6). */
+/** Mobile: Helm, Tasks, a raised Capture button in the middle, Projects, More. */
 export function TabBar() {
   const path = usePathname();
   const { areas } = useAreas();
   const counts = useCounts();
   const [moreOpen, setMoreOpen] = useState(false);
-  const inboxCount = counts["/inbox"];
-  const moreItems = NAV.filter((n) => ["/disciplines", "/celebrate", "/bench", "/review", "/areas", "/settings"].includes(n.href));
+  const moreItems = NAV.filter((n) => ["/review", "/areas", "/disciplines", "/celebrate", "/bench", "/settings"].includes(n.href));
   const isMoreActive = moreItems.some((n) => isActive(path, n.href)) || path.startsWith("/areas/");
-  const tabs = NAV.filter((n) => ["/inbox", "/actions", "/projects"].includes(n.href));
+  const tabs = NAV.filter((n) => ["/helm", "/actions", "/projects"].includes(n.href));
 
   const tab = (n: NavItem) => {
     const active = isActive(path, n.href);
     const Icon = n.icon;
-    const badge = n.href === "/inbox" ? inboxCount : 0;
+    const badge = counts[n.href] ?? 0;
     return (
       <Link key={n.href} href={n.href} onClick={() => setMoreOpen(false)} aria-current={active ? "page" : undefined}
         className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 ${active ? "text-primary" : "text-muted"}`}>

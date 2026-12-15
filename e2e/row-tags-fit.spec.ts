@@ -8,7 +8,7 @@ test("a Today row with goal, chunk, area and role tags stays inside the list", a
   const title = uid("Block time on the calendar for gym dates and time");
   await call("items", { title, area_id: goal.area_id, goal_id: goal.id, role_id: role.id, chunk: "Gym Schedule Preparation", est_min: 30, due_date: localToday() });
 
-  await page.goto("/actions");
+  await page.goto("/actions?show=today");
   const row = page.getByRole("button", { name: title, exact: true });
   await expect(row).toBeVisible();
   const overflow = await row.evaluate((el) => {

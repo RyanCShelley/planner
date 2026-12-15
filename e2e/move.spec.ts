@@ -1,24 +1,23 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-// Moving tasks: drag and drop on a Mac (calendar, Inbox, Today, areas), the row menu as the keyboard
-// alternative, and swipe to schedule or delete on iPhone. Every move and delete offers Undo.
+// Moving tasks: drag and drop on a Mac (the Week board's days, Tasks and areas in the sidebar), the row menu as
+// the keyboard alternative, and swipe to schedule or delete on iPhone. Every move and delete offers Undo.
 const uid = (p: string) => `${p} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 const noErrors = async (page: Page) => expect(page.getByText("Something went wrong")).toHaveCount(0);
-const HOUR_PX = 64;
 
 async function addToInbox(page: Page, title: string) {
-  await page.goto("/inbox");
+  await page.goto("/actions?show=nodate");
   await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
   const capture = page.getByRole("dialog", { name: "Quick Capture" });
   await capture.getByRole("textbox", { name: "Task text" }).fill(title);
-  await capture.getByRole("button", { name: "Save to Inbox" }).click();
+  await capture.getByRole("button", { name: "Save", exact: true }).click();
   await expect(capture).toHaveCount(0);
   await expect(inboxRow(page, title)).toBeVisible();
 }
 
-const inboxList = (page: Page) => page.locator('[aria-label="Inbox tasks"]');
+// "Inbox" here is Tasks > No date, where an undated capture lands.
 const inboxRow = (page: Page, title: string) =>
-  inboxList(page).getByRole("listitem").filter({ has: page.getByRole("button", { name: title, exact: true }) });
+  page.locator("[data-task-row]").filter({ has: page.getByRole("button", { name: title, exact: true }) });
 const localToday = (page: Page) => page.evaluate(() => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -27,41 +26,36 @@ const localToday = (page: Page) => page.evaluate(() => {
 test.describe("Mac: drag and drop", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mac", "Dragging is the Mac interaction"));
 
-  test("drag an Inbox task onto the calendar, undo it, then drag it back to the Inbox", async ({ page }) => {
+  test("drag a task onto a day on the week board, undo it, then back to Not scheduled", async ({ page }) => {
     const title = uid("Draft the newsletter");
     await addToInbox(page, title);
-    const day = page.locator(`[data-day="${await localToday(page)}"]`);
+    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Week" }).click();
+    const pile = page.getByRole("region", { name: "Not scheduled" });
+    const t = await localToday(page);
+    const weekday = new Date(`${t}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
+    const today = page.getByRole("region", { name: `${weekday} ${Number(t.slice(8))}` });
 
-    // Drop at 10:00 on today's column (each hour is 64px; snapped to 15 minutes).
-    await inboxRow(page, title).dragTo(day, { targetPosition: { x: 40, y: 10 * HOUR_PX + 6 } });
-    await expect(page.getByRole("status").filter({ hasText: /Scheduled for .* at 10am/ })).toBeVisible();
-    await expect(inboxRow(page, title)).toHaveCount(0);
-    const chip = day.getByRole("button", { name: new RegExp(title) });
-    await expect(chip).toContainText("10am");
-    await page.screenshot({ path: "test-results/screens/mac-drag-to-calendar.png" });
+    await pile.getByRole("button", { name: title }).dragTo(today);
+    await expect(page.getByRole("status").filter({ hasText: `Moved to ${weekday}` })).toBeVisible();
+    await expect(today.getByRole("button", { name: title })).toBeVisible();
+    await expect(pile.getByRole("button", { name: title })).toHaveCount(0);
+    await page.screenshot({ path: "test-results/screens/mac-drag-to-day.png" });
 
     // Undo puts it straight back.
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(inboxRow(page, title)).toBeVisible();
-    await expect(day.getByRole("button", { name: new RegExp(title) })).toHaveCount(0);
+    await expect(pile.getByRole("button", { name: title })).toBeVisible();
 
-    // Schedule at 2:30pm, then move the chip to noon, then drag it back onto the Inbox list.
-    await inboxRow(page, title).dragTo(day, { targetPosition: { x: 40, y: 14.5 * HOUR_PX + 4 } });
-    await expect(chip).toContainText("2:30pm");
-    await chip.dragTo(day, { targetPosition: { x: 40, y: 12 * HOUR_PX + 4 } });
-    await expect(chip).toContainText("12pm");
-    await chip.dragTo(inboxList(page));
-    await expect(page.getByRole("status").filter({ hasText: "Moved to Inbox" })).toBeVisible();
-    await expect(inboxRow(page, title)).toBeVisible();
-    await expect(chip).toHaveCount(0);
-
-    // A drop is saved, not just shown: still in the Inbox after a reload.
+    // On a day, then dragged back to Not scheduled; saved, not just shown.
+    await pile.getByRole("button", { name: title }).dragTo(today);
+    await expect(today.getByRole("button", { name: title })).toBeVisible();
+    await today.getByRole("button", { name: title }).dragTo(pile);
+    await expect(page.getByRole("status").filter({ hasText: "Moved to Not scheduled" })).toBeVisible();
     await page.reload();
-    await expect(inboxRow(page, title)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Not scheduled" }).getByRole("button", { name: title })).toBeVisible();
     await noErrors(page);
   });
 
-  test("drag onto a Focus Slot, an area and Today in the sidebar", async ({ page }) => {
+  test("drag onto an area and onto Tasks in the sidebar", async ({ page }) => {
     const title = uid("Plan the offsite");
     await addToInbox(page, title);
     const sidebar = page.locator("aside");
@@ -70,28 +64,10 @@ test.describe("Mac: drag and drop", () => {
     await expect(page.getByRole("status").filter({ hasText: "Moved to Faith" })).toBeVisible();
     await expect(inboxRow(page, title).getByText("Faith", { exact: true })).toBeVisible();
 
-    // A new Focus Slot at 9am today, then drop the task on it.
-    await page.getByRole("button", { name: "+ New Slot" }).click();
-    await page.getByPlaceholder("Slot name…").fill("Deep work");
-    await page.getByRole("button", { name: "Save Slot" }).click();
-    const slot = page.locator("[data-block]").filter({ hasText: "Deep work" }).first();
-    await expect(slot).toBeVisible();
-    await inboxRow(page, title).dragTo(slot);
-    await expect(page.getByRole("status").filter({ hasText: "Added to Deep work" })).toBeVisible();
-    await expect(slot).toContainText("1 task");
-    await expect(inboxRow(page, title)).toHaveCount(0);
-
-    // From the slot's list on Today, drag it to the Today link: today, any time.
-    await page.goto("/actions");
-    const todayRow = page.locator("#today-tasks").getByRole("listitem").filter({ hasText: title });
-    await expect(todayRow).toBeVisible();
-    await todayRow.dragTo(page.locator("aside").getByRole("link", { name: /^Inbox/ }));
-    await expect(page.getByRole("status").filter({ hasText: "Moved to Inbox" })).toBeVisible();
-    await page.goto("/inbox");
-    await inboxRow(page, title).dragTo(page.locator("aside").getByRole("link", { name: /^Tasks/ }));
+    await inboxRow(page, title).dragTo(sidebar.getByRole("link", { name: /^Tasks/ }));
     await expect(page.getByRole("status").filter({ hasText: "Moved to Today" })).toBeVisible();
-    await page.goto("/actions");
-    await expect(page.locator("#today-tasks").getByRole("button", { name: title, exact: true })).toBeVisible();
+    await page.goto("/actions?show=today");
+    await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
     await noErrors(page);
   });
 
@@ -110,8 +86,8 @@ test.describe("Mac: drag and drop", () => {
     await expect(page.getByRole("status").filter({ hasText: "Moved to Tomorrow" })).toBeVisible();
     await expect(inboxRow(page, title)).toHaveCount(0);
 
-    // Show it in All Tasks, where the menu offers Back to Inbox and Delete.
-    await page.getByRole("button", { name: "All Tasks" }).click();
+    // Show it under All, where the menu offers No date and Delete.
+    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^All/ }).click();
     await page.getByRole("button", { name: `Move ${title}` }).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Task deleted" })).toBeVisible();
@@ -120,8 +96,8 @@ test.describe("Mac: drag and drop", () => {
     await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: `Move ${title}` }).click();
-    await page.getByRole("menuitem", { name: "Back to Inbox" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Moved to Inbox" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "No date" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Date removed" })).toBeVisible();
     await noErrors(page);
   });
 });

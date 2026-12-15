@@ -1,20 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { db, mutate, useAreas } from "@/lib/data";
+import { db, mutate, useAreas, useProjects } from "@/lib/data";
 import { cleanDictation, extractImageList, transcribeAudio } from "@/lib/integrations";
 import { fileAreas } from "@/lib/auto-area";
-import { Calendar, Camera, Mic, Sparkles, Square, Star, X } from "lucide-react";
+import { CalendarPlus, Camera, FolderKanban, Mic, Sparkles, Square, Star, X } from "lucide-react";
 import { AreaBadge } from "./area-badge";
 import { buttonClass } from "./ui/button";
 import { RichText } from "./rich-text";
 import { SchedulePicker } from "./schedule-picker";
-import { INBOX_WHEN, whenLabel, type When } from "@/lib/when";
+import { INBOX_WHEN, inWeek, onDate, whenLabel, type When } from "@/lib/when";
+import { addDays, nextMonday, today, weekStart } from "@/lib/dates";
 import { useMobileDialog } from "./use-mobile-dialog";
 import { HELM_BUSY, HelmWheel } from "./ui/helm-working";
 
 export type CaptureMode = "text" | "voice" | "photo";
-type Control = "schedule" | "area" | "priority" | null;
+
+const sameWhen = (a: When, b: When) =>
+  a.due_date === b.due_date && (a.due_window ?? null) === (b.due_window ?? null) && !a.due_time && !a.block_id && a.someday === b.someday;
+type Control = "schedule" | "area" | "project" | "priority" | null;
 
 /** One reviewed, nonblank line per task. List markers from photos and pastes are dropped. */
 export function draftLines(text: string) {
@@ -27,7 +31,8 @@ export function transcriptLines(text: string) {
 }
 
 const chip = "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium text-navy hover:bg-surface-muted aria-expanded:border-primary aria-expanded:bg-primary-soft md:min-h-10";
-const tool = "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium text-navy hover:bg-surface-muted disabled:opacity-50 md:min-h-10";
+const toolBase = "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border px-3 text-sm font-medium disabled:opacity-50 md:min-h-10";
+const tool = `${toolBase} border-line bg-white text-navy hover:bg-surface-muted`;
 /** A tool button while Helm works on its result: full strength, in Helm blue, so the turning wheel reads clearly. */
 const working = `border-primary/30 bg-primary-soft text-primary ${HELM_BUSY}`;
 
@@ -50,6 +55,8 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   const [when, setWhen] = useState<When>(INBOX_WHEN);
   const date = when.due_date;
   const [areaId, setAreaId] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const { projects } = useProjects();
   const [must, setMust] = useState(false);
   const [control, setControl] = useState<Control>(null);
   const [saving, setSaving] = useState(false);
@@ -171,7 +178,8 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
     if (!lines.length || busy) return;
     setSaving(true);
     try {
-      const fields = { notes: notes || null, area_id: areaId, must, ...when };
+      const project = projects.find((p) => p.id === projectId);
+      const fields = { notes: notes || null, area_id: areaId ?? project?.area_id ?? null, project_id: projectId, must, ...when };
       const key = JSON.stringify([lines, fields]);
       if (pending.current?.key !== key) pending.current = { key, ids: lines.map(() => crypto.randomUUID()) };
       const ids = pending.current.ids;
@@ -179,7 +187,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
         { onConflict: "id", ignoreDuplicates: true }));
       const count = lines.length === 1 ? "Task" : `${lines.length} tasks`;
       const message = date ? `${count} scheduled for ${whenLabel({ ...when, due_time: null })}`
-        : `${count === "Task" ? "Saved" : `Saved ${count}`} to ${when.someday ? "Someday" : "Inbox"}`;
+        : when.someday ? `${count === "Task" ? "Saved" : `Saved ${count}`} to Someday` : `${count === "Task" ? "Saved" : `Saved ${count}`}, no date yet`;
       if (!ok) return; // The draft stays as it was; the error shows in the panel.
       const savedIds = pending.current?.ids ?? [];
       pending.current = null;
@@ -189,12 +197,13 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
       setNotesKey((k) => k + 1);
       setWhen(INBOX_WHEN);
       setAreaId(null);
+      setProjectId(null);
       setMust(false);
       setControl(null);
       onSaved(message);
       onClose();
       // Saved without an area: Helm files it now (Undo in the toast).
-      if (!areaId && savedIds.length) void fileAreas(savedIds);
+      if (!fields.area_id && savedIds.length) void fileAreas(savedIds);
     } finally {
       setSaving(false);
     }
@@ -204,7 +213,13 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   const scheduleLabel = whenLabel(when) ?? "Schedule";
   const saveLabel = saving ? "Saving…"
     : lines.length > 1 ? `Save ${lines.length} tasks`
-    : date ? "Schedule" : when.someday ? "Save to Someday" : "Save to Inbox";
+    : date ? `Save · ${whenLabel({ ...when, due_time: null })}` : when.someday ? "Save to Someday" : "Save";
+
+  const t = today();
+  const quick: [string, When][] = [
+    ["Today", onDate(t)], ["Tomorrow", onDate(addDays(t, 1))],
+    ["This week", inWeek(weekStart(t))], ["Next week", inWeek(nextMonday(t))], ["No date", INBOX_WHEN],
+  ];
 
   if (!open) return null;
   return (
@@ -240,7 +255,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
               placeholder="Capture anything…"
               className="w-full resize-y rounded-[var(--radius-card)] border border-line bg-white p-3 text-base leading-relaxed text-navy outline-none placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
-            <p id="capture-hint" className="px-1 pt-1 text-xs text-muted">One task per line. Saved to your Inbox unless you schedule it.</p>
+            <p id="capture-hint" className="px-1 pt-1 text-xs text-muted">One task per line. Pick when below.</p>
             {dictationShown && (
               <p className="flex items-center gap-1.5 px-1 text-xs text-muted">
                 <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
@@ -265,7 +280,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
             <div className="flex flex-wrap items-center gap-2">
               <button ref={voiceRef} type="button" onClick={() => void toggleVoice()} disabled={saving || reading || voice === "transcribing" || voice === "cleaning"}
                 aria-label={voice === "recording" ? "Stop recording" : "Start voice recording"}
-                className={`${tool} ${voice === "recording" ? "border-danger bg-danger-bg text-danger" : voice === "transcribing" || voice === "cleaning" ? working : ""}`}>
+                className={`${toolBase} ${voice === "recording" ? "border-danger bg-danger-bg text-danger" : voice === "transcribing" || voice === "cleaning" ? working : "border-primary bg-primary text-white hover:bg-primary-hover"}`}>
                 {voice === "recording" ? <Square className="size-4 fill-current" aria-hidden="true" />
                   : voice === "transcribing" || voice === "cleaning" ? <HelmWheel className="size-4" /> : <Mic className="size-4" aria-hidden="true" />}
                 {voice === "recording" ? `Stop · 0:${String(recordSecs).padStart(2, "0")}` : voice === "transcribing" ? "Transcribing…" : voice === "cleaning" ? "Cleaning up…" : "Voice"}
@@ -285,10 +300,30 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
             {lines.length > 1 && notes && <p className="mt-1 text-xs text-muted">Notes are added to each task.</p>}
           </div>
 
+          <div role="group" aria-labelledby="capture-when" className="space-y-1.5">
+            <p id="capture-when" className="text-[11px] font-bold uppercase tracking-wider text-muted">When?</p>
+            <div className="flex flex-wrap gap-1.5">
+              {quick.map(([label, value]) => {
+                const on = !control && sameWhen(when, value);
+                return (
+                  <button key={label} type="button" aria-pressed={on} onClick={() => { setWhen(value); setControl(null); }}
+                    className="min-h-10 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-semibold text-navy hover:bg-surface-muted aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:text-primary-hover">
+                    {label}
+                  </button>
+                );
+              })}
+              <button type="button" aria-pressed={control === "schedule" || (!!date && !quick.some(([, v]) => sameWhen(when, v)))} aria-expanded={control === "schedule"}
+                onClick={() => toggle("schedule")}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-semibold text-navy hover:bg-surface-muted aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:text-primary-hover">
+                <CalendarPlus className="size-4" aria-hidden="true" />{date && !quick.some(([, v]) => sameWhen(when, v)) ? scheduleLabel : "Pick a day"}
+              </button>
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={chip} aria-expanded={control === "schedule"} aria-label={`Schedule: ${scheduleLabel !== "Schedule" ? scheduleLabel : "not scheduled"}`}
-              onClick={() => toggle("schedule")}>
-              <Calendar className="size-4 text-muted" aria-hidden="true" />{scheduleLabel}
+            <button type="button" className={chip} aria-expanded={control === "project"} aria-label={`Project: ${projects.find((p) => p.id === projectId)?.title ?? "none"}`}
+              onClick={() => toggle("project")}>
+              <FolderKanban className="size-4 text-muted" aria-hidden="true" /><span className="max-w-40 truncate">{projects.find((p) => p.id === projectId)?.title ?? "Project"}</span>
             </button>
             <button type="button" className={chip} aria-expanded={control === "area"} aria-label={`Area: ${area?.name ?? "none"}`}
               onClick={() => toggle("area")}>
@@ -302,6 +337,16 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
 
           {control === "schedule" && (
             <SchedulePicker value={when} onPick={(next) => { setWhen(next); setControl(null); }} onTime={setWhen} />
+          )}
+          {control === "project" && (
+            <div role="group" aria-label="Choose project" className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
+              <button type="button" aria-pressed={!projectId} onClick={() => { setProjectId(null); setControl(null); }}
+                className="min-h-10 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium aria-pressed:border-primary aria-pressed:bg-primary-soft">Not in a project</button>
+              {projects.filter((p) => p.status !== "done").map((p) => (
+                <button key={p.id} type="button" aria-pressed={projectId === p.id} onClick={() => { setProjectId(p.id); setControl(null); }}
+                  className="min-h-10 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium aria-pressed:border-primary aria-pressed:bg-primary-soft">{p.title}</button>
+              ))}
+            </div>
           )}
           {control === "area" && (
             <div role="group" aria-label="Choose area" className="flex flex-wrap gap-2">

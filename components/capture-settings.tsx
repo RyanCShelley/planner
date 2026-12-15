@@ -79,7 +79,7 @@ export function CaptureSettings() {
       <div className="max-w-xl">
         <h2 id="capture" className="text-lg font-semibold text-navy">Capture from your watch and Mac</h2>
         <p className="text-[13px] leading-5 text-muted">
-          An Apple Shortcut sends what you say to your Inbox, tidied up the same way as voice capture in Helm.
+          An Apple Shortcut sends what you say to Helm as a task with no date, tidied up the same way as voice capture in Helm.
           It runs from the Action Button on your watch or iPhone, Siri, or a keyboard shortcut on your Mac.
         </p>
       </div>
@@ -87,7 +87,7 @@ export function CaptureSettings() {
       <Card className="space-y-3 p-4">
         <h3 className="text-[15px] font-semibold text-navy">1. Make a capture token</h3>
         <p className="text-[13px] leading-5 text-muted">
-          The token lets the Shortcut add to your Inbox and nothing else. One token is enough: Shortcuts syncs to your watch and Mac through iCloud.
+          The token lets the Shortcut add tasks and nothing else. One token is enough: Shortcuts syncs to your watch and Mac through iCloud.
         </p>
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs font-medium text-muted">
@@ -147,7 +147,7 @@ export function CaptureSettings() {
           <li>Add <b>Get Dictionary Value</b>: Get <b>Value</b> for <b>message</b> in <b>Contents of URL</b>.</li>
           <li>Add <b>Show Result</b> with the <b>Dictionary Value</b>. This is the “Added to Helm” confirmation.</li>
           <li>Tap <b>ⓘ</b> at the bottom and turn on <b>Show on Apple Watch</b>.</li>
-          <li>Run it once on the iPhone to test. Say “Buy milk and call the plumber” and check your Inbox.</li>
+          <li>Run it once on the iPhone to test. Say “Buy milk and call the plumber” and check Helm under Not scheduled yet.</li>
         </ol>
         <p className="text-[13px] leading-5 text-muted">
           The token is saved inside the shortcut, so don’t share the shortcut with anyone. If it’s ever exposed, revoke the token here and paste in a new one.
@@ -202,7 +202,7 @@ function GmailCapture({ origin, token }: { origin: string; token?: string }) {
     <Card className="space-y-3 p-4">
       <h3 id="gmail" className="text-[15px] font-semibold text-navy">4. Gmail: label an email “Helm”</h3>
       <p className="text-[13px] leading-5 text-muted">
-        Give an email the <b>Helm</b> label (on your phone or Mac) and within 5 minutes it’s a task in your Inbox, with a link back to the email.
+        Give an email the <b>Helm</b> label (on your phone or Mac) and within 5 minutes it’s a task in Helm (Not scheduled yet), with a link back to the email.
         A small script in your Gmail account does the sending, so Helm gets no access to your mail. Do this once in each Gmail account.
       </p>
       <ol className="list-decimal space-y-2 pl-5 text-[14px] leading-6 text-navy">
@@ -210,7 +210,7 @@ function GmailCapture({ origin, token }: { origin: string; token?: string }) {
         <li>Signed in to that Gmail account, open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">script.google.com</a> to start a new project. Name it <b>Helm capture</b>.</li>
         <li>Replace the code with the script below, and paste your token where it says <code className="font-mono text-[13px]">PASTE_YOUR_HELM_CAPTURE_TOKEN</code>{token ? " (it’s already filled in with the token you just made)" : ""}. Save.</li>
         <li>Pick <b>setup</b> next to Run and click <b>Run</b>. Allow access when Google asks (it’s your own script reading your own mail).</li>
-        <li>Label an email <b>Helm</b>. It shows up in your Inbox and moves to the <b>Helm/Added</b> label.</li>
+        <li>Label an email <b>Helm</b>. It shows up under Not scheduled yet and moves to the <b>Helm/Added</b> label.</li>
       </ol>
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">

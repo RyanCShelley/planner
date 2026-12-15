@@ -1,11 +1,13 @@
 import type { Goal, Item, Project } from "./types";
 
-// The Tasks page (Teamwork-style): every open task, filtered by when it's due and grouped by project, then part.
+// The Tasks page (Teamwork-style, Ryan 2026-12-15): every open task, filtered by when it's due and grouped by
+// project, then part. There is no Inbox: a task with no date is listed under "No date".
 
-export type TaskFilter = "today" | "week" | "next7" | "overdue" | "all";
+export type TaskFilter = "today" | "tomorrow" | "week" | "next7" | "overdue" | "nodate" | "all";
 
 export const FILTERS: [TaskFilter, string][] = [
-  ["today", "Today"], ["week", "This week"], ["next7", "Next 7 days"], ["overdue", "Overdue"], ["all", "All"],
+  ["today", "Today"], ["tomorrow", "Tomorrow"], ["week", "This week"], ["next7", "Next 7 days"],
+  ["overdue", "Overdue"], ["nodate", "No date"], ["all", "All"],
 ];
 
 const plus = (iso: string, n: number) => {
@@ -14,16 +16,17 @@ const plus = (iso: string, n: number) => {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
 };
 
-/** Open tasks the page lists at all: not done, not parked in Someday or on a project's Maybe shelf, not Inbox captures. */
-export const isListed = (i: Item) =>
-  !i.done_at && !i.someday && !i.maybe && !!(i.project_id || i.goal_id || i.due_date || i.block_id);
+/** Open tasks the page lists at all: not done, not parked in Someday or on a project's Maybe shelf. */
+export const isListed = (i: Item) => !i.done_at && !i.someday && !i.maybe;
 
 /** Does a task match a filter? `monday` is this week's Monday. */
 export function inFilter(i: Item, f: TaskFilter, today: string, monday: string) {
   const due = i.due_date;
   switch (f) {
     case "all": return true;
-    case "today": return due === today;
+    case "today": return !!due && due <= today; // overdue too, as in Teamwork
+    case "tomorrow": return due === plus(today, 1);
+    case "nodate": return !due;
     case "overdue": return !!due && due < today;
     case "week": return !!due && due >= monday && due <= plus(monday, 6);
     case "next7": return !!due && due >= today && due <= plus(today, 6);

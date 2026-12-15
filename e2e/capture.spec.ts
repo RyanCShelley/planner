@@ -30,7 +30,7 @@ test("a capture token adds dictation to the Inbox until it is revoked", async ({
   expect(body.message).toMatch(/^Added to Helm/);
   expect(body.lines.join(" ")).toContain("plumber");
 
-  await page.goto("/inbox");
+  await page.goto("/actions?show=nodate");
   await expect(page.getByText(body.lines[0]).first()).toBeVisible();
   await shot("2-inbox");
 

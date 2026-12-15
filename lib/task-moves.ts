@@ -47,7 +47,7 @@ export const atTime = (date: string, hhmm: string): TaskPatch => ({ due_date: da
 
 /** "Wed, Dec 2 at 2:30pm", "Today", "Inbox". */
 export function describe(patch: TaskPatch) {
-  if ("due_date" in patch && !patch.due_date && !patch.block_id) return patch.someday ? "Someday / Maybe" : "Inbox";
+  if ("due_date" in patch && !patch.due_date && !patch.block_id) return patch.someday ? "Someday / Maybe" : "No date";
   if (!patch.due_date) return "";
   if (patch.due_window) return windowLabel(patch.due_window, patch.due_date);
   const day = dayLabel(patch.due_date);
@@ -57,7 +57,7 @@ export function describe(patch: TaskPatch) {
 /** "Moved to Today"; an undated project action goes back to its project, not the Inbox. */
 function moveMessage(item: Item, patch: TaskPatch) {
   const where = describe(patch);
-  return where === "Inbox" && item.project_id ? "Moved back to its project, no date" : `Moved to ${where}`;
+  return where === "No date" ? "Date removed" : `Moved to ${where}`;
 }
 
 const sameTime = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").slice(0, 5) === (b ?? "").slice(0, 5);
@@ -80,7 +80,7 @@ export function quickMoves(item: Item): { label: string; patch: TaskPatch }[] {
     { label: "Today", patch: onDay(t) },
     { label: "Tomorrow", patch: onDay(addDays(t, 1)) },
     { label: "Next week", patch: onDay(nextMonday(t)) },
-    ...(item.due_date || item.block_id || item.someday ? [{ label: item.project_id ? "No date (stays in project)" : "Back to Inbox", patch: INBOX }] : []),
+    ...(item.due_date || item.block_id || item.someday ? [{ label: "No date", patch: INBOX }] : []),
     ...(isSomeday(item) ? [] : [{ label: "Someday / Maybe", patch: SOMEDAY }]),
   ];
 }

@@ -26,7 +26,7 @@ export default function LoginPage() {
       email: String(f.get("email")),
       password: String(f.get("password")),
     });
-    if (!error) window.location.href = "/inbox";
+    if (!error) window.location.href = "/helm";
   }
 
   return (

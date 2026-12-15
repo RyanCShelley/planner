@@ -3,7 +3,8 @@ import { localToday, makeProject, projectStep, shiftDays, uid } from "./helpers"
 
 // One-off actions go straight into a project, without the Brain Dump and chunking.
 test("add a single action to a project, with and without a date", async ({ page, context }, info) => {
-  const { call, project, goal } = await makeProject(context, uid("Launch the podcast"));
+  const projectName = uid("Launch the podcast");
+  const { call, project, goal } = await makeProject(context, projectName);
   await page.goto(`/projects/${project.id}`);
   await projectStep(page, "Actions");
   await expect(page.getByText("No actions yet. Add one below")).toBeVisible();
@@ -45,8 +46,8 @@ test("add a single action to a project, with and without a date", async ({ page,
   expect(rows[0].due_date).toBeNull();
   expect(rows[1].due_date).toBe(shiftDays(localToday(), 1));
 
-  // The undated one stays on the project page; it is not in the Inbox (Ryan, 2026-12-07).
-  await page.goto("/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox" }).first()).toBeVisible();
-  await expect(page.getByText(plain, { exact: true })).toHaveCount(0);
+  // The undated one is in Tasks > No date, under its project.
+  await page.goto("/actions?show=nodate");
+  await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: projectName }).getByText(plain, { exact: true })).toBeVisible();
 });

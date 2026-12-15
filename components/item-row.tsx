@@ -31,9 +31,15 @@ type RowProps = {
   goal?: Goal;
   /** The role within the area this task serves, shown in the area pill. */
   role?: AreaRole;
+  /** Today's three: task id to its place (1 to 3), shown as a number before the title. */
+  ranks?: Map<string, number>;
+  /** Under a project and part heading (Tasks): the row leaves out the goal and part it would repeat. */
+  inGroup?: boolean;
 };
 
-export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", scheduleIcon: ScheduleIcon, showDate = true, activeId, hideArea, goal, role }: RowProps) {
+export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", scheduleIcon: ScheduleIcon, showDate = true, activeId, hideArea, goal: goalIn, role, ranks, inGroup }: RowProps) {
+  const goal = inGroup ? undefined : goalIn;
+  const rank = ranks?.get(item.id);
   const [busy, setBusy] = useState<"complete" | "schedule" | null>(null);
   const metadataId = useId();
   const itemArea = areas.find((candidate) => candidate.id === item.area_id);
@@ -41,7 +47,8 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
   const active = activeId === item.id;
   const goalArea = goal && areas.find((candidate) => candidate.id === goal.area_id);
   const overdue = !item.done_at && item.due_date && item.due_date < today();
-  const hasMetadata = !!(item.chunk || item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must || item.attachment_count);
+  const chunk = inGroup ? null : item.chunk;
+  const hasMetadata = !!(chunk || item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must || item.attachment_count);
 
   async function act(kind: "complete" | "schedule", action: () => Promise<unknown>) {
     if (busy) return;
@@ -93,6 +100,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
         className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-left md:min-h-10 md:py-1">
         {/* iPhone: details always sit on a second line. Mac: they drop there only when the row is too narrow for the title. */}
         <span className={`line-clamp-2 min-w-[min(100%,12rem)] flex-1 break-words text-sm md:line-clamp-1 ${hasMetadata || goal || area ? "max-md:basis-full" : ""} ${item.done_at ? "text-muted line-through" : "text-text"}`}>
+          {rank && <span title={`Today's three, #${rank}`} className="mr-1.5 inline-grid size-5 place-items-center rounded-full bg-navy align-[1px] text-[11px] font-bold text-white"><span className="sr-only">Today&apos;s three, number </span>{rank}</span>}
           {item.title}{item.must && <span aria-hidden="true" className="ml-1 text-area-amber">★</span>}
         </span>
         {(hasMetadata || goal || area) && <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1">
@@ -109,13 +117,13 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
             {hasMetadata && (
               <span id={metadataId} className="flex min-w-0 items-center gap-2 whitespace-nowrap">
                 {item.must && <span className="sr-only">Must do</span>}
-                {item.chunk && (
-                  <span title={`Chunk: ${item.chunk}`} className="min-w-0 max-w-28 truncate rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-navy">
-                    <span className="sr-only">Chunk: </span>{item.chunk}
+                {chunk && (
+                  <span title={`Chunk: ${chunk}`} className="min-w-0 max-w-28 truncate rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-navy">
+                    <span className="sr-only">Chunk: </span>{chunk}
                   </span>
                 )}
                 {item.done_at && <span>Completed · {dayLabel(toISO(new Date(item.done_at)))}</span>}
-                {showDate && !item.done_at && item.due_date && <span className={overdue ? "font-medium text-danger" : ""}>{item.due_window ? windowLabel(item.due_window, item.due_date) : dayLabel(item.due_date)}</span>}
+                {showDate && !item.done_at && item.due_date && <span className={overdue ? "font-medium text-danger" : "font-medium text-primary"}>{item.due_window ? windowLabel(item.due_window, item.due_date) : dayLabel(item.due_date)}</span>}
                 {!item.done_at && item.due_time && <span className="font-semibold text-primary">{fmtTime(toHours(item.due_time))}</span>}
                 {item.est_min ? <span>{fmtLen(item.est_min)}</span> : null}
                 {item.repeat !== "never" && <span title="Repeats"><span aria-hidden="true">↻</span><span className="sr-only">Repeats</span></span>}
