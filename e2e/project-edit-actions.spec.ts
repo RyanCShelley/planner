@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { makeProject, uid } from "./helpers";
+import { makeProject, projectStep, uid } from "./helpers";
 
 const saved = (page: Page, method = "PATCH") =>
   page.waitForResponse((r) => r.url().includes("/rest/v1/items") && r.request().method() === method && r.ok());
@@ -14,7 +14,8 @@ test("edit project actions and their chunks", async ({ page, context }, info) =>
     { title: staging, chunk: "Build", project_id: project.id, area_id: project.area_id },
   ]);
   await page.goto(`/projects/${project.id}`);
-  const actions = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Massive Action Plan/ }) });
+  await projectStep(page, "Actions");
+  const actions = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Plan the actions/ }) });
   await expect(actions.getByRole("heading", { name: "Build" })).toBeVisible();
 
   // Click a title and edit it in place.
@@ -52,8 +53,8 @@ test("edit project actions and their chunks", async ({ page, context }, info) =>
 
   // Move one action into a brand-new chunk from its menu.
   await actions.getByRole("button", { name: `More for ${extra}` }).click();
-  await page.getByRole("menuitem", { name: /^Move to chunk/ }).click();
-  await page.getByRole("textbox", { name: "New chunk name" }).fill("Docs");
+  await page.getByRole("menuitem", { name: /^Move to part/ }).click();
+  await page.getByRole("textbox", { name: "New part name" }).fill("Docs");
   write = saved(page);
   await page.getByRole("button", { name: "Move", exact: true }).click();
   await write;
@@ -75,6 +76,7 @@ test("edit project actions and their chunks", async ({ page, context }, info) =>
   const spare = uid("Spare action");
   await call("items", { title: spare, chunk: "Docs", project_id: project.id, area_id: project.area_id });
   await page.reload();
+  await projectStep(page, "Actions");
   await actions.getByRole("button", { name: `More for ${spare}` }).click();
   await page.getByRole("menuitem", { name: "Delete action" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();

@@ -12,40 +12,22 @@ async function newProject(page: import("@playwright/test").Page, title: string) 
   return page.url();
 }
 
-test("purpose saves as you type, with no Save button", async ({ page }, info) => {
-  const url = await newProject(page, uid("Autosave"));
-  const why = uid("Because a steady habit beats a burst");
+// Purpose left the project page on 2026-12-15 (Ryan): the deck's why will come from Values + Life Plan.
+test("the project page has no Purpose box or Save button", async ({ page }) => {
+  await newProject(page, uid("No purpose box"));
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
-  await page.getByRole("textbox", { name: "Purpose" }).click();
-  await page.keyboard.type(why);
-  await expect(page.getByText("✓ Saved").first()).toBeVisible();
-  await page.screenshot({ path: `test-results/screens/${info.project.name}-purpose-autosaved.png` });
-
-  await page.goto("/projects");
-  await page.goto(url);
-  await expect(page.getByRole("textbox", { name: "Purpose" })).toContainText(why);
-
-  // The Projects card previews the purpose as plain text, never raw HTML.
-  await page.goto("/projects");
-  const card = page.getByText(why);
-  await expect(card).toBeVisible();
-  await expect(card).not.toContainText("<p>");
-  await page.screenshot({ path: `test-results/screens/${info.project.name}-projects-purpose-preview.png` });
+  await expect(page.getByRole("heading", { name: "Purpose" })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Purpose" })).toHaveCount(0);
 });
 
-test("leaving the page right after typing keeps the purpose and title", async ({ page, context }) => {
+test("leaving the page right after typing keeps the title", async ({ page, context }) => {
   const url = await newProject(page, uid("Leave fast"));
   const id = new URL(url).pathname.split("/").pop()!;
-  const why = uid("Typed and left at once");
   const title = uid("Renamed then left");
   await page.getByLabel("Project title").fill(title);
-  await page.getByRole("textbox", { name: "Purpose" }).click();
-  await page.keyboard.type(why);
   await page.getByRole("link", { name: /All Projects/ }).click(); // before the typing pause would save
   await page.waitForURL("**/projects");
 
   const call = await rest(context);
-  await expect
-    .poll(async () => (await call<{ purpose: string; title: string }>(`projects?id=eq.${id}&select=purpose,title`))[0])
-    .toMatchObject({ title, purpose: expect.stringContaining(why) });
+  await expect.poll(async () => (await call<{ title: string }>(`projects?id=eq.${id}&select=title`))[0]).toMatchObject({ title });
 });
