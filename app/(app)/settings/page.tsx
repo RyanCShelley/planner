@@ -12,7 +12,7 @@ import {
 } from "@/lib/data";
 import { CaptureSettings } from "@/components/capture-settings";
 import { ClaudeSettings } from "@/components/claude-settings";
-import { WorkBriefSettings } from "@/components/work-brief-settings";
+import { TeamworkSettings } from "@/components/teamwork-settings";
 import { refreshTriageProfile } from "@/lib/integrations";
 import { beforeAfter, type Acceptance } from "@/lib/triage-stats";
 import type { HelmContext, TriageProfile } from "@/lib/types";
@@ -21,15 +21,15 @@ const MIN_DECISIONS = 10; // PROFILE_MIN_DECISIONS in api/index.py
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-type Tab = "instructions" | "context" | "rules" | "capture" | "brief" | "claude";
-const TABS = [["instructions", "Instructions"], ["context", "Context"], ["rules", "Filing rules"], ["capture", "Capture"], ["brief", "Work brief"], ["claude", "Claude"]] as const;
+type Tab = "instructions" | "context" | "rules" | "capture" | "teamwork" | "claude";
+const TABS = [["instructions", "Instructions"], ["context", "Context"], ["rules", "Filing rules"], ["capture", "Capture"], ["teamwork", "Teamwork"], ["claude", "Claude"]] as const;
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<Tab>("instructions");
   // /settings#rules (the Inbox banner) opens Filing rules.
   useEffect(() => {
     const h = window.location.hash.slice(1);
-    if (h === "rules" || h === "context" || h === "instructions" || h === "capture" || h === "brief" || h === "claude") setTab(h);
+    if (h === "rules" || h === "context" || h === "instructions" || h === "capture" || h === "teamwork" || h === "claude") setTab(h);
   }, []);
   // On iPhone the section row scrolls; keep the open section in view.
   useEffect(() => {
@@ -56,7 +56,7 @@ export default function SettingsPage() {
       {tab === "context" && <ContextDocs />}
       {tab === "rules" && <FilingRules />}
       {tab === "capture" && <CaptureSettings />}
-      {tab === "brief" && <WorkBriefSettings />}
+      {tab === "teamwork" && <TeamworkSettings />}
       {tab === "claude" && <ClaudeSettings />}
     </div>
   );

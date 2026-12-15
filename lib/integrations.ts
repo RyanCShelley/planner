@@ -331,9 +331,3 @@ export async function connectTeamwork(site: string, apiKey: string): Promise<{ s
   return body;
 }
 
-/** Make (or remake) today's work brief now. */
-export async function makeWorkBrief(): Promise<void> {
-  const res = await fetch("/api/teamwork/brief", { method: "POST", headers: await authHeaders() });
-  const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(typeof body?.detail === "string" ? body.detail : "Helm couldn't make the brief. Try again.");
-}
