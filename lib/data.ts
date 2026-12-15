@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, Note, HelmContext, Project, ScheduleRule, UserSettings, TeamworkConnection } from "./types";
+import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, Note, HelmContext, Project, ScheduleRule, UserSettings, TeamworkConnection, PlannedTeamwork } from "./types";
 
 export const db = () => createClient();
 
@@ -424,3 +424,8 @@ export function useCheckins(from: string) {
 /** Write part of a day's check-in, making the row if it isn't there yet. */
 export const saveCheckin = (day: string, patch: Partial<Omit<DayCheckin, "id" | "day">>) =>
   mutate(db().from("day_checkins").upsert({ day, ...patch }, { onConflict: "user_id,day" }));
+
+export function usePlannedTeamwork() {
+  const { rows } = useTable<PlannedTeamwork>("planned_teamwork", () => db().from("planned_teamwork").select("*"));
+  return rows ?? [];
+}

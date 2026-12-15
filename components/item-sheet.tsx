@@ -5,7 +5,7 @@ import { useId, useRef, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
 import { makeDiscipline } from "@/lib/disciplines";
-import { completeItem, convertItemToNote, db, goalHref, mutate, pickForDay, undoItemCompletion, unpick, useAreaRoles, useBlocks, useDayPicks, useGoals, useProjects } from "@/lib/data";
+import { completeItem, convertItemToNote, db, goalHref, mutate, pickForDay, undoItemCompletion, unpick, useAreaRoles, useBlocks, useDayPicks, useGoals, useProjects, useTeamworkConnection } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
 import { fmtLen, PARTS } from "@/lib/blocks";
 import { SchedulePicker } from "./schedule-picker";
@@ -15,7 +15,8 @@ import { useMobileDialog } from "./use-mobile-dialog";
 import { AttachButton, AttachmentList, useAttachUpload } from "./attachments";
 import { removeItemFiles, useAttachments } from "@/lib/attachments";
 import { AreaIcon } from "@/lib/icons";
-import { CalendarDays, Ellipsis, Flag, Flame, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Shapes, Target, Timer, Trash2, UserRound, X } from "lucide-react";
+import { SendToTeamwork } from "./send-to-teamwork";
+import { CalendarDays, Ellipsis, Flag, Flame, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Send, Shapes, Target, Timer, Trash2, UserRound, X } from "lucide-react";
 
 const field = "min-h-10 min-w-0 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 py-1.5 text-sm outline-none focus:border-primary";
 const label = "mb-1 block text-xs font-medium text-muted";
@@ -28,7 +29,7 @@ export function ItemSheet({ item, areas, onClose }: {
   return item ? <TaskEditor key={item.id} item={item} areas={areas} onClose={onClose} /> : null;
 }
 
-type Panel = "plan" | "duration" | "repeat" | "area" | "role" | "project" | "slot" | "more" | null;
+type Panel = "plan" | "duration" | "repeat" | "area" | "role" | "project" | "slot" | "teamwork" | "more" | null;
 
 const chip = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-xs font-medium transition-colors";
 const chipOff = "border-line bg-white text-muted hover:text-navy hover:border-line-strong";
@@ -65,6 +66,9 @@ function TaskEditor({ item, areas, onClose }: {
   const { attachments, urls } = useAttachments(item.id);
   const files = useAttachUpload(item.id);
   const [dropping, setDropping] = useState(false);
+  const teamwork = useTeamworkConnection().settings;
+  // Send to Teamwork moves the task there; a task with files stays in Helm (Teamwork would lose them).
+  const canSend = !!teamwork && !d.done_at && !attachments.length;
 
   // A role belongs to the task's area; linking a goal brings the goal's role when none is set.
   function fitRole(next: Item, prev: Item): Item {
@@ -263,6 +267,11 @@ function TaskEditor({ item, areas, onClose }: {
               </label>
             </div>
           )}
+          {panel === "teamwork" && canSend && (
+            <div className={panelBox}>
+              <SendToTeamwork item={{ ...d, title }} onSent={onClose} onCancel={() => setPanel(null)} />
+            </div>
+          )}
           {panel === "more" && (
             <div className={panelBox + " space-y-2"}>
               <div className="flex flex-wrap gap-1.5">
@@ -314,6 +323,12 @@ function TaskEditor({ item, areas, onClose }: {
                 <FolderKanban className="size-3.5" aria-hidden="true" />
                 {project && <span className="max-w-28 truncate">{project.title}</span>}
               </ChipButton>
+              {canSend && (
+                <ChipButton active={panel === "teamwork"} onClick={() => toggle("teamwork")} label="Send to Teamwork">
+                  <Send className="size-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Teamwork</span>
+                </ChipButton>
+              )}
               <AttachButton count={attachments.length} onFiles={(picked) => void files.add(picked)} className={`${chip} ${attachments.length ? chipOn : chipOff}`} />
               <ChipButton active={panel === "more"} onClick={() => toggle("more")} label="More actions">
                 <Ellipsis className="size-3.5" aria-hidden="true" />

@@ -292,3 +292,42 @@ export async function draftDeck(): Promise<DeckDraft> {
   }
   return (await res.json()) as DeckDraft;
 }
+
+// --- Teamwork: this week's commitments (read only) and Send to Teamwork -------------------------------------
+export type TeamworkTask = {
+  id: number; name: string; due: string | null; overdue: boolean; project_id: string | null; project: string;
+  tasklist: string | null; est_min: number | null; url: string;
+};
+export type TeamworkRef = { id: string; name: string };
+
+async function teamworkJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, { ...init, headers: { ...(await authHeaders()), ...(init?.body ? { "Content-Type": "application/json" } : {}) } });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(typeof body?.detail === "string" ? body.detail : "Helm couldn't reach Teamwork. Try again.");
+  return body as T;
+}
+
+export const teamworkWeek = (start: string) =>
+  teamworkJson<{ site: string; tasks: TeamworkTask[] }>(`/api/teamwork/week?start=${start}`);
+export const teamworkProjects = () => teamworkJson<{ projects: TeamworkRef[] }>("/api/teamwork/projects").then((r) => r.projects);
+export const teamworkTasklists = (projectId: string) =>
+  teamworkJson<{ tasklists: TeamworkRef[] }>(`/api/teamwork/projects/${projectId}/tasklists`).then((r) => r.tasklists);
+/** Makes the task in Teamwork (assigned to Ryan) and removes it from Helm. */
+export const sendToTeamwork = (itemId: string, tasklistId: string, dueDate: string | null) =>
+  teamworkJson<{ task_id: string; url: string; removed: boolean }>("/api/teamwork/send", {
+    method: "POST", body: JSON.stringify({ item_id: itemId, tasklist_id: tasklistId, due_date: dueDate }),
+  });
+
+/** Plan the week, Batch: Helm proposes a heading and Work/Personal for each loose item. Saves nothing. */
+export async function aiBatch(ids: string[], headings: string[]): Promise<{ id: string; heading: string; work: boolean }[]> {
+  const res = await fetch("/api/ai/batch", {
+    method: "POST", headers: { ...(await authHeaders()), "Content-Type": "application/json" }, body: JSON.stringify({ ids, headings }),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = typeof body?.detail === "string" ? body.detail : "Helm couldn't group these. Try again.";
+    showError(detail);
+    throw new Error(detail);
+  }
+  return body.items;
+}

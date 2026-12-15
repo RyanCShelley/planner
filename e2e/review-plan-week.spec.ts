@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { localToday, mondayOf, rest, shiftDays, uid } from "./helpers";
 
-// Weekly Review step 10: plan next week on the shared calendar. Click the calendar and pick an area to make a
+// Weekly Review step 11 (Personal & launch): plan next week's personal work on the shared calendar. Click the calendar and pick an area to make a
 // slot, drag pile tasks into the slot or onto a time, and drag them back to the pile. iPhone: hold, then drag.
 const nextMon = () => shiftDays(mondayOf(localToday()), 7);
 const toast = (page: Page, text: string | RegExp) => page.getByRole("status").filter({ hasText: text });
@@ -19,7 +19,7 @@ async function setup(page: Page) {
   await call("items", { title: a, area_id: family.id, est_min: 30 });
   await call("items", { title: b, area_id: family.id, est_min: 45 });
   await page.goto("/review");
-  await page.getByRole("button", { name: /Chunk & Calendar/ }).click();
+  await page.getByRole("button", { name: /Personal & launch/ }).click();
   await expect(pileTask(page, a)).toBeVisible();
   return { a, b, call };
 }
@@ -89,10 +89,8 @@ test.describe("Mac: plan the week by drag", () => {
     await expect(pileTask(page, b)).toBeVisible();
     await page.screenshot({ path: "test-results/screens/mac-plan-5-week.png" });
 
-    // Step 11 shows the same week, read-only list gone.
-    await page.getByRole("button", { name: /Full Week & Launch/ }).click();
-    await expect(page.locator(`[data-day="${tue}"] [data-block]`).filter({ hasText: "Family" })).toBeVisible();
-    await expect(page.locator("[data-pile]")).toHaveCount(0);
+    // The launch button finishes the review.
+    await expect(page.getByRole("link", { name: /Set Week in Motion/ })).toBeVisible();
     await noErrors(page);
   });
 });

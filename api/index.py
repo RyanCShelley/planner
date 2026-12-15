@@ -19,12 +19,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Annotated
+from uuid import UUID
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
 import jwt
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Path, Query, Request, UploadFile
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -1387,6 +1388,61 @@ def parse_deck(raw: str, value_names: list[str]) -> dict:
     return {"cards": cards[:DECK_MAX_CARDS], "values": [{"name": n, "looks_like": line} for n, line in values.items()]}
 
 
+
+# --- Plan the week: Batch ------------------------------------------------------
+# Like his paper: loose items grouped under short headings (Comms, Admin, $, Dev Projects, Read), no dates.
+# Helm proposes a heading and Work/Personal for each; he drags to fix. Nothing is saved here.
+
+BATCH_MAX = 80
+BATCH_SYSTEM = (
+    "You batch a person's loose to-dos the way they do on paper: short headings with similar items under them, "
+    "so they can be done together. Reuse the headings they already use when an item fits; otherwise make a new "
+    "short heading (1-3 words, e.g. Comms, Admin, $, Dev Projects, Read, Errands, Home). Use 3 to 7 headings. "
+    "Also mark each item work=true when it is for their job at the marketing agency (clients, proposals, team, "
+    "agency admin) and work=false for personal life (family, church, home, money, health, reading). "
+    'Answer with JSON only: {"items": [{"id": "...", "heading": "...", "work": true}]} with every id given.'
+)
+
+
+class BatchAsk(BaseModel):
+    ids: Annotated[list[UUID], Field(min_length=1, max_length=BATCH_MAX)]
+    headings: Annotated[list[Annotated[str, Field(max_length=40)]], Field(max_length=30)] = []
+
+
+def parse_batch(raw: str, ids: set[str]) -> list[dict]:
+    data = _json(raw)
+    rows = data.get("items", []) if isinstance(data, dict) else []
+    out, seen = [], set()
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        rid, heading = str(r.get("id") or ""), _clean(r.get("heading"), 40)
+        if rid in ids and rid not in seen and heading:
+            seen.add(rid)
+            out.append({"id": rid, "heading": heading, "work": r.get("work") is True})
+    return out
+
+
+@app.post("/api/ai/batch")
+def ai_batch(payload: BatchAsk, token: str = Depends(ai_token)) -> dict:
+    ids = [str(i) for i in payload.ids]
+    with rest(token) as c:
+        r = c.get("/items", params={"id": f"in.({','.join(ids)})", "select": "id,title", "done_at": "is.null"})
+        items = r.json() if r.is_success else []
+        guidance = user_guidance(c)
+    if not items:
+        raise HTTPException(404, "Those items aren't in Helm any more.")
+    lines = "\n".join(f"- {i['id']}: {i['title']}" for i in items)
+    used = ", ".join(h.strip() for h in payload.headings if h.strip()) or "(none yet)"
+    raw = _call_llm("chunk", system=with_guidance(BATCH_SYSTEM, guidance),
+                    user_content=f"Headings I already use: {used}\n\nLoose items:\n{lines}", max_tokens=2500)
+    out = parse_batch(raw, {i["id"] for i in items})
+    if not out:
+        logger.warning("Batch answer unusable: %s", raw[:300])
+        raise HTTPException(502, "Helm couldn't group these. Try again.")
+    return {"items": out}
+
+
 @app.post("/api/ai/deck/draft")
 def ai_deck_draft(token: str = Depends(ai_token)) -> dict:
     with rest(token) as c:
@@ -1925,6 +1981,170 @@ def teamwork_connect(payload: TeamworkConnectPayload, token: str = Depends(curre
         logger.warning("work brief settings save failed %s: %s", r.status_code, r.text[:200])
         raise HTTPException(502, "Helm couldn't save the Teamwork connection. Try again.")
     return {"site": site, "name": me["name"]}
+
+
+# --- Teamwork: this week's commitments, and Send to Teamwork -------------------
+# Plan the week reads the tasks assigned to Ryan (read only). Send to Teamwork makes one task in a task list
+# he picks, assigned to him, then removes it from Helm (Ryan, 2026-12-15: work lives in Teamwork).
+
+TW_TASK_FIELDS = "id,name,dueDate,startDate,status,priority,tasklistId,estimateMinutes"
+
+
+def _included(body: dict, kind: str) -> dict:
+    """v3 'included' section as {id: record}."""
+    return {str(k): v for k, v in ((body.get("included") or {}).get(kind) or {}).items()}
+
+
+def _rel_id(value) -> str | None:
+    """A v3 relationship ({id, type}) or a bare id, as a string."""
+    if isinstance(value, dict):
+        value = value.get("id")
+    return str(value) if value not in (None, "") else None
+
+
+def teamwork_creds(user_id: str) -> dict:
+    with service_rest("Reading the Teamwork connection") as c:
+        r = c.get("/work_brief_settings", params={"user_id": f"eq.{user_id}", "select": "site,api_key,teamwork_user_id"})
+    rows = r.json() if r.is_success else []
+    if not rows:
+        raise HTTPException(409, "Connect Teamwork first in Settings > Teamwork.")
+    return rows[0]
+
+
+def teamwork_post(site: str, api_key: str, path: str, body: dict) -> dict:
+    try:
+        r = httpx.post(f"https://{site}{path}", json=body, auth=(api_key, "x"), timeout=20,
+                       headers={"Accept": "application/json"})
+    except httpx.HTTPError as e:
+        raise TeamworkError("Helm couldn't reach Teamwork. Try again.") from e
+    if r.status_code in (401, 403):
+        raise TeamworkError("Teamwork didn't accept the API key. Paste a new one in Settings > Teamwork.")
+    if not r.is_success:
+        logger.warning("teamwork post %s failed %s: %s", path, r.status_code, r.text[:200])
+        raise TeamworkError(f"Teamwork answered {r.status_code}. Nothing was sent.")
+    return r.json() if r.content else {}
+
+
+def week_tasks(body: dict, site: str, today: date) -> list[dict]:
+    """Teamwork tasks as plan rows: project, list, due, estimate, overdue."""
+    projects = _included(body, "projects")
+    tasklists = _included(body, "tasklists")
+    out = []
+    for t in body.get("tasks") or []:
+        due = (t.get("dueDate") or "")[:10] or None
+        tl = tasklists.get(_rel_id(t.get("tasklist")) or _rel_id(t.get("tasklistId")) or "") or {}
+        pid = _rel_id(tl.get("project")) or _rel_id(tl.get("projectId"))
+        est = t.get("estimateMinutes")
+        out.append({
+            "id": t["id"], "name": t.get("name") or "(untitled)", "due": due,
+            "overdue": bool(due) and date.fromisoformat(due) < today,
+            "project_id": pid, "project": (projects.get(pid or "") or {}).get("name") or "No project",
+            "tasklist": tl.get("name"), "est_min": est if isinstance(est, int) and est > 0 else None,
+            "url": f"https://{site}/app/tasks/{t['id']}",
+        })
+    return sorted(out, key=lambda r: (r["project"], r["due"] or "9999", r["name"]))
+
+
+@app.get("/api/teamwork/week")
+def teamwork_week(start: str, token: str = Depends(current_token)) -> dict:
+    """Ryan's Teamwork tasks due in the 7 days from `start`, plus anything overdue. Read only."""
+    user_id = verify_claims(token)["sub"]
+    try:
+        first = date.fromisoformat(start)
+    except ValueError as e:
+        raise HTTPException(422, "start must be YYYY-MM-DD") from e
+    tw = teamwork_creds(user_id)
+    params = {"responsiblePartyIds": tw["teamwork_user_id"], "include": "projects,tasklists", "pageSize": 250,
+              "fields[tasks]": TW_TASK_FIELDS, "fields[projects]": "id,name",
+              "fields[tasklists]": "id,name,projectId", "orderBy": "duedate"}
+    try:
+        week = teamwork_get(tw["site"], tw["api_key"], "/projects/api/v3/tasks.json", {
+            **params, "dueAfter": (first - timedelta(days=1)).isoformat(), "dueBefore": (first + timedelta(days=7)).isoformat()})
+        overdue = teamwork_get(tw["site"], tw["api_key"], "/projects/api/v3/tasks.json", {**params, "taskFilter": "overdue"})
+    except TeamworkError as e:
+        raise HTTPException(502, str(e)) from e
+    merged: dict = {"tasks": [], "included": {"projects": {}, "tasklists": {}}}
+    seen = set()
+    for body in (overdue, week):
+        for t in body.get("tasks") or []:
+            due = (t.get("dueDate") or "")[:10]
+            if t["id"] in seen or (body is week and due and not (first <= date.fromisoformat(due) < first + timedelta(days=7))):
+                continue
+            seen.add(t["id"])
+            merged["tasks"].append(t)
+        for kind in ("projects", "tasklists"):
+            merged["included"][kind].update((body.get("included") or {}).get(kind) or {})
+    today = datetime.now(TZ).date()
+    return {"site": tw["site"], "tasks": week_tasks(merged, tw["site"], today)}
+
+
+@app.get("/api/teamwork/projects")
+def teamwork_projects(token: str = Depends(current_token)) -> dict:
+    """Active Teamwork projects, by name, for Send to Teamwork."""
+    tw = teamwork_creds(verify_claims(token)["sub"])
+    try:
+        body = teamwork_get(tw["site"], tw["api_key"], "/projects/api/v3/projects.json",
+                            {"status": "active", "pageSize": 500, "orderBy": "name", "fields[projects]": "id,name"})
+    except TeamworkError as e:
+        raise HTTPException(502, str(e)) from e
+    return {"projects": [{"id": str(p["id"]), "name": p.get("name") or "(untitled)"} for p in body.get("projects") or []]}
+
+
+@app.get("/api/teamwork/projects/{project_id}/tasklists")
+def teamwork_tasklists(project_id: Annotated[str, Path(pattern=r"^\d{1,12}$")], token: str = Depends(current_token)) -> dict:
+    tw = teamwork_creds(verify_claims(token)["sub"])
+    try:
+        body = teamwork_get(tw["site"], tw["api_key"], f"/projects/api/v3/projects/{project_id}/tasklists.json",
+                            {"pageSize": 500, "fields[tasklists]": "id,name"})
+    except TeamworkError as e:
+        raise HTTPException(502, str(e)) from e
+    return {"tasklists": [{"id": str(t["id"]), "name": t.get("name") or "(untitled)"} for t in body.get("tasklists") or []]}
+
+
+class SendToTeamworkPayload(BaseModel):
+    item_id: UUID
+    tasklist_id: Annotated[str, Field(pattern=r"^\d{1,12}$")]
+    due_date: date | None = None
+
+
+def teamwork_description(notes: str | None) -> str:
+    """Helm notes are HTML; Teamwork's plain description keeps the text and the links."""
+    if not notes:
+        return ""
+    text = re.sub(r'<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>', r"\2 (\1)", notes, flags=re.S | re.I)
+    text = re.sub(r"<(br|/p|/li|/h\d)[^>]*>", "\n", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html_lib.unescape(text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()[:10000]
+
+
+@app.post("/api/teamwork/send")
+def send_to_teamwork(payload: SendToTeamworkPayload, token: str = Depends(current_token)) -> dict:
+    """Make the task in Teamwork (assigned to Ryan), then remove it from Helm. If Teamwork fails, Helm keeps it."""
+    tw = teamwork_creds(verify_claims(token)["sub"])
+    c = rest(token)
+    r = c.get("/items", params={"id": f"eq.{payload.item_id}", "select": "id,title,notes,est_min,due_date"})
+    rows = r.json() if r.is_success else []
+    if not rows:
+        raise HTTPException(404, "That task isn't in Helm any more.")
+    item = rows[0]
+    due = payload.due_date or (date.fromisoformat(item["due_date"]) if item.get("due_date") else None)
+    todo = {"content": item["title"][:250], "description": teamwork_description(item.get("notes")),
+            "responsible-party-id": str(tw["teamwork_user_id"])}
+    if due:
+        todo["due-date"] = due.strftime("%Y%m%d")
+    if item.get("est_min"):
+        todo["estimated-minutes"] = int(item["est_min"])
+    try:
+        made = teamwork_post(tw["site"], tw["api_key"], f"/tasklists/{payload.tasklist_id}/tasks.json", {"todo-item": todo})
+    except TeamworkError as e:
+        raise HTTPException(502, str(e)) from e
+    task_id = str(made.get("id") or "")
+    gone = c.delete("/items", params={"id": f"eq.{payload.item_id}"})
+    if not gone.is_success:
+        logger.warning("sent to teamwork but delete failed %s", gone.status_code)
+    return {"task_id": task_id, "url": f"https://{tw['site']}/app/tasks/{task_id}" if task_id else f"https://{tw['site']}/app/home",
+            "removed": gone.is_success}
 
 
 # --- Helm MCP server (Claude reads and changes Helm) ---------------------------
