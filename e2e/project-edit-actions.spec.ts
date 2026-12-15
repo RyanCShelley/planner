@@ -47,7 +47,8 @@ test("edit project actions and their chunks", async ({ page, context }, info) =>
   await actions.getByRole("button", { name: `More for ${renamed}` }).click();
   await expect(page.getByRole("menuitem", { name: /^Edit title/ })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /^Milestone/ })).toHaveCount(0);
-  await actions.getByRole("button", { name: `More for ${renamed}` }).click();
+  await page.mouse.click(4, 4); // the menu's backdrop closes it
+  await expect(page.getByRole("menuitem", { name: /^Edit title/ })).toHaveCount(0);
 
   // Move one action into a brand-new chunk from its menu.
   await actions.getByRole("button", { name: `More for ${extra}` }).click();

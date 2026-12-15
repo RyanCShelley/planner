@@ -33,7 +33,7 @@ test("Process Inbox parks a task in Someday / Maybe, which leaves the Inbox and 
 
   // Someday lists only the parked task, not the rest of the unscheduled Inbox.
   await page.getByRole("button", { name: /Someday \/ Maybe/ }).click();
-  await expect(page.getByRole("heading", { name: /9\. Someday/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /7\. Someday/ })).toBeVisible();
   await expect(page.getByText(park, { exact: true })).toBeVisible();
   await expect(page.getByText(plain, { exact: true })).toHaveCount(0);
   await expect(page.getByText(plan, { exact: true })).toHaveCount(0);
