@@ -17,7 +17,7 @@ async function groupingWaiting(page: Page, context: BrowserContext) {
   const call = await rest(context);
   await call("items", [{ title: uid("Renew passport") }, { title: uid("Call the bank") }]);
   await page.goto("/review?step=7");
-  await page.getByRole("button", { name: "Group the loose ones" }).click();
+  await page.getByRole("button", { name: "Group with Helm" }).click();
   const busy = page.getByRole("button", { name: "Grouping…" });
   await expect(busy).toBeDisabled();
   await expect(busy.locator("[data-helm-working]")).toHaveCount(1);
@@ -32,7 +32,7 @@ test("Batch turns the wheel inside the button while Helm groups", async ({ page,
   await page.screenshot({ path: `test-results/screens/${info.project.name}-helm-working.png` });
   ai.release();
   await expect(busy).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Group the loose ones" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Group with Helm" })).toBeVisible();
 });
 
 test.describe("reduced motion", () => {

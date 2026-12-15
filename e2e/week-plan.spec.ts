@@ -22,7 +22,7 @@ test("plan the week: capture, batch, Teamwork, time blocks, client work and Send
   const call = await rest(context);
   const [{ user_id }] = await call<{ user_id: string }>("areas?select=user_id&limit=1");
   const mon = shiftDays(mondayOf(localToday()), 7);
-  // Earlier specs leave loose items; park them so this spec's are easy to find.
+  // Earlier specs leave ungrouped items; park them so this spec's are easy to find.
   await call("items?done_at=is.null&due_date=is.null", { someday: true }, "PATCH");
   await call(`blocks?date=gte.${mon}&date=lte.${shiftDays(mon, 6)}`, {}, "DELETE");
   expect((await sb("work_brief_settings?on_conflict=user_id", { method: "POST", body: JSON.stringify({
@@ -44,9 +44,10 @@ test("plan the week: capture, batch, Teamwork, time blocks, client work and Send
     await page.goto("/review?step=6");
     const [mark, mom, reg] = [uid("Reply to Mark re Caliber SOW"), uid("Call Mom about Christmas"), uid("Renew car registration")];
     await page.getByRole("textbox", { name: "Brain dump, one per line" }).fill([mark, mom, reg].join("\n"));
-    await page.getByRole("button", { name: "Add 3 to Loose" }).click();
-    const loose = page.getByRole("region", { name: "Loose" });
-    await expect(page.getByText(reg, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Add 3 to Inbox" }).click();
+    const loose = page.getByRole("region", { name: "Not grouped yet" });
+    await expect(page.getByRole("textbox", { name: "Brain dump, one per line" })).toHaveValue("");
+    await expect(page.getByText(/already in your Inbox\. You'll group them next\./)).toBeVisible();
     await shot("1-capture");
 
     // 7. Batch: Helm proposes headings and Work/Personal; he moves one himself.
@@ -56,7 +57,7 @@ test("plan the week: capture, batch, Teamwork, time blocks, client work and Send
       { id: id(mark), heading: "Comms", work: true }, { id: id(mom), heading: "Comms", work: false }, { id: id(reg), heading: "Admin", work: false },
     ] } }));
     await step(page, "Batch");
-    await page.getByRole("button", { name: "Group the loose ones" }).click();
+    await page.getByRole("button", { name: "Group with Helm" }).click();
     const comms = page.getByRole("region", { name: "Comms" });
     await expect(comms.getByText(mark)).toBeVisible();
     await expect(comms.getByRole("button", { name: `${mark}: Work` })).toBeVisible();

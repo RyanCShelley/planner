@@ -52,7 +52,7 @@ function WorkTag({ item }: { item: Item }) {
 }
 
 // --- 6. Capture -------------------------------------------------------------------------------------------
-export function CaptureStep({ loose }: { loose: Item[] }) {
+export function CaptureStep({ inbox }: { inbox: Item[] }) {
   const [text, setText] = useState("");
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
   async function add() {
@@ -75,18 +75,13 @@ export function CaptureStep({ loose }: { loose: Item[] }) {
           </button>
           <button type="button" disabled={!lines.length} onClick={() => void add()}
             className="h-10 rounded-lg border border-[var(--line)] px-4 text-sm font-semibold text-[var(--navy)] disabled:opacity-40">
-            Add {lines.length || ""} to Loose
+            Add {lines.length || ""} to Inbox
           </button>
         </div>
       </div>
-      <div className={card}>
-        <h3 className={h3}>Loose <span className="font-medium text-[var(--muted)]">{loose.length}</span></h3>
-        {loose.length === 0 ? <p className={`mt-1 ${sub}`}>Nothing loose.</p> : (
-          <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
-            {loose.map((i) => <li key={i.id} className="truncate rounded-lg border border-[var(--line)] px-3 py-2 text-sm">{i.title}</li>)}
-          </ul>
-        )}
-      </div>
+      <p className={sub}>
+        {inbox.length === 0 ? "Your Inbox is empty." : `${inbox.length} ${inbox.length === 1 ? "thing is" : "things are"} already in your Inbox. You'll group ${inbox.length === 1 ? "it" : "them"} next.`}
+      </p>
     </div>
   );
 }
@@ -125,11 +120,11 @@ export function BatchStep({ items }: { items: Item[] }) {
   const column = (heading: string | null, list: Item[]) => {
     const key = heading ?? "";
     return (
-      <section key={key || "loose"} aria-label={heading ?? "Loose"}
+      <section key={key || "loose"} aria-label={heading ?? "Not grouped yet"}
         onDragOver={(e) => { e.preventDefault(); setOver(key); }} onDragLeave={() => setOver(null)}
         onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData("text/helm-item"); if (id) moveTo(id, heading); }}
         className={`w-full shrink-0 rounded-2xl border bg-white p-3 sm:w-56 ${over === key ? "border-dashed border-[var(--primary)] bg-[var(--primary-soft)]" : "border-[var(--line)]"}`}>
-        <h3 className="mb-1 flex items-center justify-between text-sm font-bold text-[var(--navy)]">{heading ?? "Loose"}
+        <h3 className="mb-1 flex items-center justify-between text-sm font-bold text-[var(--navy)]">{heading ?? "Not grouped yet"}
           <span className="rounded bg-[var(--surface-muted)] px-1.5 text-[11px] font-semibold text-[var(--muted)]">{list.length}</span></h3>
         {list.map((i) => (
           <div key={i.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/helm-item", i.id)}
@@ -137,7 +132,7 @@ export function BatchStep({ items }: { items: Item[] }) {
             <div className="flex items-start gap-2"><span className="min-w-0 flex-1">{i.title}</span><WorkTag item={i} /></div>
             <select value={i.chunk ?? ""} onChange={(e) => moveTo(i.id, e.target.value || null)} aria-label={`Heading for ${i.title}`}
               className="mt-1 w-full bg-transparent text-xs text-[var(--muted)] sm:hidden">
-              <option value="">Loose</option>
+              <option value="">Not grouped</option>
               {headings.map((h) => <option key={h} value={h}>{h}</option>)}
             </select>
           </div>
@@ -156,7 +151,7 @@ export function BatchStep({ items }: { items: Item[] }) {
         </div>
         <button type="button" onClick={() => void group()} disabled={busy || !loose.length}
           className={`inline-flex h-10 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-white ${busy ? HELM_BUSY : "disabled:opacity-40"}`}>
-          {busy ? <><HelmWheel /> Grouping…</> : <><Sparkles className="size-4" aria-hidden="true" />Group the loose ones</>}
+          {busy ? <><HelmWheel /> Grouping…</> : <><Sparkles className="size-4" aria-hidden="true" />Group with Helm</>}
         </button>
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">

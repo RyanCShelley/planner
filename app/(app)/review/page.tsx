@@ -348,7 +348,7 @@ export default function ReviewPage() {
             </div>
           )}
 
-          {step === 6 && <CaptureStep loose={inboxItems.filter((i) => !i.chunk?.trim())} />}
+          {step === 6 && <CaptureStep inbox={inboxItems.filter((i) => !i.chunk?.trim())} />}
           {step === 7 && <BatchStep items={openItems} />}
           {step === 8 && <TeamworkStep tw={tw} />}
           {step === 9 && <TimeBlocksStep weekStart={nextMon} meetings={weekMeetings} tw={tw} workItems={workItems} areas={areas} />}
