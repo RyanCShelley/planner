@@ -85,19 +85,6 @@ export function whenLabel(when: When, blocks: Block[] = []) {
   return `${dayLabel(when.due_date)}${when.due_time ? ` · ${fmtTime(toHours(when.due_time))}` : ""}`;
 }
 
-// --- ASAP: the next Focus Slot today that hasn't ended ---------------------------------------------
-
-const blockStart = (b: Block) => (b.start_time ? toHours(b.start_time) : PARTS.find((p) => p.id === b.part_of_day)!.from);
-const blockEnd = (b: Block) => (b.start_time ? toHours(b.start_time) + b.length_min / 60 : PARTS.find((p) => p.id === b.part_of_day)!.to);
-
-export function nextSlot(blocks: Block[], now = new Date()) {
-  const t = today();
-  const hour = now.getHours() + now.getMinutes() / 60;
-  return blocks
-    .filter((b) => b.date === t && blockEnd(b) > hour)
-    .sort((a, b) => blockStart(a) - blockStart(b))[0] ?? null;
-}
-
 export const slotTime = (b: Block) => (b.start_time ? fmtTime(toHours(b.start_time)) : PARTS.find((p) => p.id === b.part_of_day)!.label);
 
 // --- Type-ahead -------------------------------------------------------------------------------------

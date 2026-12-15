@@ -18,9 +18,11 @@ test("a new project starts with its goal, and the Goal box edits it", async ({ p
   expect((await saved).ok()).toBe(true);
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Project goal" })).toHaveValue(outcome);
-  // Milestones and the weekly rhythm belong to that goal and show here.
-  await expect(page.getByRole("status", { name: "Pace" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Weekly rhythm" })).toBeVisible();
+  // Milestones and the weekly rhythm were taken off the project page on 2026-12-15.
+  await expect(page.getByRole("status", { name: "Pace" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Weekly rhythm" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Capture & chunk/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Sort & sequence/ })).toHaveCount(0);
   await page.screenshot({ path: `test-results/screens/${info.project.name}-project-goal.png`, fullPage: true });
 
   // The project card shows the goal.

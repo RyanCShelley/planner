@@ -4,15 +4,12 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { RichText } from "@/components/rich-text";
-import { db, mutate, useAreas, useGoals, useItems, useMilestones, useProjects } from "@/lib/data";
-import { Milestones, WeeklyRhythm } from "@/components/goal-progress";
+import { db, mutate, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
 import { EditText } from "@/components/plan-ui";
 import { RoleSelect } from "@/components/role-ui";
 import { AddProjectAction } from "@/components/add-project-action";
-import { BrainDumpPlanner } from "@/components/brain-dump-planner";
 import { ProjectActionGroups } from "@/components/project-actions";
 import { CoachShareDialog } from "@/components/coach-share";
-import { ArrowDownUp, PencilLine } from "lucide-react";
 import type { Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
 
@@ -22,13 +19,11 @@ export default function ProjectPage() {
   const { areas } = useAreas();
   const { projects, loading } = useProjects();
   const { goals } = useGoals();
-  const { items: allItems, loading: itemsLoading } = useItems({ open: false });
+  const { items: allItems } = useItems({ open: false });
 
   const project = projects.find((x) => x.id === id);
   // Every project has exactly one goal (made with the project); it is what the Goal box edits.
   const goal = goals.find((g) => g.project_id === id);
-  const { milestones: allMilestones } = useMilestones(goal?.id);
-  const milestones = useMemo(() => allMilestones.filter((m) => m.goal_id === goal?.id), [allMilestones, goal?.id]);
 
   const [title, setTitle] = useState("");
   const [purpose, setPurpose] = useState("");
@@ -37,8 +32,6 @@ export default function ProjectPage() {
   const [deleting, setDeleting] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
-  // The brain dump opens on its own for a project with no actions yet; otherwise it waits behind its button.
-  const [capturing, setCapturing] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!project) return;
@@ -46,15 +39,6 @@ export default function ProjectPage() {
     setPurpose(project.purpose ?? "");
     setLoadedId(project.id);
   }, [project?.id]);
-
-  const paceOwner = goal && {
-    goalId: goal.id,
-    noun: "project" as const,
-    // The goal follows the project's dates; a project without a start date is paced from its creation.
-    start: project?.start_date ?? goal.start_date,
-    target: project?.finish_date ?? null,
-    weeklyTarget: goal.weekly_target,
-  };
 
   // Purpose and title save as you type, and when you leave the page; there is no Save button to forget.
   const purposeSave = useAutosave(purpose, project && loadedId === project.id ? (project.purpose ?? "") : undefined, async (v) => {
@@ -71,22 +55,6 @@ export default function ProjectPage() {
   const doneCount = projectItems.filter((i) => i.done_at).length;
   const totalCount = projectItems.length;
   const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
-  const openCount = projectItems.filter((i) => !i.done_at && !i.maybe).length;
-  const showCapture = !!capturing;
-  // Decide once, when the actions first load, so saving a brain dump doesn't fold the planner away.
-  useEffect(() => {
-    if (capturing === null && !itemsLoading) setCapturing(totalCount === 0);
-  }, [capturing, itemsLoading, totalCount]);
-
-  const loadByDate = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const item of allItems) {
-      if (!item.done_at && item.due_date) {
-        map[item.due_date] = (map[item.due_date] ?? 0) + 1;
-      }
-    }
-    return map;
-  }, [allItems]);
 
   if (!project) {
     return loading ? null : (
@@ -227,54 +195,21 @@ export default function ProjectPage() {
         />}
       </section>
 
-      {/* M: Massive Action Plan, in order of operations once sequenced. Capture & chunk sits behind a button. */}
+      {/* M: Massive Action Plan, in order of operations. */}
       <section aria-labelledby="rpm-plan" className={rpmCard}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className={rpmDot}>M</span>
             <h2 id="rpm-plan" className={rpmLabel}>Massive Action Plan ({totalCount})</h2>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setCapturing((v) => !v)} aria-expanded={showCapture}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--line)] px-3 text-xs font-semibold text-[var(--navy)] hover:border-[var(--primary)]">
-              <PencilLine className="size-3.5" aria-hidden="true" /> Capture &amp; chunk
-            </button>
-            {openCount > 1 && (
-              <Link href={`/projects/${project.id}/sequence`}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3 text-xs font-semibold text-white">
-                <ArrowDownUp className="size-3.5" aria-hidden="true" /> Sort &amp; sequence
-              </Link>
-            )}
-          </div>
         </div>
-        {showCapture && (
-          <div className="mb-4">
-            <BrainDumpPlanner
-              project={project}
-              loadByDate={loadByDate}
-              onScheduled={() => {
-                setSavedMsg("Scheduled");
-                setTimeout(() => setSavedMsg(null), 2000);
-              }}
-            />
-          </div>
-        )}
         {projectItems.length === 0 ? (
-          <p className="text-xs text-[var(--muted)]">No actions yet. Add one below, or use Capture &amp; chunk for a batch.</p>
+          <p className="text-xs text-[var(--muted)]">No actions yet. Add one below.</p>
         ) : (
-          <ProjectActionGroups project={project} items={projectItems} milestones={milestones} />
+          <ProjectActionGroups project={project} items={projectItems} milestones={[]} />
         )}
         <AddProjectAction project={project} />
       </section>
-
-      {/* Tracking: milestones and weekly rhythm, at the bottom. */}
-      {paceOwner && (
-        <div className="space-y-6 rounded-xl border border-[var(--line)] bg-white p-5">
-          <Milestones owner={paceOwner} actions={itemsLoading ? undefined : projectItems}
-            actionOwner={{ area_id: project.area_id, project_id: project.id }} />
-          <WeeklyRhythm owner={paceOwner} />
-        </div>
-      )}
 
       <div className="border-t border-[var(--line)] pt-4 text-xs">
         {!deleting ? (

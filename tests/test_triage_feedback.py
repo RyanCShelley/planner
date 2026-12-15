@@ -1,10 +1,7 @@
 from api.index import (
     FEEDBACK_MAX,
-    PROFILE_MIN_DECISIONS,
-    parse_rules,
     past_decisions,
     profile_block,
-    profile_due,
     select_examples,
     similar_decisions,
 )
@@ -61,20 +58,3 @@ def test_profile_block_skips_blanks_and_is_empty_without_rules():
     text = profile_block(["Church music emails → task · Faith · Sunday Music · 15 min", "  "])
     assert text.splitlines()[1] == "- Church music emails → task · Faith · Sunday Music · 15 min"
     assert len(text.splitlines()) == 2
-
-
-def test_parse_rules_cleans_dedupes_and_rejects_garbage():
-    assert parse_rules("not json") == []
-    assert parse_rules('{"nope": 1}') == []
-    raw = '```json\n{"rules": ["A  →  Faith", "a → faith", "", "B → Family"]}\n```'
-    assert parse_rules(raw) == ["A → Faith", "B → Family"]
-
-
-def test_profile_due_needs_enough_and_newer_decisions():
-    times = [f"2026-12-0{d}T10:00:00Z" for d in range(1, 10)]
-    assert PROFILE_MIN_DECISIONS == 10
-    assert not profile_due(times, None)  # 9 decisions
-    times.append("2026-12-09T12:00:00Z")
-    assert profile_due(times, None)
-    assert not profile_due(times, "2026-12-10T00:00:00Z")
-    assert profile_due(times, "2026-12-09T11:00:00Z")

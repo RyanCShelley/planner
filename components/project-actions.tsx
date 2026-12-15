@@ -113,9 +113,11 @@ export function ActionRow({ item, milestones, chunks, show, step, waitsOn, upNex
                 <button role="menuitem" type="button" className={menuItem} onClick={() => open("date")}>
                   Date <span className="text-xs text-[var(--muted)]">{date ?? "None"} ›</span>
                 </button>
-                <button role="menuitem" type="button" className={menuItem} onClick={() => open("milestone")}>
-                  Milestone <span className="truncate text-xs text-[var(--muted)]">{milestone?.title ?? "None"} ›</span>
-                </button>
+                {milestones.length > 0 && (
+                  <button role="menuitem" type="button" className={menuItem} onClick={() => open("milestone")}>
+                    Milestone <span className="truncate text-xs text-[var(--muted)]">{milestone?.title ?? "None"} ›</span>
+                  </button>
+                )}
                 <button role="menuitem" type="button" className={menuItem} onClick={() => open("chunk")}>
                   Move to chunk <span className="truncate text-xs text-[var(--muted)]">{item.chunk ?? "None"} ›</span>
                 </button>

@@ -1,23 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { RefreshCw, Unplug } from "lucide-react";
+import { Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { changed, disconnectTeamwork, setWorkBriefEnabled, showError, useWorkBriefSettings } from "@/lib/data";
-import { connectTeamwork, makeWorkBrief } from "@/lib/integrations";
+import { changed, disconnectTeamwork, showError, useTeamworkConnection } from "@/lib/data";
+import { connectTeamwork } from "@/lib/integrations";
 
 const input = "h-9 rounded-[var(--radius-control)] border border-line bg-white px-3 text-base text-navy md:text-[14px]";
 
-/** Settings → Work brief: connect Teamwork (read-only), the weekday on/off switch, and Disconnect. */
-export function WorkBriefSettings() {
-  const { settings, loading } = useWorkBriefSettings();
+/** Settings → Teamwork: connect a Teamwork API key (kept on the server) and Disconnect. */
+export function TeamworkSettings() {
+  const { settings, loading } = useTeamworkConnection();
   const [site, setSite] = useState("smamarketing.teamwork.com");
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
-  const [making, setMaking] = useState(false);
-  const [made, setMade] = useState(false);
-
   async function connect(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -32,27 +29,12 @@ export function WorkBriefSettings() {
     }
   }
 
-  async function makeNow() {
-    setMaking(true);
-    setMade(false);
-    try {
-      await makeWorkBrief();
-      setMade(true);
-      changed();
-    } catch (err) {
-      showError(err instanceof Error ? err.message : "Helm couldn't make the brief.");
-    } finally {
-      setMaking(false);
-    }
-  }
-
   return (
-    <section aria-labelledby="work-brief" className="space-y-4">
+    <section aria-labelledby="teamwork" className="space-y-4">
       <div className="max-w-xl">
-        <h2 id="work-brief" className="text-lg font-semibold text-navy">Work brief from Teamwork</h2>
+        <h2 id="teamwork" className="text-lg font-semibold text-navy">Teamwork</h2>
         <p className="text-[13px] leading-5 text-muted">
-          Monday to Friday at 6:30 AM, Helm reads your Teamwork tasks (overdue, due today, next 7 days) and any comments or
-          messages that @mention you, and puts a short brief on Today. Helm only reads Teamwork. It never changes anything there.
+          SMA work lives in Teamwork. Connect it here so Helm can send work tasks there. Helm keeps the key on the server.
         </p>
       </div>
 
@@ -68,24 +50,6 @@ export function WorkBriefSettings() {
             </Button>
           </div>
 
-          <label className="flex cursor-pointer items-center gap-3 rounded-[var(--radius-card)] border border-line p-3">
-            <input type="checkbox" role="switch" checked={settings.enabled} aria-label="Weekday morning brief"
-              onChange={async (e) => { if (await setWorkBriefEnabled(settings.user_id, e.target.checked)) changed(); }}
-              className="size-5 shrink-0 accent-[var(--primary)]" />
-            <span className="min-w-0 flex-1 text-sm">
-              <span className="block font-medium text-navy">Weekday morning brief</span>
-              <span className="block text-xs text-muted">
-                {settings.enabled ? "On: Monday to Friday at 6:30 AM ET." : "Off: no briefs until you switch it back on (handy for vacations)."}
-              </span>
-            </span>
-          </label>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={makeNow} disabled={making}>
-              <RefreshCw className={`size-4 ${making ? "animate-spin" : ""}`} aria-hidden="true" />{making ? "Reading Teamwork…" : "Make today’s brief now"}
-            </Button>
-            {made && <span role="status" className="text-[13px] text-success">Done. It’s on Today.</span>}
-          </div>
         </Card>
       ) : (
         <Card className="space-y-3 p-4">

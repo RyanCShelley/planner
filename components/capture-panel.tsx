@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { db, mutate, useAreas } from "@/lib/data";
 import { cleanDictation, extractImageList, transcribeAudio } from "@/lib/integrations";
 import { fileAreas } from "@/lib/auto-area";
-import { usePathname, useRouter } from "next/navigation";
 import { Calendar, Camera, Mic, Sparkles, Square, Star, X } from "lucide-react";
 import { AreaBadge } from "./area-badge";
 import { buttonClass } from "./ui/button";
@@ -14,15 +13,8 @@ import { INBOX_WHEN, whenLabel, type When } from "@/lib/when";
 import { useMobileDialog } from "./use-mobile-dialog";
 import { HELM_BUSY, HelmWheel } from "./ui/helm-working";
 
-export const ORGANIZE_EVENT = "helm:organize";
-
 export type CaptureMode = "text" | "voice" | "photo";
-type SaveAs = "task" | "note" | "idea" | "quote";
 type Control = "schedule" | "area" | "priority" | null;
-
-function escapeHtml(text: string) {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
 
 /** One reviewed, nonblank line per task. List markers from photos and pastes are dropped. */
 export function draftLines(text: string) {
@@ -50,8 +42,6 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   onSaved: (message: string) => void;
 }) {
   const { areas } = useAreas();
-  const router = useRouter();
-  const pathname = usePathname();
   const [text, setText] = useState("");
   // The last dictation, cleaned and raw, so the person can switch back to exactly what they said.
   const [dictation, setDictation] = useState<{ clean: string; raw: string; showing: "clean" | "raw" } | null>(null);
@@ -61,7 +51,6 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   const date = when.due_date;
   const [areaId, setAreaId] = useState<string | null>(null);
   const [must, setMust] = useState(false);
-  const [saveAs, setSaveAs] = useState<SaveAs>("task");
   const [control, setControl] = useState<Control>(null);
   const [saving, setSaving] = useState(false);
   const [voice, setVoice] = useState<"idle" | "recording" | "transcribing" | "cleaning">("idle");
@@ -99,7 +88,6 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
 
   const lines = draftLines(text);
   const area = areas.find((candidate) => candidate.id === areaId) ?? null;
-  const toNotes = saveAs === "note" || saveAs === "quote";
   const busy = saving || voice !== "idle" || reading;
 
   function append(more: string[]) {
@@ -178,30 +166,20 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
     }
   }
 
-  async function save(event?: React.FormEvent, organize = false) {
+  async function save(event?: React.FormEvent) {
     event?.preventDefault();
     if (!lines.length || busy) return;
     setSaving(true);
     try {
-      let ok: boolean;
-      let message: string;
-      if (toNotes) {
-        const title = lines[0].slice(0, 80);
-        const rest = lines.slice(1).map((line) => `<p>${escapeHtml(line)}</p>`).join("");
-        const body = rest + (notes || "") || `<p>${escapeHtml(lines[0])}</p>`;
-        ok = await mutate(db().from("notes").insert({ title, body, kind: saveAs, area_id: areaId }));
-        message = saveAs === "quote" ? "Saved quote to Notes" : "Saved to Notes";
-      } else {
-        const fields = { notes: notes || null, area_id: areaId, must, ...when };
-        const key = JSON.stringify([lines, fields]);
-        if (pending.current?.key !== key) pending.current = { key, ids: lines.map(() => crypto.randomUUID()) };
-        const ids = pending.current.ids;
-        ok = await mutate(db().from("items").upsert(lines.map((title, index) => ({ id: ids[index], title, ...fields })),
-          { onConflict: "id", ignoreDuplicates: true }));
-        const count = lines.length === 1 ? "Task" : `${lines.length} tasks`;
-        message = date ? `${count} scheduled for ${whenLabel({ ...when, due_time: null })}`
-          : `${count === "Task" ? "Saved" : `Saved ${count}`} to ${when.someday ? "Someday" : "Inbox"}`;
-      }
+      const fields = { notes: notes || null, area_id: areaId, must, ...when };
+      const key = JSON.stringify([lines, fields]);
+      if (pending.current?.key !== key) pending.current = { key, ids: lines.map(() => crypto.randomUUID()) };
+      const ids = pending.current.ids;
+      const ok = await mutate(db().from("items").upsert(lines.map((title, index) => ({ id: ids[index], title, ...fields })),
+        { onConflict: "id", ignoreDuplicates: true }));
+      const count = lines.length === 1 ? "Task" : `${lines.length} tasks`;
+      const message = date ? `${count} scheduled for ${whenLabel({ ...when, due_time: null })}`
+        : `${count === "Task" ? "Saved" : `Saved ${count}`} to ${when.someday ? "Someday" : "Inbox"}`;
       if (!ok) return; // The draft stays as it was; the error shows in the panel.
       const savedIds = pending.current?.ids ?? [];
       pending.current = null;
@@ -212,17 +190,11 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
       setWhen(INBOX_WHEN);
       setAreaId(null);
       setMust(false);
-      setSaveAs("task");
       setControl(null);
-      onSaved(organize ? `${message}. Helm is organizing…` : message);
+      onSaved(message);
       onClose();
-      // Saved without an area and not sent to Organize: Helm files it now (Undo in the toast).
-      if (!toNotes && !organize && !areaId && savedIds.length) void fileAreas(savedIds);
-      if (organize && savedIds.length) {
-        // Already on the Inbox: tell it directly. Anywhere else: open it with the ids to organize.
-        if (pathname === "/inbox") window.dispatchEvent(new CustomEvent(ORGANIZE_EVENT, { detail: savedIds }));
-        else router.push(`/inbox?organize=${savedIds.join(",")}`);
-      }
+      // Saved without an area: Helm files it now (Undo in the toast).
+      if (!areaId && savedIds.length) void fileAreas(savedIds);
     } finally {
       setSaving(false);
     }
@@ -231,7 +203,6 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   const toggle = (next: Exclude<Control, null>) => setControl((current) => (current === next ? null : next));
   const scheduleLabel = whenLabel(when) ?? "Schedule";
   const saveLabel = saving ? "Saving…"
-    : toNotes ? "Save to Notes"
     : lines.length > 1 ? `Save ${lines.length} tasks`
     : date ? "Schedule" : when.someday ? "Save to Someday" : "Save to Inbox";
 
@@ -283,12 +254,10 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
 
           {lines.length > 1 && (
             <div aria-live="polite" className="rounded-[var(--radius-card)] border border-line bg-surface-muted p-3">
-              <p className="text-sm font-semibold">{toNotes ? "Saves as one note" : `${lines.length} tasks will be saved`}</p>
-              {!toNotes && (
-                <ol aria-label="Tasks to save" className="mt-1 list-decimal space-y-0.5 pl-5 text-sm">
-                  {lines.map((line, index) => <li key={index} className="break-words">{line}</li>)}
-                </ol>
-              )}
+              <p className="text-sm font-semibold">{lines.length} tasks will be saved</p>
+              <ol aria-label="Tasks to save" className="mt-1 list-decimal space-y-0.5 pl-5 text-sm">
+                {lines.map((line, index) => <li key={index} className="break-words">{line}</li>)}
+              </ol>
             </div>
           )}
 
@@ -313,29 +282,25 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
 
           <div className="rounded-[var(--radius-card)] border border-line bg-white p-3">
             <RichText key={notesKey} value={notes} onChange={setNotes} label="Notes and links" placeholder="Notes or links (optional)" minimal />
-            {!toNotes && lines.length > 1 && notes && <p className="mt-1 text-xs text-muted">Notes are added to each task.</p>}
+            {lines.length > 1 && notes && <p className="mt-1 text-xs text-muted">Notes are added to each task.</p>}
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {!toNotes && (
-              <button type="button" className={chip} aria-expanded={control === "schedule"} aria-label={`Schedule: ${scheduleLabel !== "Schedule" ? scheduleLabel : "not scheduled"}`}
-                onClick={() => toggle("schedule")}>
-                <Calendar className="size-4 text-muted" aria-hidden="true" />{scheduleLabel}
-              </button>
-            )}
+            <button type="button" className={chip} aria-expanded={control === "schedule"} aria-label={`Schedule: ${scheduleLabel !== "Schedule" ? scheduleLabel : "not scheduled"}`}
+              onClick={() => toggle("schedule")}>
+              <Calendar className="size-4 text-muted" aria-hidden="true" />{scheduleLabel}
+            </button>
             <button type="button" className={chip} aria-expanded={control === "area"} aria-label={`Area: ${area?.name ?? "none"}`}
               onClick={() => toggle("area")}>
               {area ? <AreaBadge area={area} size="md" /> : <>Area</>}
             </button>
-            {!toNotes && (
-              <button type="button" className={chip} aria-expanded={control === "priority"} aria-label={`Priority: ${must ? "Must do" : "normal"}`}
-                onClick={() => toggle("priority")}>
-                <Star className={`size-4 ${must ? "fill-[var(--brand-sunlight)] text-[var(--sun-strong)]" : "text-muted"}`} aria-hidden="true" />{must ? "Must do" : "Priority"}
-              </button>
-            )}
+            <button type="button" className={chip} aria-expanded={control === "priority"} aria-label={`Priority: ${must ? "Must do" : "normal"}`}
+              onClick={() => toggle("priority")}>
+              <Star className={`size-4 ${must ? "fill-[var(--brand-sunlight)] text-[var(--sun-strong)]" : "text-muted"}`} aria-hidden="true" />{must ? "Must do" : "Priority"}
+            </button>
           </div>
 
-          {control === "schedule" && !toNotes && (
+          {control === "schedule" && (
             <SchedulePicker value={when} onPick={(next) => { setWhen(next); setControl(null); }} onTime={setWhen} />
           )}
           {control === "area" && (
@@ -351,7 +316,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
               ))}
             </div>
           )}
-          {control === "priority" && !toNotes && (
+          {control === "priority" && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={must} onChange={(event) => setMust(event.target.checked)} className="size-5 accent-accent" />
               Must do
@@ -361,26 +326,9 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
         <footer className="shrink-0 space-y-2 border-t border-line bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-5">
           {error && <p role="alert" className="text-sm text-danger">{error} Your draft is still here; try again.</p>}
           <div className="flex items-center gap-2">
-            <label className="flex min-h-11 shrink-0 items-center gap-1.5 text-sm text-muted">
-              <span className="sr-only">Save as</span>
-              <select value={saveAs} onChange={(event) => setSaveAs(event.target.value as SaveAs)}
-                className="min-h-11 rounded-[var(--radius-control)] border border-line bg-white px-2 text-base text-navy md:min-h-10 md:text-sm">
-                <option value="task">Task</option>
-                <option value="idea">Idea</option>
-                <option value="note">Note</option>
-                <option value="quote">Quote</option>
-              </select>
-            </label>
-            {!toNotes && !date && !when.someday && (
-              <button type="button" disabled={busy || !lines.length} onClick={() => void save(undefined, true)}
-                title="Save to Inbox, then let Helm suggest an area and project for each task"
-                className={buttonClass("secondary", "lg", "shrink-0 px-3")}>
-                <Sparkles className="size-4 text-primary" aria-hidden="true" />Organize
-              </button>
-            )}
             <button type="submit" disabled={busy || !lines.length}
               aria-label={saveLabel} className={buttonClass("primary", "lg", "min-w-0 flex-1 px-3")}>
-              <span className="truncate md:hidden">{!saving && !toNotes && lines.length > 1 ? `Save ${lines.length}` : saveLabel}</span>
+              <span className="truncate md:hidden">{!saving && lines.length > 1 ? `Save ${lines.length}` : saveLabel}</span>
               <span className="hidden truncate md:inline">{saveLabel}</span>
             </button>
           </div>

@@ -7,13 +7,12 @@ import { CompletedTasks, ItemList } from "@/components/item-row";
 import { ItemSheet } from "@/components/item-sheet";
 import { GroupToggle, useGroupMode } from "@/components/area-badge";
 import { TodaySummary } from "@/components/today-summary";
-import { WorkBrief } from "@/components/work-brief";
 import { DaySwitcher, dayHeading } from "@/components/day-switcher";
 import { Segmented } from "@/components/ui/segmented";
-import { Moon, Plus, Sparkles, Sun } from "lucide-react";
+import { Moon, Plus, Sun } from "lucide-react";
 import { CloseDay, dropOutOfThree, TodayThree } from "@/components/today-three";
 import { TodayDisciplines } from "@/components/disciplines";
-import { db, mutate, openAskHelm, useAreas, useDayPicks, useItems } from "@/lib/data";
+import { db, mutate, useAreas, useDayPicks, useItems } from "@/lib/data";
 import { addTasks } from "@/lib/auto-area";
 import { nextMonday, today } from "@/lib/dates";
 import { isInbox, moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
@@ -102,7 +101,6 @@ export default function TodayPage() {
         <div className="space-y-4 px-4 pb-2 pt-5 md:px-6 lg:pt-6">
           <TodaySummary inboxCount={inboxCount} openToday={todayAll.length} overdue={overdueAll.length} dateLabel={fmtFullDate(t)}
             title={<DaySwitcher day={day} onChange={setDay} busyDays={busyDays} />} showStats={isToday} />
-          {isToday && <WorkBrief day={day} />}
           {!isToday && (
             <p className="text-sm text-muted" aria-live="polite">
               {fmtFullDate(day)} · {dayItems.length ? `${dayItems.length} open ${dayItems.length === 1 ? "task" : "tasks"}${fmtTotalMin(dayItems) ? ` · ${fmtTotalMin(dayItems)}` : ""}` : "nothing open"}
@@ -131,11 +129,7 @@ export default function TodayPage() {
           </form>
 
           <div className="space-y-5">
-            {isToday && <div className="flex flex-wrap items-center justify-between gap-2">
-              {overdueAll.length + todayAll.length > 0 ? (
-                <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-sm font-medium text-primary hover:bg-primary-soft lg:invisible"
-                  onClick={() => openAskHelm("Help me plan my tasks for today.")}><Sparkles className="size-4" aria-hidden="true" />Plan today with Helm</button>
-              ) : <span />}
+            {isToday && <div className="flex flex-wrap items-center justify-end gap-2">
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setClosing(true)}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-sm font-medium text-primary hover:bg-primary-soft">

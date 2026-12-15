@@ -115,27 +115,6 @@ export async function askHelm(question: string): Promise<string> {
   return data.answer;
 }
 
-export type TriageSuggestion = {
-  id?: string;
-  type: "task" | "note" | "project";
-  area: string;
-  project: string | null;
-  /** A standalone goal's name, when the task serves one instead of a project. */
-  goal?: string | null;
-  est_min?: number;
-  reason: string;
-};
-
-export async function suggestTriage(text: string): Promise<TriageSuggestion> {
-  const res = await fetch("/api/ai/triage-suggest", {
-    method: "POST",
-    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
 /** Tidy a raw dictation into clean capture lines. Returns null when the cleanup call fails (the caller keeps the raw text). */
 export async function cleanDictation(text: string): Promise<string[] | null> {
   try {
@@ -152,30 +131,6 @@ export async function cleanDictation(text: string): Promise<string[] | null> {
   }
 }
 
-export async function triageBatch(items: { id: string; title: string }[]): Promise<TriageSuggestion[]> {
-  const res = await fetch("/api/ai/triage-batch", {
-    method: "POST",
-    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-    body: JSON.stringify({ items }),
-  });
-  if (!res.ok) {
-    const msg = await res.text();
-    showError(msg || "Batch organize failed.");
-    throw new Error(msg);
-  }
-  const data = (await res.json()) as { suggestions: TriageSuggestion[] };
-  return data.suggestions ?? [];
-}
-
-/** Ask Helm to redraft its filing rules from logged decisions. The result is a draft the person reviews. */
-export async function refreshTriageProfile(): Promise<void> {
-  const res = await fetch("/api/ai/triage-profile/refresh", { method: "POST", headers: await authHeaders() });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(typeof body?.detail === "string" ? body.detail : "Helm couldn't refresh its rules. Try again.");
-  }
-}
-
 /** Make a capture token for the Apple Shortcut. The token comes back this once; Helm keeps only its hash. */
 export async function createCaptureToken(label: string): Promise<{ id: string; label: string; token: string }> {
   const res = await fetch("/api/capture/tokens", {
@@ -186,51 +141,6 @@ export async function createCaptureToken(label: string): Promise<{ id: string; l
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(typeof body?.detail === "string" ? body.detail : "Helm couldn't make a capture token. Try again.");
   return body;
-}
-
-/** Max brain-dump length the chunk endpoint accepts (matches MAX_TEXT in api/index.py). */
-export const CHUNK_MAX_CHARS = 4000;
-
-/** One action Helm worked out of a brain dump, with a plain definition and where it came from. */
-export type ChunkAction = { title: string; detail: string; from: string; added: boolean; est_min: number | null };
-
-export async function chunkProject(
-  projectTitle: string,
-  text: string,
-): Promise<{ chunks: { title: string; why?: string; items: ChunkAction[] }[] }> {
-  const res = await fetch("/api/ai/chunk", {
-    method: "POST",
-    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-    body: JSON.stringify({ project_title: projectTitle, text }),
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    const detail = typeof body?.detail === "string" ? body.detail : null;
-    throw new Error(detail ?? "Helm couldn't chunk that. Try again.");
-  }
-  return res.json();
-}
-
-/** Helm's proposed order of operations for a project's open actions. Nothing is saved until approved. */
-export type SequencePlan = {
-  take: string;
-  order_note: string;
-  verdicts: { id: string; maybe: boolean; why: string }[];
-  chunks: { name: string; why: string; ids: string[] }[];
-  waits: { id: string; on: string }[];
-};
-
-export async function sequenceProject(projectId: string): Promise<SequencePlan> {
-  const res = await fetch("/api/ai/sequence", {
-    method: "POST",
-    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-    body: JSON.stringify({ project_id: projectId }),
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(typeof body?.detail === "string" ? body.detail : "Helm couldn't sequence that. Try again.");
-  }
-  return res.json();
 }
 
 export async function transcribeAudio(blob: Blob, filename = "capture.webm"): Promise<string> {
@@ -331,9 +241,3 @@ export async function connectTeamwork(site: string, apiKey: string): Promise<{ s
   return body;
 }
 
-/** Make (or remake) today's work brief now. */
-export async function makeWorkBrief(): Promise<void> {
-  const res = await fetch("/api/teamwork/brief", { method: "POST", headers: await authHeaders() });
-  const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(typeof body?.detail === "string" ? body.detail : "Helm couldn't make the brief. Try again.");
-}

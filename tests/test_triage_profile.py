@@ -76,36 +76,3 @@ def test_organize_context_uses_only_approved_rules_and_puts_similar_decisions_fi
 
 def test_organize_context_without_rules_or_history_is_empty():
     assert api.triage_context(FakeDB([]), ["anything"]) == ""
-
-
-def test_distill_needs_enough_decisions():
-    with pytest.raises(HTTPException) as e:
-        api.distill_profile(FakeDB([fb(f"t{i}") for i in range(api.PROFILE_MIN_DECISIONS - 1)]))
-    assert e.value.status_code == 409
-
-
-def test_distill_writes_a_new_draft_and_discards_the_old_one(monkeypatch):
-    seen = {}
-
-    def fake_llm(task, system, user_content, **kw):
-        seen.update(task=task, user=user_content)
-        return '{"rules": ["Church music emails → task · Faith · Sunday Music · 15 min"]}'
-
-    monkeypatch.setattr(api, "_call_llm", fake_llm)
-    db = FakeDB(
-        [fb(f"Church music {i}") for i in range(12)],
-        [{"version": 1, "rules": ["My own rule"], "status": "approved"}, {"version": 2, "rules": ["old"], "status": "draft"}],
-    )
-    row = api.distill_profile(db)
-    assert seen["task"] == "profile"
-    assert "- My own rule" in seen["user"]  # current approved rules are sent so they can be kept
-    assert row == {"status": "draft", "version": 3, "rules": ["Church music emails → task · Faith · Sunday Music · 15 min"], "decisions": 12}
-    statuses = {p["version"]: p["status"] for p in db.tables["triage_profiles"]}
-    assert statuses == {1: "approved", 2: "discarded", 3: "draft"}
-
-
-def test_distill_reports_an_unusable_answer(monkeypatch):
-    monkeypatch.setattr(api, "_call_llm", lambda *a, **k: "sorry")
-    with pytest.raises(HTTPException) as e:
-        api.distill_profile(FakeDB([fb(f"t{i}") for i in range(12)]))
-    assert e.value.status_code == 502

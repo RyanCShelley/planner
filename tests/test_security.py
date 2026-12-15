@@ -46,8 +46,6 @@ def test_ai_text_is_capped():
     try:
         r = TestClient(app).post("/api/ai/ask", json={"question": "x" * 5000})
         assert r.status_code == 422
-        r = TestClient(app).post("/api/ai/chunk", json={"project_title": "p", "text": "x" * 4001})
-        assert r.status_code == 422
     finally:
         app.dependency_overrides.clear()
 
@@ -59,13 +57,12 @@ def test_reminders_need_the_cron_secret(monkeypatch):
     assert client.get("/api/push/reminders", headers={"Authorization": "Bearer nope"}).status_code == 401
 
 
-def test_profile_refresh_job_needs_the_cron_secret(monkeypatch):
-    monkeypatch.setenv("CRON_SECRET", "s3cret")
-    client = TestClient(app)
-    assert client.get("/api/cron/triage-profiles").status_code == 401
-    assert client.get("/api/cron/triage-profiles", headers={"Authorization": "Bearer nope"}).status_code == 401
-    # The manual refresh is per user: no token, no call.
-    assert client.post("/api/ai/triage-profile/refresh").status_code == 401
+def test_removed_ai_routes_are_gone():
+    # Removed 2026-12-15 (remove pass): Inbox Organize, filing-rules refresh, brain-dump chunking, Sort & sequence.
+    paths = {getattr(r, "path", "") for r in app.routes}
+    for gone in ("/api/cron/triage-profiles", "/api/ai/triage-profile/refresh", "/api/ai/triage-suggest",
+                 "/api/ai/triage-batch", "/api/ai/chunk", "/api/ai/sequence"):
+        assert gone not in paths
 
 
 def test_health_lists_no_configuration(monkeypatch):

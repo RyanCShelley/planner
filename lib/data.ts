@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, TriageFeedback, TriageProfile, UserSettings, WorkBriefSettings, DailyBrief } from "./types";
+import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, Note, HelmContext, Project, ScheduleRule, UserSettings, TeamworkConnection } from "./types";
 
 export const db = () => createClient();
 
@@ -354,39 +354,6 @@ export const OPEN_ASK_HELM = "helm:open-ask";
 export const openAskHelm = (prompt?: string) =>
   window.dispatchEvent(new CustomEvent(OPEN_ASK_HELM, { detail: prompt ?? "" }));
 
-// --- Processing profile (how Helm files the Inbox) ------------------------------
-
-export function useTriageProfiles() {
-  const { rows, reload } = useTable<TriageProfile>("triage_profiles", () => db().from("triage_profiles").select("*").order("version", { ascending: false }));
-  return { profiles: rows ?? [], loading: rows === null, reload };
-}
-
-export function useTriageFeedback() {
-  const { rows } = useTable<TriageFeedback>("triage_feedback", () =>
-    db().from("triage_feedback").select("id,title,suggested,chosen,edited,created_at").order("created_at", { ascending: false }).limit(500));
-  return { feedback: rows ?? [], loading: rows === null };
-}
-
-const cleanRules = (rules: string[]) => rules.map((r) => r.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 40);
-
-/** Approve a draft, with any edits made while reviewing it. Only approved rules reach Organize. */
-export const approveProfile = (draft: TriageProfile, rules: string[]) => {
-  const next = cleanRules(rules);
-  const edited = JSON.stringify(next) !== JSON.stringify(draft.rules);
-  return mutate(db().from("triage_profiles")
-    .update({ rules: next, status: "approved", approved_at: new Date().toISOString(), source: edited ? "edited" : draft.source })
-    .eq("id", draft.id));
-};
-
-export const discardProfile = (draft: TriageProfile) =>
-  mutate(db().from("triage_profiles").update({ status: "discarded" }).eq("id", draft.id));
-
-/** Hand edits to the current rules become a new approved version, so earlier ones stay readable. */
-export const saveEditedProfile = (latestVersion: number, rules: string[]) =>
-  mutate(db().from("triage_profiles").insert({
-    version: latestVersion + 1, rules: cleanRules(rules), status: "approved", source: "edited", approved_at: new Date().toISOString(),
-  }));
-
 // --- Instructions and context docs (Settings) -------------------------------------
 
 export const INSTRUCTIONS_MAX = 8000; // GUIDANCE_INSTRUCTIONS_MAX in api/index.py
@@ -402,23 +369,15 @@ export function useCaptureTokens() {
 export const revokeCaptureToken = (id: string) =>
   mutate(db().from("capture_tokens").update({ revoked_at: new Date().toISOString() }).eq("id", id));
 
-export function useWorkBriefSettings() {
-  const { rows } = useTable<WorkBriefSettings>("work_brief_settings", () =>
+export function useTeamworkConnection() {
+  const { rows } = useTable<TeamworkConnection>("work_brief_settings", () =>
     db().from("work_brief_settings").select("user_id,site,teamwork_user_id,teamwork_name,enabled,created_at,updated_at"));
   return { settings: rows?.[0] ?? null, loading: rows === null };
 }
 
-export const setWorkBriefEnabled = (userId: string, enabled: boolean) =>
-  mutate(db().from("work_brief_settings").update({ enabled }).eq("user_id", userId));
-
 export const disconnectTeamwork = (userId: string) =>
   mutate(db().from("work_brief_settings").delete().eq("user_id", userId));
 
-export function useDailyBrief(day: string) {
-  const { rows } = useTable<DailyBrief>("daily_briefs", () =>
-    db().from("daily_briefs").select("*").eq("day", day).eq("source", "teamwork"), [day]);
-  return { brief: rows?.[0] ?? null, loading: rows === null };
-}
 
 export function useHelmContext() {
   const { rows } = useTable<HelmContext>("helm_context", () => db().from("helm_context").select("*").order("created_at"));

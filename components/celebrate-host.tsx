@@ -55,7 +55,7 @@ function Celebrations() {
 
   const current = queue[0];
   if (!current) return null;
-  if (current.kind === "three") return <ThreeForThree key={current.id} onDone={close} />;
+  if (current.kind === "three") return <ThreeForThree key={current.id} title={current.title} onDone={close} />;
   return <PickCelebration key={current.id} win={current} onClose={close} />;
 }
 
@@ -74,10 +74,12 @@ function useWinWatcher(show: (w: Win) => void) {
     if (row) show(row);
   }, [show]);
 
-  // Today's three: all three picked tasks done.
+  // Today's three: everything picked for the day is done, whether that was one, two or three (no 3-of-3 rule).
   const picks = useDayPicks(day);
   useEffect(() => {
-    if (picks.length === 3 && picks.every((p) => p.done_at)) void log({ kind: "three", ref_key: day, title: "Three for three" });
+    if (picks.length > 0 && picks.every((p) => p.done_at)) {
+      void log({ kind: "three", ref_key: day, title: picks.length === 3 ? "Three for three" : `${picks.length} for ${picks.length}` });
+    }
   }, [picks, day, log]);
 
   // Milestones checked off recently.
@@ -133,7 +135,7 @@ function Confetti({ count = 70 }: { count?: number }) {
   );
 }
 
-function ThreeForThree({ onDone }: { onDone: () => void }) {
+function ThreeForThree({ title, onDone }: { title: string; onDone: () => void }) {
   useEffect(() => {
     const t = window.setTimeout(onDone, 2600);
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onDone();
@@ -145,8 +147,8 @@ function ThreeForThree({ onDone }: { onDone: () => void }) {
       className="fixed inset-0 z-[80] flex cursor-pointer flex-col items-center justify-center bg-navy/80 px-6 text-center text-white backdrop-blur-[2px]">
       <Confetti />
       <HelmMark variant="reversed" className="helm-cheer-in h-28 w-auto md:h-36" />
-      <div className="helm-cheer-up mt-6 text-[34px] font-extrabold tracking-[-0.03em] md:text-[46px]">Three for three.</div>
-      <div className="helm-cheer-up mt-2 max-w-md text-[15px] text-white/85 md:text-[17px]">Every one of today&apos;s three is done. Steady hand on the wheel.</div>
+      <div className="helm-cheer-up mt-6 text-[34px] font-extrabold tracking-[-0.03em] md:text-[46px]">{title}.</div>
+      <div className="helm-cheer-up mt-2 max-w-md text-[15px] text-white/85 md:text-[17px]">Everything you picked for today is done. Steady hand on the wheel.</div>
       <div aria-hidden="true" className="relative mt-8 h-1 w-56 overflow-hidden rounded-full bg-white/15">
         <span className="helm-swell absolute inset-y-0 left-1/4 w-1/2 rounded-full bg-gradient-to-r from-transparent via-[var(--brand-sunlight)] to-transparent" />
       </div>
