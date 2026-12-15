@@ -47,7 +47,7 @@ test("plan the week: capture, batch, Teamwork, time blocks, client work and Send
     await page.getByRole("button", { name: "Add 3 to Inbox" }).click();
     const loose = page.getByRole("region", { name: "Not grouped yet" });
     await expect(page.getByRole("textbox", { name: "Brain dump, one per line" })).toHaveValue("");
-    await expect(page.getByText(/already in your Inbox\. You'll group them next\./)).toBeVisible();
+    await expect(page.getByRole("list", { name: "Already in your Inbox" }).getByText(reg, { exact: true })).toBeVisible();
     await shot("1-capture");
 
     // 7. Batch: Helm proposes headings and Work/Personal; he moves one himself.

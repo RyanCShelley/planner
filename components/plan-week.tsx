@@ -79,9 +79,17 @@ export function CaptureStep({ inbox }: { inbox: Item[] }) {
           </button>
         </div>
       </div>
-      <p className={sub}>
-        {inbox.length === 0 ? "Your Inbox is empty." : `${inbox.length} ${inbox.length === 1 ? "thing is" : "things are"} already in your Inbox. You'll group ${inbox.length === 1 ? "it" : "them"} next.`}
-      </p>
+      <div className={card}>
+        <h3 className={h3}>Already in your Inbox <span className="font-medium text-[var(--muted)]">{inbox.length}</span></h3>
+        {inbox.length === 0 ? <p className={`mt-1 ${sub}`}>Your Inbox is empty.</p> : (
+          // Columns of up to 8 that sit side by side on a Mac, so the list never runs down the page.
+          <ul aria-label="Already in your Inbox" className="mt-2 grid gap-1.5 md:grid-flow-col md:auto-cols-fr md:[grid-template-rows:repeat(var(--rows),auto)]"
+            style={{ ["--rows" as string]: Math.ceil(inbox.length / Math.ceil(inbox.length / 8)) }}>
+            {inbox.map((i) => <li key={i.id} className="truncate rounded-lg border border-[var(--line)] px-3 py-2 text-sm">{i.title}</li>)}
+          </ul>
+        )}
+        {inbox.length > 0 && <p className={`mt-2 ${sub}`}>You&apos;ll group these next.</p>}
+      </div>
     </div>
   );
 }
