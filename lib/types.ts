@@ -192,6 +192,31 @@ export type Note = {
   /** Where it came from when it wasn't written in Helm, e.g. "Claude" or "Plaud". */
   source?: string | null;
   linked_note_ids: string[];
+  /** Which notebook it is in; null = Other notes. */
+  notebook_id?: string | null;
+  /** A dated notebook entry (Devotional, Coaching, ...). */
+  entry_date?: string | null;
+  /** Answers to the notebook's prompts, as the prompts were when written. */
+  fields?: NoteField[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type NoteField = { q: string; a: string };
+
+export type NotebookKey = "devotional" | "growth" | "coaching" | "recordings";
+
+export type Notebook = {
+  id: string;
+  key: NotebookKey | null;
+  name: string;
+  icon: string;
+  prompts: string[];
+  /** Helm's AI may read it (About me "Lately"). */
+  ai_read: boolean;
+  /** Helm looks for commitments in its entries (Coaching). */
+  find_commitments: boolean;
+  sort: number;
   created_at: string;
   updated_at: string;
 };
@@ -229,7 +254,13 @@ export type DisciplineCheck = { id: string; discipline_id: string; day: string; 
 /** A personal token the Apple Shortcut uses to add to the Inbox. Only its hash is stored. */
 export type CaptureToken = { id: string; label: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
 
-export type HelmContext = { id: string; kind: "instructions" | "doc"; title: string; body: string; enabled: boolean; created_at: string; updated_at: string };
+export type AboutSection = "who" | "matters" | "work" | "lately";
+
+export type HelmContext = {
+  id: string; kind: "instructions" | "doc" | "about"; title: string; body: string; enabled: boolean; created_at: string; updated_at: string;
+  /** About me only: which section, Helm's waiting draft, and when it was drafted / approved. */
+  section?: AboutSection | null; draft?: string | null; drafted_at?: string | null; approved_at?: string | null;
+};
 
 /** A file attached to a task; the file is in the private "attachments" storage bucket at `path`. */
 export type Attachment = {

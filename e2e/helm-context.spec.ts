@@ -31,7 +31,7 @@ test("context can be uploaded, pasted, switched off and deleted", async ({ page,
   const call = await rest(context);
   const title = `Life plan ${info.project.name} ${Date.now().toString(36)}`;
   await page.goto("/settings#context");
-  await expect(page.getByRole("heading", { name: "Context", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reference documents", exact: true })).toBeVisible();
 
   // Upload a Markdown file: it opens for review before it is saved.
   await page.getByLabel("Upload a context file").setInputFiles({

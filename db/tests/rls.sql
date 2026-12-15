@@ -1256,5 +1256,46 @@ begin
 end $$;
 reset role;
 
+-- Notebooks and About me (0047): his notebooks are seeded once and private; About me has one row per section.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare n int; nb uuid;
+begin
+  insert into public.notes (title, kind) values ('Plaud call', 'recording');
+  perform public.seed_notebooks_for_me();
+  perform public.seed_notebooks_for_me();
+  select count(*) into n from public.notebooks;
+  if n <> 4 then raise exception 'expected 4 seeded notebooks, got %', n; end if;
+  select id into nb from public.notebooks where key = 'recordings';
+  if not exists (select 1 from public.notes where title = 'Plaud call' and notebook_id = nb) then
+    raise exception 'recording not filed into Recordings';
+  end if;
+  if (select prompts[1] from public.notebooks where key = 'devotional') <> 'What did I just read?' then
+    raise exception 'devotional prompts wrong';
+  end if;
+  insert into public.helm_context (kind, section, body) values ('about', 'who', 'Agency owner.');
+  begin
+    insert into public.helm_context (kind, section, body) values ('about', 'who', 'again');
+    raise exception 'two Who I am sections';
+  exception when unique_violation then null;
+  end;
+  begin
+    perform public.seed_notebooks_for('00000000-0000-0000-0000-0000000000b0');
+    raise exception 'the browser seeded someone else''s notebooks';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.notebooks;
+  if n <> 0 then raise exception 'another user can read % notebooks', n; end if;
+  select count(*) into n from public.helm_context where kind = 'about';
+  if n <> 0 then raise exception 'another user can read About me'; end if;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

@@ -57,10 +57,11 @@ test("Notes: picking another note shows that note's text, not the last one's", a
   await call("notes", { title: a, body: `<p>Body of ${a}</p>`, kind: "note" });
   await call("notes", { title: b, body: `<p>Body of ${b}</p>`, kind: "note" });
 
-  await page.goto("/bench");
-  const body = page.getByRole("textbox", { name: "Note body" });
+  await page.goto("/notebooks");
+  await page.getByRole("navigation", { name: "Notebooks" }).getByRole("button", { name: /Other notes/ }).click();
+  const body = page.getByRole("textbox", { name: "Entry text" });
   const back = async () => {
-    if (info.project.name === "iphone") await page.getByRole("button", { name: "← Notes" }).click();
+    if (info.project.name === "iphone") await page.getByRole("button", { name: "Other notes" }).click();
   };
 
   await page.getByRole("button", { name: new RegExp(a) }).click();

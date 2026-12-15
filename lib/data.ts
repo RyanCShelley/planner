@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, Note, HelmContext, Project, ScheduleRule, UserSettings, TeamworkConnection, PlannedTeamwork } from "./types";
+import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, Note, Notebook, StartStep, AboutSection, HelmContext, Project, ScheduleRule, UserSettings, TeamworkConnection, PlannedTeamwork } from "./types";
 
 export const db = () => createClient();
 
@@ -338,6 +338,69 @@ export function useNotes() {
   return { notes: rows ?? [], loading: rows === null, reload };
 }
 
+// --- Notebooks (0047) -----------------------------------------------------------------------------------------
+
+export function useNotebooks() {
+  const { rows } = useTable<Notebook>("notebooks", () => db().from("notebooks").select("*").order("sort").order("created_at"));
+  return { notebooks: rows ?? [], loading: rows === null };
+}
+
+/** The built-in notebooks are made once, the first time Notebooks opens. */
+export const seedNotebooks = () => db().rpc("seed_notebooks_for_me").then(() => changed());
+
+export const saveNotebook = (id: string, patch: Partial<Pick<Notebook, "name" | "icon" | "prompts" | "ai_read" | "find_commitments">>) =>
+  mutate(db().from("notebooks").update(patch).eq("id", id));
+
+export async function addNotebook(name: string, sort: number) {
+  const { data } = await db().from("notebooks").insert({ name: name.slice(0, 60), sort }).select("*").single();
+  changed();
+  return data as Notebook | null;
+}
+
+export const deleteNotebook = (id: string) => mutate(db().from("notebooks").delete().eq("id", id));
+
+/** Today's page in a notebook: the one already written today, or a new one with the notebook's prompts. */
+export async function openTodaysEntry(book: Notebook, today: string, label: string): Promise<string | null> {
+  const found = await db().from("notes").select("id").eq("notebook_id", book.id).eq("entry_date", today).limit(1);
+  if (found.data?.[0]) return found.data[0].id as string;
+  const { data } = await db().from("notes")
+    .insert({ notebook_id: book.id, entry_date: today, title: `${book.name} · ${label}`, body: "", fields: book.prompts.map((q) => ({ q, a: "" })) })
+    .select("id").single();
+  changed();
+  return (data?.id as string) ?? null;
+}
+
+// --- About me (0047): Helm-drafted sections he approves ---------------------------------------------------------
+
+export const ABOUT: { key: AboutSection; title: string; from: string }[] = [
+  { key: "who", title: "Who I am", from: "Life Plan, roles and areas" },
+  { key: "matters", title: "What matters", from: "Values, Mission & Resolutions" },
+  { key: "work", title: "How I work", from: "Settings, End the day, your instructions" },
+  { key: "lately", title: "Lately", from: "Notebooks Helm reads, last 4 weeks" },
+];
+
+export function useAbout() {
+  const { rows } = useTable<HelmContext>("helm_context", () => db().from("helm_context").select("*").eq("kind", "about"));
+  const all = rows ?? [];
+  return { sections: new Map(all.map((r) => [r.section as AboutSection, r])), loading: rows === null };
+}
+
+/** Keep Helm's draft beside the approved text; nothing Helm writes is sent to the AI until he approves it. */
+export const saveAboutDraft = (existing: HelmContext | undefined, section: AboutSection, draft: string) =>
+  existing
+    ? mutate(db().from("helm_context").update({ draft, drafted_at: now() }).eq("id", existing.id))
+    : mutate(db().from("helm_context").insert({ kind: "about", section, title: section, body: "", draft, drafted_at: now() }));
+
+export const approveAbout = (existing: HelmContext | undefined, section: AboutSection, body: string) =>
+  existing
+    ? mutate(db().from("helm_context").update({ body, draft: null, approved_at: now(), updated_at: now() }).eq("id", existing.id))
+    : mutate(db().from("helm_context").insert({ kind: "about", section, title: section, body, approved_at: now() }));
+
+export const dismissAboutDraft = (existing: HelmContext) => mutate(db().from("helm_context").update({ draft: null }).eq("id", existing.id));
+
+export const setAboutEnabled = (existing: HelmContext, enabled: boolean) =>
+  mutate(db().from("helm_context").update({ enabled }).eq("id", existing.id));
+
 export function useLifePlanDocs() {
   const { rows, reload } = useTable<LifePlanDoc>(
     "life_plan_docs",
@@ -381,7 +444,7 @@ export const disconnectTeamwork = (userId: string) =>
 
 export function useHelmContext() {
   const { rows } = useTable<HelmContext>("helm_context", () => db().from("helm_context").select("*").order("created_at"));
-  const all = rows ?? [];
+  const all = (rows ?? []).filter((r) => r.kind !== "about");
   return { instructions: all.find((r) => r.kind === "instructions") ?? null, docs: all.filter((r) => r.kind === "doc"), loading: rows === null };
 }
 
@@ -424,6 +487,14 @@ export function useCheckins(from: string) {
 /** Write part of a day's check-in, making the row if it isn't there yet. */
 export const saveCheckin = (day: string, patch: Partial<Omit<DayCheckin, "id" | "day">>) =>
   mutate(db().from("day_checkins").upsert({ day, ...patch }, { onConflict: "user_id,day" }));
+
+/** Tick one Start the day step for a day, keeping the others. */
+export async function tickStartStep(step: StartStep, day = toISO(new Date())) {
+  const { data } = await db().from("day_checkins").select("start_done").eq("day", day).maybeSingle();
+  const done: string[] = data?.start_done ?? [];
+  if (done.includes(step)) return;
+  await saveCheckin(day, { start_done: [...done, step] as StartStep[] });
+}
 
 export function usePlannedTeamwork() {
   const { rows } = useTable<PlannedTeamwork>("planned_teamwork", () => db().from("planned_teamwork").select("*"));
