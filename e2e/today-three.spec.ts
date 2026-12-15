@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { localToday, makeGoal, rest, shiftDays, uid } from "./helpers";
 
-// B6: Today's three sit at the top of Today (and only there), and the evening close moves the rest on.
+// B6: Today's three sit at the top of Today (and only there), and End the day decides the rest.
 const three = (page: Page) => page.getByRole("region", { name: "Today's three" });
 const picker = (page: Page) => page.getByRole("combobox", { name: "Add to Today's three" });
 
@@ -49,38 +49,58 @@ test("pick three for today; they pin to the top and leave the lists below", asyn
   await expect(page.getByRole("button", { name: d, exact: true })).toBeVisible();
 });
 
-test("closing the day ticks off what got done and moves the rest to tomorrow", async ({ page, context }, info) => {
+test("End the day: done, decide the rest, tomorrow's first focus, check in, close", async ({ page, context }, info) => {
   const today = localToday();
   const call = await rest(context);
   const [done, later] = [uid("Call the plumber"), uid("Write the report")];
   await call("items", { title: done, due_date: today });
   await call("items", { title: later, due_date: today });
 
-  // The evening prompt links straight to the close.
+  // The 4 PM prompt links straight to it.
   await page.goto("/actions?close=1");
-  const dialog = page.getByRole("dialog", { name: "Close the day" });
+  const dialog = page.getByRole("dialog", { name: "End the day" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("checkbox", { name: `Done: ${done}` }).check();
-  await expect(dialog.getByRole("checkbox", { name: `Done: ${done}` })).toBeDisabled();
-  if (info.project.name === "mac") await page.screenshot({ path: "test-results/screens/mac-close-day.png" });
-
-  // Prompt times are set here and kept.
-  // Each device project sets its own time, so a run never "changes" to the value it already has.
-  const at = info.project.name === "mac" ? "21:15" : "21:45";
-  const saved = page.waitForResponse((r) => r.url().includes("/rest/v1/user_settings") && r.request().method() === "POST");
-  await dialog.getByLabel("Close the day at").fill(at);
-  expect((await saved).ok()).toBe(true);
-
+  await dialog.getByRole("group", { name: `Decide ${done}` }).getByRole("button", { name: "Done" }).click();
+  await expect(dialog.getByText("✓ Done")).toBeVisible();
   const moved = page.waitForResponse((r) => r.url().includes("/rest/v1/items") && r.request().method() === "PATCH");
-  await dialog.getByRole("button", { name: /^Move \d+ to tomorrow$/ }).click();
+  await dialog.getByRole("group", { name: `Decide ${later}` }).getByRole("button", { name: "Tomorrow" }).click();
   expect((await moved).ok()).toBe(true);
-  await expect(dialog).toBeHidden();
-  await expect(page.getByRole("button", { name: later, exact: true })).toHaveCount(0);
-  const [row] = await call<{ due_date: string }>(`items?title=eq.${encodeURIComponent(later)}&select=due_date`);
-  expect(row.due_date).toBe(shiftDays(today, 1));
+
+  // Prompt times are set here and kept. Each device project sets its own time, so a run never "changes" to the same value.
+  const at = info.project.name === "mac" ? "16:15" : "16:45";
+  await dialog.getByText("Notification times").click();
+  const saved = page.waitForResponse((r) => r.url().includes("/rest/v1/user_settings") && r.request().method() === "POST");
+  await dialog.getByLabel("End the day (weekdays) at").fill(at);
+  expect((await saved).ok()).toBe(true);
+  await dialog.getByRole("button", { name: /^Next(:| \()/ }).click();
+
+  // Tomorrow's first focus: the task just moved there becomes the first of tomorrow's three.
+  await dialog.getByRole("radio", { name: later }).click();
+  await expect(dialog.getByRole("radio", { name: later })).toHaveAttribute("aria-checked", "true");
+  await dialog.getByRole("button", { name: "Next: check in" }).click();
+  await dialog.getByRole("radiogroup", { name: "How Faith went" }).getByRole("radio", { name: "Good" }).click();
+  await expect(dialog.getByRole("radiogroup", { name: "How Faith went" }).getByRole("radio", { name: "Good" })).toHaveAttribute("aria-checked", "true");
+  await dialog.getByRole("radio", { name: "Yes" }).click();
+  await expect(dialog.getByRole("radio", { name: "Yes" })).toHaveAttribute("aria-checked", "true");
+  await dialog.getByRole("button", { name: "Close the day" }).click();
+  const closed = page.getByRole("dialog", { name: "Day closed" });
+  await expect(closed.getByText(later)).toBeVisible();
+  if (info.project.name === "mac") await page.screenshot({ path: "test-results/screens/mac-day-closed.png" });
+  await closed.getByRole("button", { name: "Done" }).click();
+  await expect(closed).toBeHidden();
+
+  const [row] = await call<{ due_date: string; picked_for: string; pick_rank: number }>(`items?title=eq.${encodeURIComponent(later)}&select=due_date,picked_for,pick_rank`);
+  expect(row).toEqual({ due_date: shiftDays(today, 1), picked_for: shiftDays(today, 1), pick_rank: 1 });
   const [finished] = await call<{ done_at: string | null }>(`items?title=eq.${encodeURIComponent(done)}&select=done_at`);
   expect(finished.done_at).not.toBeNull();
+  const [checkin] = await call<{ closed_at: string | null; value_lived: string; area_ratings: Record<string, number> }>(
+    `day_checkins?day=eq.${today}&select=closed_at,value_lived,area_ratings`);
+  expect(checkin.closed_at).not.toBeNull();
+  expect(checkin.value_lived).toBe("yes");
+  expect(Object.values(checkin.area_ratings)).toContain(3);
 
-  await page.getByRole("button", { name: "Close the day" }).click();
-  await expect(page.getByRole("dialog", { name: "Close the day" }).getByLabel("Close the day at")).toHaveValue(at);
+  await page.getByRole("button", { name: "End the day" }).click();
+  await page.getByRole("dialog", { name: "End the day" }).getByText("Notification times").click();
+  await expect(page.getByRole("dialog", { name: "End the day" }).getByLabel("End the day (weekdays) at")).toHaveValue(at);
 });
+

@@ -275,3 +275,20 @@ export const orderParts = (projectId: string) =>
 
 export const suggestPartActions = (projectId: string, part: string) =>
   projectAi<{ actions: ActionDraft[] }>("actions", { project_id: projectId, part }, "Helm couldn't suggest actions.").then((r) => r.actions);
+
+// --- Life Plan deck: Helm drafts cards from his Life Plan documents and a line per value (nothing saved here).
+
+export type DeckDraft = {
+  cards: { kind: "mission" | "resolution" | "financial"; title: string; body: string }[];
+  values: { name: string; looks_like: string }[];
+};
+
+export async function draftDeck(): Promise<DeckDraft> {
+  const res = await fetch("/api/ai/deck/draft", { method: "POST", headers: await authHeaders() });
+  if (!res.ok) {
+    const detail = await res.json().then((j: { detail?: unknown }) => (typeof j.detail === "string" ? j.detail : ""), () => "");
+    showError(detail || "Helm couldn't draft the cards.");
+    throw new Error(detail);
+  }
+  return (await res.json()) as DeckDraft;
+}

@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 import { RichText } from "@/components/rich-text";
 import { db, mutate, useAreaRoles, useAreas, useLifePlanDocs } from "@/lib/data";
 import { AreaIcon } from "@/lib/icons";
+import { DeckEditor } from "@/components/deck-editor";
 
-type Tab = "resolutions" | "think_and_grow_rich" | "areas";
+type Tab = "deck" | "resolutions" | "think_and_grow_rich" | "areas";
 
 export default function LifePlanPage() {
   const { areas, reload: reloadAreas } = useAreas();
@@ -14,6 +15,11 @@ export default function LifePlanPage() {
   const { docs } = useLifePlanDocs();
 
   const [tab, setTab] = useState<Tab>("resolutions");
+  // Today's "Set up" link opens the Deck tab.
+  useEffect(() => {
+    const want = new URLSearchParams(window.location.search).get("tab");
+    if (want === "deck" || want === "resolutions" || want === "think_and_grow_rich" || want === "areas") setTab(want);
+  }, []);
   const [resBody, setResBody] = useState("");
   const [tgrBody, setTgrBody] = useState("");
   const [newAreaName, setNewAreaName] = useState("");
@@ -95,6 +101,7 @@ export default function LifePlanPage() {
       <div className="-mx-4 flex gap-5 overflow-x-auto border-b border-[var(--line)] px-4 md:mx-0 md:gap-6 md:px-0">
         {(
           [
+            ["deck", "Daily deck"],
             ["resolutions", "Mission & Resolutions"],
             ["think_and_grow_rich", "Financial Focus (Think & Grow Rich)"],
             ["areas", "Focus Areas & Roles"],
@@ -113,6 +120,8 @@ export default function LifePlanPage() {
           </button>
         ))}
       </div>
+
+      {tab === "deck" && <DeckEditor />}
 
       {/* Tab 1: Mission & Resolutions (Chief Aim) */}
       {tab === "resolutions" && (

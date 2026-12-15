@@ -10,7 +10,9 @@ import { TodaySummary } from "@/components/today-summary";
 import { DaySwitcher, dayHeading } from "@/components/day-switcher";
 import { Segmented } from "@/components/ui/segmented";
 import { Moon, Plus, Sun } from "lucide-react";
-import { CloseDay, dropOutOfThree, TodayThree } from "@/components/today-three";
+import { dropOutOfThree, TodayThree } from "@/components/today-three";
+import { DeckPlayer, DeckRing } from "@/components/life-deck";
+import { EndDay, EndDayCard, StartDay } from "@/components/start-end-day";
 import { TodayDisciplines } from "@/components/disciplines";
 import { db, mutate, useAreas, useDayPicks, useItems } from "@/lib/data";
 import { addTasks } from "@/lib/auto-area";
@@ -26,6 +28,7 @@ export default function TodayPage() {
   const [openItem, setOpenItem] = useState<Item | null>(null);
   const [groupMode, setGroupMode] = useGroupMode("today");
   const [closing, setClosing] = useState(false);
+  const [playing, setPlaying] = useState(false);
   // The page can show another day, so a task can be pulled forward when today's list runs out.
   const [day, setDay] = useState(t);
   const isToday = day === t;
@@ -133,12 +136,15 @@ export default function TodayPage() {
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setClosing(true)}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-sm font-medium text-primary hover:bg-primary-soft">
-                  <Moon className="size-4" aria-hidden="true" />Close the day
+                  <Moon className="size-4" aria-hidden="true" />End the day
                 </button>
                 <GroupToggle mode={groupMode} onChange={setGroupMode} />
               </div>
             </div>}
             {!isToday && dayItems.length > 0 && <div className="flex justify-end"><GroupToggle mode={groupMode} onChange={setGroupMode} /></div>}
+            {isToday && <EndDayCard onOpen={() => setClosing(true)} />}
+            {isToday && <DeckRing onPlay={() => setPlaying(true)} />}
+            {isToday && <StartDay onPlayDeck={() => setPlaying(true)} />}
             {isToday && <TodayDisciplines />}
             {isToday && <TodayThree day={t} picks={picks} candidates={[...overdue, ...todayItems]} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} />}
             {/* Grouped by area, today's tasks stay in time order (timed first) so the day can still be planned. */}
@@ -168,7 +174,8 @@ export default function TodayPage() {
         className={`${mobileTab === "calendar" ? "flex" : "hidden"} h-[calc(100dvh-330px)] min-h-[460px] bg-white lg:flex lg:h-full lg:min-h-0`} />
 
       <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
-      <CloseDay day={t} open={closing} items={[...openPicks, ...overdue, ...todayItems]} onClose={() => {
+      <DeckPlayer open={playing} onClose={() => setPlaying(false)} />
+      <EndDay open={closing} openItems={[...openPicks, ...overdue, ...todayItems]} onClose={() => {
         setClosing(false);
         if (window.location.search.includes("close=1")) window.history.replaceState(null, "", "/actions");
       }} />

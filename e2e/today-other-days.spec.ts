@@ -28,7 +28,7 @@ test("browse to another day from Today and pull a task back to today", async ({ 
   await expect(page.getByRole("button", { name: anytime, exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: farOut, exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Today's three" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Close the day" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "End the day" })).toHaveCount(0);
   if (info.project.name === "mac") await page.screenshot({ path: `test-results/screens/${info.project.name}-today-tomorrow.png` });
 
   // The title opens a month calendar; picking a day shows that day.
