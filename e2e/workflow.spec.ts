@@ -281,7 +281,7 @@ test("on a Mac, Inbox sits beside the calendar, details pop up as a card, and th
   await noErrors(page);
 });
 
-test("dictation is cleaned up, the original is one tap away, and Organize sorts just the new tasks", async ({ page }) => {
+test("dictation is cleaned up, the original is one tap away, and both lines save as tasks", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as Record<string, unknown>;
     class FakeRecorder {
@@ -300,13 +300,6 @@ test("dictation is cleaned up, the original is one tap away, and Organize sorts 
   const raw = `Um so I gotta like call Sam about Friday. And uh order printer ink.`;
   await page.route("**/api/ai/transcribe", (route) => route.fulfill({ json: { text: raw } }));
   await page.route("**/api/ai/clean-dictation", (route) => route.fulfill({ json: { lines: [call, ink] } }));
-  let organized: string[] = [];
-  await page.route("**/api/ai/triage-batch", async (route) => {
-    const body = route.request().postDataJSON() as { items: { id: string; title: string }[] };
-    organized = body.items.map((item) => item.title);
-    await route.fulfill({ json: { suggestions: body.items.map((item) => ({ id: item.id, type: "task", area: "Faith", project: null, reason: "test" })) } });
-  });
-
   await page.goto("/inbox");
   await openCapture(page);
   const draft = capture(page).getByRole("textbox", { name: "Task text" });
@@ -321,9 +314,11 @@ test("dictation is cleaned up, the original is one tap away, and Organize sorts 
   await capture(page).getByRole("button", { name: "Show cleaned up" }).click();
   await expect(draft).toHaveValue(`${call}\n${ink}`);
 
-  // Organize saves both, then asks Helm about only those two.
-  await capture(page).getByRole("button", { name: "Organize" }).click();
+  // One Save; there is no separate Organize button or Save-as menu any more (2026-12-15).
+  await expect(capture(page).getByRole("button", { name: "Organize" })).toHaveCount(0);
+  await expect(capture(page).getByRole("combobox", { name: "Save as" })).toHaveCount(0);
+  await capture(page).getByRole("button", { name: "Save 2 tasks" }).click();
   await expect(page.getByRole("button", { name: call, exact: true })).toBeVisible();
-  await expect.poll(() => organized.sort()).toEqual([call, ink].sort());
+  await expect(page.getByRole("button", { name: ink, exact: true })).toBeVisible();
   await noErrors(page);
 });

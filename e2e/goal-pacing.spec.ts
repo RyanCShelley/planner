@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { localToday, makeGoal, makeProject, mondayOf, shiftDays, uid } from "./helpers";
 
 // B4 + B5: milestones against time used, and the opt-in weekly rhythm with freezes. They hang off a goal
-// and show on the project page (for the project's goal, where Ryan plans) and on standalone goal pages.
+// and show on standalone goal pages. (Removed from the project page on 2026-12-15.)
 const pace = (page: Page) => page.getByRole("status", { name: "Pace" });
 
 async function addMilestone(page: Page, title: string) {
@@ -11,10 +11,10 @@ async function addMilestone(page: Page, title: string) {
   await expect(page.getByRole("listitem", { name: title })).toBeVisible();
 }
 
-test("project milestones read against time used from start to finish date", async ({ page, context }, info) => {
+test("goal milestones read against time used from start to target date", async ({ page, context }, info) => {
   const today = localToday();
-  const { project } = await makeProject(context, uid("Finish the manuscript"), { start_date: shiftDays(today, -50), finish_date: shiftDays(today, 50) });
-  await page.goto(`/projects/${project.id}`);
+  const { goal } = await makeGoal(context, uid("Finish the manuscript"), { start_date: shiftDays(today, -50), target_date: shiftDays(today, 50) });
+  await page.goto(`/goals/${goal.id}`);
   await expect(pace(page)).toContainText("No milestones yet · 50% of the time used");
 
   const names = ["Outline", "Draft part one", "Draft part two", "Edit"].map((n) => uid(n));
@@ -61,18 +61,18 @@ test("on a goal page without a target date the pace reads plainly, and the start
   await expect(page.getByLabel("Start")).toHaveValue(shiftDays(today, -30));
 });
 
-test("a project weekly rhythm is off until switched on, then shows five weeks with a freeze", async ({ page, context }, info) => {
+test("a goal's weekly rhythm is off until switched on, then shows five weeks with a freeze", async ({ page, context }, info) => {
   const today = localToday();
   const thisWeek = mondayOf(today);
   const lastWeek = shiftDays(thisWeek, -7);
   const twoAgo = shiftDays(thisWeek, -14);
-  const { call, project, goal } = await makeProject(context, uid("Strength training"), {}, "Fortitude");
+  const { call, goal } = await makeGoal(context, uid("Strength training"), {}, "Fortitude");
   // Two completions last week (on target for 2), one so far this week. Noon in New York either side of DST.
   for (const day of [lastWeek, shiftDays(lastWeek, 2), thisWeek]) {
-    await call("item_completions", { project_id: project.id, goal_id: goal.id, area_id: project.area_id, completed_at: `${day}T17:00:00Z` });
+    await call("item_completions", { goal_id: goal.id, area_id: goal.area_id, completed_at: `${day}T17:00:00Z` });
   }
 
-  await page.goto(`/projects/${project.id}`);
+  await page.goto(`/goals/${goal.id}`);
   const rhythm = page.getByRole("region", { name: "Weekly rhythm" });
   await expect(rhythm).toContainText("Off.");
   await expect(rhythm.getByRole("list", { name: "Last five weeks" })).toHaveCount(0);

@@ -15,18 +15,17 @@ import { useMobileDialog } from "./use-mobile-dialog";
 import { AttachButton, AttachmentList, useAttachUpload } from "./attachments";
 import { removeItemFiles, useAttachments } from "@/lib/attachments";
 import { AreaIcon } from "@/lib/icons";
-import { CalendarDays, Ellipsis, Flag, Flame, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Shapes, Sparkles, Target, Timer, Trash2, UserRound, X } from "lucide-react";
+import { CalendarDays, Ellipsis, Flag, Flame, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Shapes, Target, Timer, Trash2, UserRound, X } from "lucide-react";
 
 const field = "min-h-10 min-w-0 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 py-1.5 text-sm outline-none focus:border-primary";
 const label = "mb-1 block text-xs font-medium text-muted";
 
-export function ItemSheet({ item, areas, onClose, onSuggest }: {
+export function ItemSheet({ item, areas, onClose }: {
   item: Item | null;
   areas: Area[];
   onClose: () => void;
-  onSuggest?: (item: Item) => void;
 }) {
-  return item ? <TaskEditor key={item.id} item={item} areas={areas} onClose={onClose} onSuggest={onSuggest} /> : null;
+  return item ? <TaskEditor key={item.id} item={item} areas={areas} onClose={onClose} /> : null;
 }
 
 type Panel = "plan" | "duration" | "repeat" | "area" | "role" | "project" | "slot" | "more" | null;
@@ -44,11 +43,10 @@ function ChipButton({ on, active, onClick, label, children }: { on?: boolean; ac
   );
 }
 
-function TaskEditor({ item, areas, onClose, onSuggest }: {
+function TaskEditor({ item, areas, onClose }: {
   item: Item;
   areas: Area[];
   onClose: () => void;
-  onSuggest?: (item: Item) => void;
 }) {
   const [d, setD] = useState(item);
   const [busy, setBusy] = useState(false);
@@ -268,13 +266,6 @@ function TaskEditor({ item, areas, onClose, onSuggest }: {
           {panel === "more" && (
             <div className={panelBox + " space-y-2"}>
               <div className="flex flex-wrap gap-1.5">
-                {onSuggest && (
-                  <button type="button" disabled={busy} className={`${chip} ${chipOff}`} onClick={() => void run(async () => {
-                    if (!(await persist())) return false;
-                    onSuggest({ ...d, title });
-                    return true;
-                  })}><Sparkles className="size-3.5" aria-hidden="true" />Ask Helm to organize</button>
-                )}
                 {!d.done_at && !attachments.length && (
                   <button type="button" disabled={busy} className={`${chip} ${chipOff}`}
                     onClick={() => void run(() => convertItemToNote(d.id, title, d.notes, d.area_id))}><NotebookPen className="size-3.5" aria-hidden="true" />Convert to note</button>

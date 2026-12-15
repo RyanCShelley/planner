@@ -197,7 +197,7 @@ function PromptSettings() {
       </label>
       {on && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted">
-          <label className="flex items-center gap-2">Pick three at
+          <label className="flex items-center gap-2">Pick up to three (weekdays) at
             <input type="time" value={morning} onChange={(e) => e.target.value && void saveUserSettings({ morning_time: e.target.value })} className={input} />
           </label>
           <label className="flex items-center gap-2">Close the day at

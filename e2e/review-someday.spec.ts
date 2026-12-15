@@ -11,7 +11,7 @@ test("Process Inbox parks a task in Someday / Maybe, which leaves the Inbox and 
 
   await page.goto("/review");
   await page.getByRole("button", { name: /Process Inbox/ }).click();
-  await expect(page.getByRole("heading", { name: /4\. Process Inbox/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /3\. Process Inbox/ })).toBeVisible();
 
   const row = (t: string) => page.locator("div.rounded-xl").filter({ has: page.getByText(t, { exact: true }) });
   // Step 4 acts on selected tasks (the bar at the bottom); Mac rows also have a ⋯ menu.

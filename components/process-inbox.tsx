@@ -264,7 +264,7 @@ export function ProcessInbox({ items, areas, nextMon }: { items: Item[]; areas: 
   return (
     <div className="space-y-3 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold text-[var(--navy)]">4. Process Inbox</h2>
+        <h2 className="text-xl font-semibold text-[var(--navy)]">3. Process Inbox</h2>
         <div className="flex flex-wrap items-center gap-2">
           {narrow ? (
             <label className="relative inline-flex h-9 items-center rounded-[var(--radius-control)] bg-surface-muted px-3 text-[13px] text-muted">

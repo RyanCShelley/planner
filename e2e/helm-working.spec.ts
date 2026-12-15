@@ -1,8 +1,8 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { uid } from "./helpers";
 
-// Every AI wait shows the same moving "Helm is working" signal, and holds still under reduced motion.
-const capture = (page: Page) => page.getByRole("dialog", { name: "Quick Capture" });
+// Every AI wait shows the same turning helm wheel, and it holds still under reduced motion.
+// (The Inbox "Organize with Helm" banner and the brain-dump chunker were removed on 2026-12-15.)
 const wheelAnimation = (page: Page) =>
   page.locator("[data-helm-working]").first().evaluate((el) => getComputedStyle(el).animationName);
 
@@ -13,71 +13,44 @@ function hold(reply: (route: Route) => Promise<void>) {
   return { handler: async (route: Route) => { await gate; await reply(route); }, release: () => release() };
 }
 
-async function addToInbox(page: Page, title: string) {
-  await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
-  await capture(page).getByRole("textbox", { name: "Task text" }).fill(title);
-  await capture(page).getByRole("button", { name: "Save to Inbox" }).click();
-  await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
-}
-
-test("Organize Inbox shows a moving Helm banner with a running timer until suggestions arrive", async ({ page }, info) => {
-  const title = uid("Call the plumber");
-  const ai = hold(async (route) => {
-    const body = route.request().postDataJSON() as { items: { id: string }[] };
-    await route.fulfill({ json: { suggestions: body.items.map((item) => ({ id: item.id, type: "task", area: "Faith", project: null, reason: "test" })) } });
-  });
-  await page.route("**/api/ai/triage-batch", ai.handler);
-
+async function findSimilarWaiting(page: Page) {
+  const capture = page.getByRole("dialog", { name: "Quick Capture" });
   await page.goto("/inbox");
-  await addToInbox(page, title);
-  await page.getByRole("button", { name: "Organize with Helm" }).click();
-
-  const banner = page.getByRole("status").filter({ hasText: "Helm is organizing tasks…" });
-  await expect(banner).toBeVisible();
-  expect(await wheelAnimation(page)).toBe("helm-wheel");
-  await expect(banner.getByText(/^\d+s$/)).toBeVisible({ timeout: 4_000 }); // the timer shows the wait is alive
-  await page.screenshot({ path: `test-results/screens/${info.project.name}-helm-organizing.png` });
-
-  ai.release();
-  await expect(banner).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Helm suggestions" })).toBeVisible();
-});
-
-test("Chunk with Helm turns the wheel inside the button while it works", async ({ page }, info) => {
-  const ai = hold((route) => route.fulfill({ json: { chunks: [{ title: "Prep", items: [{ title: "Measure boards", detail: "", from: "", added: false, est_min: null }] }] } }));
-  await page.route("**/api/ai/chunk", ai.handler);
-
-  await page.goto("/projects");
-  await page.getByRole("button", { name: /^New project in/ }).first().click();
-  await page.waitForURL("**/projects/*");
-  await page.getByPlaceholder(/real next actions/).fill("Measure boards");
-  await page.getByRole("button", { name: /Next: Chunk with Helm/ }).click();
-
-  const busy = page.getByRole("button", { name: "Turning points into actions…" });
+  for (const title of [uid("Renew passport"), uid("Get passport renewed")]) {
+    await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
+    await capture.getByRole("textbox", { name: "Task text" }).fill(title);
+    await capture.getByRole("button", { name: "Save to Inbox" }).click();
+    await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
+  }
+  await page.goto("/review");
+  await page.getByRole("button", { name: /Process Inbox/ }).click();
+  await page.getByRole("button", { name: "Find similar" }).click();
+  const busy = page.getByRole("button", { name: "Looking…" });
   await expect(busy).toBeDisabled();
   await expect(busy.locator("[data-helm-working]")).toHaveCount(1);
-  await page.screenshot({ path: `test-results/screens/${info.project.name}-helm-chunking.png` });
+  return busy;
+}
+
+test("Find similar turns the wheel inside the button while Helm works", async ({ page }, info) => {
+  const ai = hold((route) => route.fulfill({ json: { groups: [] } }));
+  await page.route("**/api/ai/similar", ai.handler);
+  const busy = await findSimilarWaiting(page);
+  expect(await wheelAnimation(page)).toBe("helm-wheel");
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-helm-working.png` });
   ai.release();
-  await expect(page.getByRole("heading", { name: "2. Chunk Related Actions" })).toBeVisible();
+  await expect(busy).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Find similar" })).toBeVisible();
 });
 
 test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("the banner holds still but the timer keeps counting", async ({ page }) => {
-    const title = uid("Renew passport");
-    const ai = hold((route) => route.fulfill({ json: { suggestions: [] } }));
-    await page.route("**/api/ai/triage-batch", ai.handler);
-
-    await page.goto("/inbox");
-    await addToInbox(page, title);
-    await page.getByRole("button", { name: "Organize with Helm" }).click();
-
-    const banner = page.getByRole("status").filter({ hasText: "Helm is organizing tasks…" });
-    await expect(banner).toBeVisible();
+  test("the wheel holds still", async ({ page }) => {
+    const ai = hold((route) => route.fulfill({ json: { groups: [] } }));
+    await page.route("**/api/ai/similar", ai.handler);
+    const busy = await findSimilarWaiting(page);
     expect(await wheelAnimation(page)).toBe("none");
-    await expect(banner.getByText(/^\d+s$/)).toBeVisible({ timeout: 4_000 });
     ai.release();
-    await expect(banner).toHaveCount(0);
+    await expect(busy).toHaveCount(0);
   });
 });

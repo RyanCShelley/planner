@@ -27,7 +27,8 @@ test("This week plans a task for the week, says so on the row, and leaves the In
   const t = localToday();
   await expect(page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: /^This week W\d+, / })).toBeVisible();
   await expect(page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: /^Someday/ })).toBeVisible();
-  await expect(page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: /^ASAP/ })).toBeVisible();
+  // ASAP and This month were removed on 2026-12-15 (too many ways to set a time).
+  await expect(page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: /^(ASAP|This month)/ })).toHaveCount(0);
   await page.screenshot({ path: `test-results/screens/${info.project.name}-schedule-picker.png` });
 
   await page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: /^This week/ }).click();
@@ -69,23 +70,4 @@ test("typing a date and time schedules it, and Someday parks a task", async ({ p
   await expect(page.getByRole("button", { name: parked, exact: true })).toHaveCount(0);
   const [someday] = await call<{ someday: boolean; due_date: string | null }>(`items?title=eq.${encodeURIComponent(parked)}&select=someday,due_date`);
   expect(someday).toEqual({ someday: true, due_date: null });
-});
-
-test("ASAP puts the task in the next Focus Slot today", async ({ page, context }, info) => {
-  test.skip(info.project.name !== "mac", "Same picker on iPhone; covered by the other tests there");
-  const call = await rest(context);
-  const title = uid("Draft the abstract");
-  const slot = uid("Deep work");
-  const t = localToday();
-  await call("items", { title });
-  // Other specs leave slots on today (e.g. 3 PM); before they end, ASAP would rightly pick them. Move them off today.
-  await call(`blocks?date=eq.${t}`, { date: shiftDays(t, 1) }, "PATCH");
-  const [block] = await call<{ id: string }>("blocks", { date: t, name: slot, part_of_day: "evening", length_min: 60, start_time: "23:00:00" });
-  await page.goto("/inbox");
-  await openPicker(page, title, false);
-  await expect(page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: new RegExp(`^ASAP ${slot}`) })).toBeVisible();
-  await page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: /^ASAP/ }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Moved to Today" })).toBeVisible();
-  const [row] = await call<{ block_id: string; due_date: string }>(`items?title=eq.${encodeURIComponent(title)}&select=block_id,due_date`);
-  expect(row).toEqual({ block_id: block.id, due_date: t });
 });

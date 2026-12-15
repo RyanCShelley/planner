@@ -8,7 +8,7 @@ const shot = (page: Page, project: string, name: string) => page.screenshot({ pa
 async function openStep4(page: Page) {
   await page.goto("/review");
   await page.getByRole("button", { name: /Process Inbox/ }).click();
-  await expect(page.getByRole("heading", { name: /4\. Process Inbox/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /3\. Process Inbox/ })).toBeVisible();
 }
 const row = (page: Page, title: string) => page.getByRole("listitem").filter({ has: page.getByText(title, { exact: true }) });
 
@@ -162,27 +162,6 @@ test("drag to reorder saves My order", async ({ page, context }, info) => {
   expect(at(titles[2])).toBeLessThan(at(titles[0]));
   if (info.project.name === "mac") await expect(page.getByRole("button", { name: "My order" })).toHaveAttribute("aria-pressed", "true");
   else await expect(page.getByRole("combobox", { name: "Sort" })).toHaveValue("mine");
-  await noErrors(page);
-});
-
-test("Organize with Helm in the Inbox also suggests merging look-alikes", async ({ page, context }, info) => {
-  const call = await rest(context);
-  const x = uid("Renew passport");
-  const y = uid("Get passport renewed before March");
-  const [rx, ry] = await call<Row>("items", [{ title: x }, { title: y }]);
-  await page.route("**/api/ai/triage-batch", (route) => route.fulfill({ json: { suggestions: [] } }));
-  await page.route("**/api/ai/similar", (route) => route.fulfill({ json: { groups: [{ kind: "merge", ids: [rx.id, ry.id], title: "Renew passport before March" }] } }));
-  await page.goto("/inbox");
-  await page.getByRole("button", { name: "Organize with Helm" }).click();
-  const card = page.getByTestId("similar-card");
-  await expect(card).toBeVisible();
-  await expect(page.getByLabel("Helm suggestions").getByText("Looks alike · 1")).toBeVisible();
-  await page.getByLabel("Helm suggestions").screenshot({ path: `test-results/screens/${info.project.name}-inbox-looks-alike.png` });
-  await card.getByRole("button", { name: "Merge", exact: true }).click();
-  await expect(card).toHaveCount(0);
-  const [kept] = await call<Row>(`items?id=eq.${rx.id}&select=title`);
-  expect(kept.title).toBe("Renew passport before March");
-  expect(await call(`items?id=eq.${ry.id}&select=id`)).toHaveLength(0);
   await noErrors(page);
 });
 
