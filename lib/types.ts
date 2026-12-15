@@ -95,9 +95,22 @@ export type Project = {
   coach_shared?: boolean;
   /** The approved order of the project's chunks, with Helm's one-line why for each; chunks not listed come after. */
   chunk_order?: ChunkOrder[];
+  /** His answers to Helm's Break it down interview, fed to every later Helm call about the project. */
+  brief?: BriefAnswer[];
 };
 
-export type ChunkOrder = { name: string; why?: string };
+/** One part of a project (Break it down): its actions carry the same name in items.chunk. */
+export type ChunkOrder = {
+  name: string;
+  /** Helm's one-line reason for its place in the order. */
+  why?: string;
+  /** What makes the part checkably finished. */
+  done_when?: string;
+  /** Names of earlier parts that must be done first. */
+  waits_on?: string[];
+};
+
+export type BriefAnswer = { q: string; a: string };
 
 export type Goal = {
   id: string;

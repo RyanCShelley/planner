@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { makeProject, rest, uid } from "./helpers";
+import { makeProject, projectStep, rest, uid } from "./helpers";
 
 const noErrors = async (page: Page) => expect(page.getByText("Something went wrong")).toHaveCount(0);
 type Row = { id: string; area_id: string | null };
@@ -62,6 +62,7 @@ test("a task saved with an area is left alone", async ({ page, context }) => {
   const { project } = await makeProject(context, uid("Garage"), {}, "Family");
 
   await page.goto(`/projects/${project.id}`);
+  await projectStep(page, "Actions");
   const title = uid("Sweep the floor");
   const box = page.getByLabel(/Add an action/i).first();
   await box.fill(title);

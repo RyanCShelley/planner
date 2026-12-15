@@ -1,4 +1,4 @@
-import type { BrowserContext } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 export const uid = (p: string) => `${p} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
@@ -52,4 +52,9 @@ export async function makeProject(context: BrowserContext, title: string, fields
   // Every project gets its goal when it is made.
   const [goal] = await call<{ id: string; area_id: string }>(`goals?project_id=eq.${created.id}&select=id,area_id`);
   return { call, project: created, goal };
+}
+
+/** On a project page, open the Break it down step (Result, Parts, Order, Actions). */
+export async function projectStep(page: Page, step: "Result" | "Parts" | "Order" | "Actions") {
+  await page.getByRole("navigation", { name: "Break it down" }).getByRole("button", { name: new RegExp(`${step}$`) }).click();
 }

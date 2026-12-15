@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { localToday, makeProject, shiftDays, uid } from "./helpers";
+import { localToday, makeProject, projectStep, shiftDays, uid } from "./helpers";
 
 // One-off actions go straight into a project, without the Brain Dump and chunking.
 test("add a single action to a project, with and without a date", async ({ page, context }, info) => {
   const { call, project, goal } = await makeProject(context, uid("Launch the podcast"));
   await page.goto(`/projects/${project.id}`);
+  await projectStep(page, "Actions");
   await expect(page.getByText("No actions yet. Add one below")).toBeVisible();
 
   // Undated: Enter saves it.
@@ -16,7 +17,7 @@ test("add a single action to a project, with and without a date", async ({ page,
   expect((await first).ok()).toBe(true);
   await expect(page.getByText(plain, { exact: true })).toBeVisible();
   await expect(input).toHaveValue("");
-  await expect(page.getByRole("heading", { name: "Massive Action Plan (1)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Plan the actions (1)" })).toBeVisible();
 
   // Dated through the schedule picker: Tomorrow.
   const dated = uid("Book the studio");

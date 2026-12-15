@@ -10,7 +10,8 @@ import { RoleSelect } from "@/components/role-ui";
 import { AddProjectAction } from "@/components/add-project-action";
 import { ProjectActionGroups } from "@/components/project-actions";
 import { CoachShareDialog } from "@/components/coach-share";
-import type { Project } from "@/lib/types";
+import { OrderStep, PartsStep, Stepper, firstStep, stepsDone, type Step } from "@/components/break-it-down";
+import type { ChunkOrder, Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
 
 export default function ProjectPage() {
@@ -32,6 +33,11 @@ export default function ProjectPage() {
   const [deleting, setDeleting] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  // Which Break it down step is open; null until the project loads, then the first step not done yet.
+  const [step, setStep] = useState<Step | null>(null);
+  // Parts just saved in step 2, used by step 3 until the project reloads with them.
+  const [justSaved, setJustSaved] = useState<ChunkOrder[] | null>(null);
+  const goTo = (s: Step) => { setJustSaved(null); setStep(s); };
 
   useEffect(() => {
     if (!project) return;
@@ -55,6 +61,13 @@ export default function ProjectPage() {
   const doneCount = projectItems.filter((i) => i.done_at).length;
   const totalCount = projectItems.length;
   const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
+  // The result counts as written once it says more than the project title it starts as.
+  const resultSet = !!goal && !!goal.goal.trim() && goal.goal.trim() !== project?.title.trim();
+  const done = project ? stepsDone(resultSet, project, projectItems) : null;
+  const ready = !!project && !!goal && loadedId === project.id;
+  useEffect(() => {
+    if (ready && done && step === null) setStep(firstStep(done));
+  }, [ready, done, step]);
 
   if (!project) {
     return loading ? null : (
@@ -144,12 +157,14 @@ export default function ProjectPage() {
         className="w-full bg-transparent text-[28px] font-semibold tracking-tight text-[var(--navy)] outline-none"
       />
 
-      {/* R: Result. The project's goal (what do I want?) with progress. */}
+      {step && done && <Stepper step={step} done={done} onStep={goTo} />}
+
+      {/* R: Result (define done). The project's goal, with progress. Always on top: every step works toward it. */}
       <section aria-labelledby="rpm-result" className={rpmCard}>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <span className={rpmDot}>R</span>
           <h2 id="rpm-result" className={rpmLabel}>Result</h2>
-          <span className="text-xs text-[var(--muted)]">· What do I want?</span>
+          <span className="text-xs text-[var(--muted)]">· Define done: what is true when this is finished?</span>
         </div>
         {goal && (
           <EditText
@@ -157,7 +172,7 @@ export default function ProjectPage() {
             value={goal.goal}
             onSave={(v) => v.trim() && v.trim() !== goal.goal && void updateGoal({ goal: v.trim() })}
             label="Project goal"
-            placeholder="What is the finite outcome?"
+            placeholder="What is true when this is done?"
             wrap
             className="w-full bg-transparent text-lg font-semibold leading-7 tracking-tight text-[var(--navy)] outline-none md:text-xl"
           />
@@ -173,6 +188,41 @@ export default function ProjectPage() {
           )}
         </div>
       </section>
+
+      {step === "result" && (
+        <section aria-label="Next step" className={`${rpmCard} flex flex-wrap items-center justify-between gap-3`}>
+          <p className="text-sm text-[var(--muted)]">
+            {resultSet ? "Result written. Next, break it into the main pieces it takes to get there." : "Write the result above in one line: what is true when this project is done?"}
+          </p>
+          <button type="button" onClick={() => goTo("parts")} disabled={!resultSet}
+            className="min-h-9 rounded-lg bg-[var(--primary)] px-3 text-xs font-semibold text-white disabled:opacity-40">Next: break it into parts →</button>
+        </section>
+      )}
+      {step === "parts" && (
+        <PartsStep key={`parts-${project.id}`} project={project} items={projectItems} onNext={(saved) => { setJustSaved(saved); setStep("order"); }} />
+      )}
+      {step === "order" && (
+        <OrderStep key={`order-${project.id}`} project={justSaved ? { ...project, chunk_order: justSaved } : project}
+          items={projectItems} onNext={() => goTo("actions")} onBack={() => goTo("parts")} />
+      )}
+      {step === "actions" && (
+        <section aria-labelledby="rpm-plan" className={rpmCard}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className={rpmDot}>4</span>
+              <h2 id="rpm-plan" className={rpmLabel}>Plan the actions ({totalCount})</h2>
+              <span className="text-xs text-[var(--muted)]">· Parts in order</span>
+            </div>
+            <button type="button" onClick={() => goTo("order")} className="min-h-8 text-xs font-semibold text-[var(--primary)]">Edit parts or order</button>
+          </div>
+          {projectItems.length === 0 && !(project.chunk_order ?? []).length ? (
+            <p className="text-xs text-[var(--muted)]">No actions yet. Add one below, or break the result into parts first.</p>
+          ) : (
+            <ProjectActionGroups project={project} items={projectItems} milestones={[]} />
+          )}
+          <AddProjectAction project={project} />
+        </section>
+      )}
 
       {/* P: Purpose (why do I want it?). */}
       <section aria-labelledby="rpm-purpose" className={rpmCard}>
@@ -193,22 +243,6 @@ export default function ProjectPage() {
           label="Purpose"
           placeholder="Why does this project matter?"
         />}
-      </section>
-
-      {/* M: Massive Action Plan, in order of operations. */}
-      <section aria-labelledby="rpm-plan" className={rpmCard}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className={rpmDot}>M</span>
-            <h2 id="rpm-plan" className={rpmLabel}>Massive Action Plan ({totalCount})</h2>
-          </div>
-        </div>
-        {projectItems.length === 0 ? (
-          <p className="text-xs text-[var(--muted)]">No actions yet. Add one below.</p>
-        ) : (
-          <ProjectActionGroups project={project} items={projectItems} milestones={[]} />
-        )}
-        <AddProjectAction project={project} />
       </section>
 
       <div className="border-t border-[var(--line)] pt-4 text-xs">

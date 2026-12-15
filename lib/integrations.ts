@@ -241,3 +241,37 @@ export async function connectTeamwork(site: string, apiKey: string): Promise<{ s
   return body;
 }
 
+
+// --- Break it down (project page): Helm interviews, drafts parts, orders them, suggests actions. Nothing is saved
+// by these calls; the page saves what Ryan keeps.
+
+async function projectAi<T>(path: string, body: object, fallback: string): Promise<T> {
+  const res = await fetch(`/api/ai/project/${path}`, {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let msg = fallback;
+    try { msg = ((await res.json()) as { detail?: string }).detail || fallback; } catch { /* keep fallback */ }
+    showError(typeof msg === "string" ? msg : fallback);
+    throw new Error(String(msg));
+  }
+  return (await res.json()) as T;
+}
+
+export type PartDraft = { name: string; done_when: string; why: string };
+export type PartOrder = { name: string; why: string; waits_on: string[] };
+export type ActionDraft = { title: string; est_min: number | null };
+
+export const interviewProject = (projectId: string) =>
+  projectAi<{ questions: string[] }>("interview", { project_id: projectId }, "Helm couldn't come up with questions.").then((r) => r.questions);
+
+export const draftParts = (projectId: string, answers: { q: string; a: string }[]) =>
+  projectAi<{ parts: PartDraft[] }>("parts", { project_id: projectId, answers }, "Helm couldn't draft parts.").then((r) => r.parts);
+
+export const orderParts = (projectId: string) =>
+  projectAi<{ note: string; parts: PartOrder[] }>("order", { project_id: projectId }, "Helm couldn't order the parts.");
+
+export const suggestPartActions = (projectId: string, part: string) =>
+  projectAi<{ actions: ActionDraft[] }>("actions", { project_id: projectId, part }, "Helm couldn't suggest actions.").then((r) => r.actions);
