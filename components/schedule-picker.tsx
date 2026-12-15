@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Anchor, CalendarDays, Clock, CalendarRange, Inbox, Sun, Sunrise, type LucideIcon } from "lucide-react";
-import { useBlocks } from "@/lib/data";
 import { addDays, nextMonday, today, weekStart } from "@/lib/dates";
+import type { Block } from "@/lib/types";
 import {
   INBOX_WHEN, inWeek, onDate, SOMEDAY_WHEN, suggest, weekday, weekNumber, weekRange,
   type When,
@@ -20,6 +20,8 @@ const same = (a: When, b: When) =>
  * or pick Today, Tomorrow, This week, Next week or Someday. Used by the task card,
  * Capture, the row's calendar button (Mac) and the swipe sheet (iPhone).
  */
+const NO_SLOTS: Block[] = [];
+
 export function SchedulePicker({ value, onPick, onTime, autoFocus = false, className = "" }: {
   value: When;
   /** A choice was made: the caller usually closes the picker. */
@@ -30,7 +32,7 @@ export function SchedulePicker({ value, onPick, onTime, autoFocus = false, class
   className?: string;
 }) {
   const t = today();
-  const { blocks } = useBlocks(t, addDays(t, 13));
+  const blocks = NO_SLOTS; // No time slots any more (Ryan, 2026-12-15): days only.
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
   const listId = useId();
@@ -43,7 +45,7 @@ export function SchedulePicker({ value, onPick, onTime, autoFocus = false, class
   const options = useMemo<Option[]>(() => {
     if (text.trim()) {
       const found = suggest(text, blocks, t);
-      return found.length ? found.map((s) => ({ ...s, when: s.when })) : [{ key: "none", label: "No match", detail: "Try “fri 3pm”, “dec 12” or a Focus Slot", when: null }];
+      return found.length ? found.map((s) => ({ ...s, when: s.when })) : [{ key: "none", label: "No match", detail: "Try “fri”, “dec 12” or “next tue”", when: null }];
     }
     const monday = weekStart(t);
     const next = nextMonday(t);
@@ -54,7 +56,7 @@ export function SchedulePicker({ value, onPick, onTime, autoFocus = false, class
       { key: "next-week", label: "Next week", icon: CalendarRange, detail: `W${weekNumber(next)}, ${weekRange(next)}`, when: inWeek(next) },
       { key: "someday", label: "Someday", icon: Anchor, detail: "", when: SOMEDAY_WHEN },
     ];
-    if (value.due_date || value.block_id || value.someday) list.push({ key: "inbox", label: "Back to Inbox", icon: Inbox, detail: "", when: INBOX_WHEN });
+    if (value.due_date || value.block_id || value.someday) list.push({ key: "inbox", label: "No date", icon: Inbox, detail: "", when: INBOX_WHEN });
     return list.map((option) => ({ ...option, selected: !!option.when && option.key !== "inbox" && same(option.when, value) }));
   }, [text, blocks, t, value]);
 

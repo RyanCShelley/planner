@@ -72,7 +72,7 @@ export function HelmHeader() {
     <>
       <header className="sticky top-0 z-30 flex min-h-[56px] shrink-0 items-center justify-between border-b border-line bg-white/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur md:h-16 md:min-h-0 md:justify-end md:px-8 md:pt-0">
         {/* Mobile brand lockup */}
-        <Link href="/actions" aria-label="Helm, Today" className="text-[15px] md:hidden">
+        <Link href="/helm" aria-label="Helm home" className="text-[15px] md:hidden">
           <HelmLockup className="h-7" />
         </Link>
 

@@ -9,14 +9,14 @@ test("security headers are set and the content policy blocks nothing Helm needs"
     if (/Content Security Policy|Refused to (load|connect|execute|frame|apply)/i.test(m.text())) violations.push(m.text());
   });
 
-  const res = await page.goto("/inbox");
+  const res = await page.goto("/actions?show=nodate");
   const h = res!.headers();
   expect(h["content-security-policy"]).toContain("frame-ancestors 'none'");
   expect(h["content-security-policy"]).toContain("object-src 'none'");
   expect(h["content-security-policy"]).toContain(new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin);
   expect(h["x-content-type-options"]).toBe("nosniff");
   expect(h["x-frame-options"]).toBe("DENY");
-  await expect(page.getByRole("heading", { name: "Inbox" }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
 
   for (const path of ["/actions", "/projects", "/review", "/settings"]) {
     await page.goto(path);

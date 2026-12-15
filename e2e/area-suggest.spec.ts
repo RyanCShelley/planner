@@ -23,16 +23,16 @@ test("a task saved without an area is filed by Helm, and Change moves it", async
   const title = uid("Prep Sunday school lesson");
 
   if (info.project.name === "mac") {
-    await page.goto("/actions");
+    await page.goto("/actions?show=today");
     const box = page.getByLabel("Add a task for today");
     await box.fill(title);
     await box.press("Enter");
   } else {
-    await page.goto("/inbox");
+    await page.goto("/actions?show=nodate");
     await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
     const capture = page.getByRole("dialog", { name: "Quick Capture" });
     await capture.getByRole("textbox", { name: "Task text" }).fill(title);
-    await capture.getByRole("button", { name: "Save to Inbox" }).click();
+    await capture.getByRole("button", { name: "Save", exact: true }).click();
   }
 
   await expect(page.getByText("Helm filed it under Faith")).toBeVisible();

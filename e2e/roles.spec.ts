@@ -24,7 +24,7 @@ test("a role gets an icon on its area page, and a task can be given that role", 
   await page.getByRole("region", { name: "Roles" }).getByRole("button", { name: `Icon for ${role}` }).click();
   await expect(page.getByRole("group", { name: `Icons for ${role}` }).getByRole("button", { name: "Shield", exact: true })).toHaveAttribute("aria-pressed", "true");
 
-  await page.goto("/actions");
+  await page.goto("/actions?show=today");
   await rowButton(page, task).click();
   const card = taskPanel(page);
   await card.getByRole("button", { name: "Role", exact: true }).click();
@@ -109,6 +109,6 @@ test("a project goal's role carries to new tasks in the project", async ({ page,
 
   const task = uid("Book the cabin");
   await call("items", { title: task, project_id: project.id, area_id: family.id, due_date: localToday() });
-  await page.goto("/actions");
+  await page.goto("/actions?show=today");
   await expect(rowButton(page, task)).toHaveAccessibleDescription(new RegExp(`Family · ${role}`));
 });

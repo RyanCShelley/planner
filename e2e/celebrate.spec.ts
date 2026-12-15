@@ -38,7 +38,7 @@ test("finishing Today's three plays the short moment, once", async ({ page, cont
   for (const [i, title] of titles.entries()) {
     await call("items", { title, due_date: today, picked_for: today, pick_rank: i + 1, ...(i < 2 ? { done_at: new Date().toISOString() } : {}) });
   }
-  await page.goto("/actions");
+  await page.goto("/helm");
   await expect(page.getByRole("region", { name: "Today's three" })).toContainText("2 of 3 done");
   await page.getByRole("checkbox", { name: `Mark ${titles[2]} complete` }).click();
   const moment = page.locator('[data-celebration="three"]');

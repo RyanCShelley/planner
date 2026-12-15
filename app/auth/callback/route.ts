@@ -23,7 +23,7 @@ export async function GET(request: Request) {
       const next = searchParams.get("next") ?? "";
       // Claude's sign-in comes back to its consent page with the request id.
       const safe = (/^\/[A-Za-z0-9/_-]*$/.test(next) || /^\/oauth\/consent\?authorization_id=[A-Za-z0-9_-]{8,128}$/.test(next))
-        && !next.startsWith("//") ? next : "/actions";
+        && !next.startsWith("//") ? next : "/helm";
       return NextResponse.redirect(`${origin}${safe}`);
     }
   }

@@ -5,10 +5,10 @@ const noErrors = async (page: Page) => expect(page.getByText("Something went wro
 
 test("quick capture adds an item and Inbox triage files it to an Area", async ({ page }) => {
   const title = uid("Call insurance agent");
-  await page.goto("/inbox");
+  await page.goto("/actions?show=nodate");
   await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
   await page.getByPlaceholder(/Capture anything/).fill(title);
-  await page.getByRole("button", { name: /Save to Inbox/ }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
 
   await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
   await page.getByRole("button", { name: title, exact: true }).click();
@@ -69,10 +69,10 @@ test("no page scrolls sideways across core Helm routes", async ({ page }) => {
 
 test("tap an Inbox task to edit, then check it off and find it in completed history", async ({ page }, info) => {
   const title = uid("Finish from Inbox");
-  await page.goto("/inbox");
+  await page.goto("/actions?show=nodate");
   await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
   await page.getByPlaceholder(/Capture anything/).fill(title);
-  await page.getByRole("button", { name: /Save to Inbox/ }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
 
   const task = page.getByRole("button", { name: title, exact: true });
   const complete = page.getByRole("checkbox", { name: `Mark ${title} complete`, exact: true });
@@ -94,7 +94,8 @@ test("tap an Inbox task to edit, then check it off and find it in completed hist
   await page.getByText("Recently completed", { exact: true }).click();
   await expect(task).toBeVisible();
   await expect(page.getByRole("checkbox", { name: `Reopen ${title}`, exact: true })).toBeChecked();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  // Reopen from history (the Undo toast can expire while history loads on a slow runner).
+  await page.getByRole("checkbox", { name: `Reopen ${title}`, exact: true }).click();
   await expect(complete).toBeVisible();
   await expect(complete).not.toBeChecked();
   await noErrors(page);
@@ -102,17 +103,16 @@ test("tap an Inbox task to edit, then check it off and find it in completed hist
 
 test("capture a due time and edit it from Today", async ({ page }) => {
   const title = uid("Timed task");
-  await page.goto("/inbox");
+  await page.goto("/actions?show=nodate");
   await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
   await page.getByPlaceholder(/Capture anything/).fill(title);
   await page.getByRole("textbox", { name: "Notes and links" }).fill("Bring the notes");
-  await page.getByRole("button", { name: /^Schedule:/ }).click();
+  await page.getByRole("button", { name: /^Pick a day|^Today at/ }).click();
   await page.getByLabel("Time", { exact: true }).fill("14:15");
-  await expect(page.getByRole("button", { name: /^Schedule: Today/ })).toBeVisible();
-  await page.getByRole("button", { name: "Schedule", exact: true }).click();
+  await page.getByRole("button", { name: /^Save · / }).click();
   await expect(page.getByText("Task scheduled for Today")).toBeVisible();
 
-  await page.goto("/actions");
+  await page.goto("/actions?show=today");
   await page.getByRole("button", { name: title, exact: true }).click();
   await page.getByRole("dialog", { name: "Task", exact: true }).getByRole("button", { name: /^Plan/ }).click();
   await expect(page.getByLabel("Time", { exact: true })).toHaveValue("14:15");

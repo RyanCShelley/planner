@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, Inbox, ListTodo } from "lucide-react";
+import { AlertCircle, CalendarOff, CheckCircle2, ListTodo } from "lucide-react";
 import { db, useCompletedItems } from "@/lib/data";
 
 function greeting(hour: number) {
@@ -11,12 +11,10 @@ function greeting(hour: number) {
   return "Good evening";
 }
 
-/** Home / Today header (HELM-DESIGN.md §6): compact greeting, Capture, and real counts only. */
-export function TodaySummary({ inboxCount, openToday, overdue, dateLabel, title, showStats = true }: {
-  inboxCount: number; openToday: number; overdue: number; dateLabel: string;
-  /** The page title; Today passes its day switcher. */
+/** Helm's header: greeting, and the day's real counts, each opening Tasks with that filter. */
+export function TodaySummary({ notScheduled, openToday, overdue, dateLabel, title, showStats = true }: {
+  notScheduled: number; openToday: number; overdue: number; dateLabel: string;
   title?: ReactNode;
-  /** The counts are about today, so they hide while another day is open. */
   showStats?: boolean;
 }) {
   const [name, setName] = useState<string | null>(null);
@@ -32,9 +30,10 @@ export function TodaySummary({ inboxCount, openToday, overdue, dateLabel, title,
   }, []);
 
   const stats = [
-    { href: "/inbox", label: "To process", value: inboxCount, icon: Inbox, well: "bg-primary-soft text-primary" },
-    { href: "#today-tasks", label: overdue ? `Open today · ${overdue} overdue` : "Open today", value: openToday + overdue, icon: ListTodo, well: "bg-surface-muted text-navy" },
-    { href: "#completed-today", label: "Done today", value: doneToday.length, icon: CheckCircle2, well: "bg-success-bg text-success" },
+    { href: "/actions?show=today", label: "Due today", value: openToday, icon: ListTodo, well: "bg-primary-soft text-primary" },
+    { href: "/actions?show=overdue", label: "Overdue", value: overdue, icon: AlertCircle, well: overdue ? "bg-danger-bg text-danger" : "bg-surface-muted text-muted" },
+    { href: "/actions?show=nodate", label: "Not scheduled", value: notScheduled, icon: CalendarOff, well: "bg-surface-muted text-navy" },
+    { href: "/actions?show=today", label: "Done today", value: doneToday.length, icon: CheckCircle2, well: "bg-success-bg text-success" },
   ];
 
   return (
@@ -42,10 +41,10 @@ export function TodaySummary({ inboxCount, openToday, overdue, dateLabel, title,
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium text-muted">{hello ? `${hello}${name ? `, ${name}` : ""} · ` : ""}{dateLabel}</p>
-          {title ?? <h1 className="text-[28px] font-bold leading-9 tracking-[-0.02em] text-navy">Today</h1>}
+          {title ?? <h1 className="text-[28px] font-bold leading-9 tracking-[-0.02em] text-navy">Helm</h1>}
         </div>
       </div>
-      {showStats && <ul className="grid grid-cols-3 gap-2 md:gap-3">
+      {showStats && <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:gap-3">
         {stats.map(({ href, label, value, icon: Icon, well }) => (
           <li key={label}>
             <Link href={href} className="flex h-full flex-col gap-1.5 rounded-[var(--radius-card)] border border-line bg-white p-3 transition-colors hover:border-line-strong md:flex-row md:items-center md:gap-3 md:p-4">

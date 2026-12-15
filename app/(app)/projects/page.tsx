@@ -3,7 +3,7 @@
 import { stripHtml } from "@/lib/text";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, CalendarClock, Plus, Target } from "lucide-react";
 import { db, showError, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
@@ -12,6 +12,7 @@ import { fmtDate } from "@/components/plan-ui";
 import { buttonClass } from "@/components/ui/button";
 import { Chip } from "@/components/ui/card";
 import type { Area, Goal, Item, Project } from "@/lib/types";
+import { RolesView } from "@/components/roles-view";
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
@@ -21,6 +22,13 @@ export default function ProjectsPage() {
   const { projects } = useProjects();
   const { goals } = useGoals();
   const { items } = useItems({ open: false });
+  // Projects | Roles tabs; ?tab=roles opens Roles (a role page's breadcrumb links there).
+  const [tab, setTab] = useState<"projects" | "roles">("projects");
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "roles") setTab("roles"); }, []);
+  const pick = (t: "projects" | "roles") => {
+    setTab(t);
+    window.history.replaceState(null, "", t === "roles" ? "/projects?tab=roles" : "/projects");
+  };
 
   async function newProject(area_id: string) {
     const { data, error } = await db()
@@ -59,7 +67,7 @@ export default function ProjectsPage() {
           <h1 className="text-2xl font-semibold leading-8 text-navy">Projects</h1>
           <p className="text-[13px] text-muted">{activeProjects.length ? `${activeProjects.length} active across ${areaCount} ${areaCount === 1 ? "area" : "areas"}` : "Group goals and actions toward a finish line."}</p>
         </div>
-        <div role="group" aria-label="New project" className="flex flex-wrap items-center gap-2">
+        {tab === "projects" && <div role="group" aria-label="New project" className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-muted">New project in</span>
           {sorted.map((a) => (
             <button key={a.id} type="button" onClick={() => newProject(a.id)} aria-label={`New project in ${a.name}`}
@@ -68,10 +76,18 @@ export default function ProjectsPage() {
               {a.name}
             </button>
           ))}
-        </div>
+        </div>}
       </header>
+      <div role="tablist" aria-label="Projects or roles" className="-mt-2 flex gap-5 border-b border-line">
+        {(["projects", "roles"] as const).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => pick(t)}
+            className={`-mb-px border-b-2 py-2 text-sm font-semibold ${tab === t ? "border-primary text-navy" : "border-transparent text-muted hover:text-navy"}`}>
+            {t === "projects" ? "Projects" : "Roles"}
+          </button>
+        ))}
+      </div>
 
-      {activeProjects.length ? (
+      {tab === "roles" ? <RolesView /> : activeProjects.length ? (
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {activeProjects.map((p) => (
             <li key={p.id} className="min-w-0"><ProjectCard project={p} area={areaById.get(p.area_id)!} items={byProject.get(p.id) ?? []} goal={goals.find((g) => g.project_id === p.id)} /></li>

@@ -34,7 +34,7 @@ test("an email labelled Helm becomes one Inbox task with a link back to Gmail", 
   expect(body.title).toBe(`Email: ${subject}`);
   expect((await (await send()).json()).added).toBe(false);
 
-  await page.goto("/inbox");
+  await page.goto("/actions?show=nodate");
   const row = page.getByText(`Email: ${subject}`);
   await expect(row).toHaveCount(1);
   await row.click();

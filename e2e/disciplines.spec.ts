@@ -18,7 +18,7 @@ test("add a discipline, check it off from Today, fix past days on the tracker", 
   await expect(todayCell).toBeVisible();
 
   // Today: one tap checks it off, and it never shows as a task.
-  await page.goto("/actions");
+  await page.goto("/helm");
   const strip = page.getByRole("region", { name: "Disciplines" });
   const chip = strip.getByRole("button", { name: `${name}. Smallest version: One chapter` });
   await expect(chip).toHaveAttribute("aria-pressed", "false");
@@ -81,7 +81,7 @@ test("a repeating task moves to Disciplines with its schedule", async ({ page, c
   const title = uid("Dev time");
   await call("items", { title, due_date: t, repeat: "weekdays" });
 
-  await page.goto("/actions");
+  await page.goto("/actions?show=today");
   await page.getByRole("button", { name: title, exact: true }).click();
   const card = page.getByRole("dialog", { name: "Task", exact: true });
   await card.getByRole("button", { name: /^Repeats/ }).click();

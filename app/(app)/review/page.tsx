@@ -7,7 +7,10 @@ import { useAreas, useGoals, useItems, useLifePlanDocs, useMilestones, useProjec
 import { addTasks } from "@/lib/auto-area";
 import { addDays, today } from "@/lib/dates";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
-import { BatchStep, CaptureStep, ClientWorkStep, PersonalStep, TeamworkStep, TimeBlocksStep, useTeamworkWeek } from "@/components/plan-week";
+import { BatchStep, CaptureStep, TeamworkStep, useTeamworkWeek } from "@/components/plan-week";
+import { WeekBoard } from "@/components/week-board";
+import { ItemSheet } from "@/components/item-sheet";
+import type { Item } from "@/lib/types";
 import { Scorecard } from "@/components/review-scorecard";
 import { deleteTask, INBOX, isInbox, isSomeday, moveTask, onDay } from "@/lib/task-moves";
 
@@ -21,9 +24,7 @@ const STEPS = [
   "Capture",
   "Batch",
   "Teamwork",
-  "Time blocks",
-  "Client work",
-  "Personal & launch",
+  "Plan the days",
 ] as const;
 const PLAN_FROM = 6;
 
@@ -74,8 +75,8 @@ function MeetingRow({ event, label, verb }: { event: CalendarEvent; label: strin
         <div className="text-xs text-[var(--muted)]">{meetingWhen(event.start)}</div>
       </div>
       {state === "added" ? (
-        <Link href="/inbox" className="shrink-0 rounded-lg px-3 py-1 text-xs font-medium text-[var(--primary)] hover:bg-[var(--primary-soft)]">
-          ✓ Added to Inbox
+        <Link href="/actions?show=nodate" className="shrink-0 rounded-lg px-3 py-1 text-xs font-medium text-[var(--primary)] hover:bg-[var(--primary-soft)]">
+          ✓ Added, no date yet
         </Link>
       ) : (
         <button
@@ -90,26 +91,28 @@ function MeetingRow({ event, label, verb }: { event: CalendarEvent; label: strin
   );
 }
 
-const STORAGE_KEY = "helm:review:step:v5";
+const STORAGE_KEY = "helm:review:step:v6";
+// Ryan, 2026-12-15: no time slots. Time blocks, Client work and Personal (9 to 11) became one Plan the days step.
+const V5_STORAGE_KEY = "helm:review:step:v5";
+const FROM_V5: Record<number, number> = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 9, 11: 9 };
 // A review paused under the 9-step numbering (v4) resumes at the matching step of the new flow.
 const V4_STORAGE_KEY = "helm:review:step:v4";
-const FROM_V4: Record<number, number> = { 1: 1, 2: 2, 3: 7, 4: 3, 5: 9, 6: 4, 7: 5, 8: 9, 9: 11 };
+const FROM_V4: Record<number, number> = { 1: 1, 2: 2, 3: 7, 4: 3, 5: 9, 6: 4, 7: 5, 8: 9, 9: 9 };
 // A review paused under the 11-step numbering (v3) resumes at the same place; Gather Loose Ends (3) and
 // Process Notes (5) were removed on 2026-12-15, so those resume at the step after.
 const V3_STORAGE_KEY = "helm:review:step:v3";
-const FROM_V3: Record<number, number> = { 1: 1, 2: 2, 3: 7, 4: 7, 5: 3, 6: 3, 7: 9, 8: 4, 9: 5, 10: 9, 11: 11 };
+const FROM_V3: Record<number, number> = { 1: 1, 2: 2, 3: 7, 4: 7, 5: 3, 6: 3, 7: 9, 8: 4, 9: 5, 10: 9, 11: 9 };
 
 export default function ReviewPage() {
   const [step, setStep] = useState(1);
   const [pastEvents, setPastEvents] = useState<CalendarEvent[]>([]);
-  const [nextEvents, setNextEvents] = useState<CalendarEvent[]>([]);
   const [pausedMsg, setPausedMsg] = useState<string | null>(null);
+  const [openItem, setOpenItem] = useState<Item | null>(null);
 
   const t = today();
-  const planning = step >= 9; // the calendar steps need the room: the step list shrinks to numbers
+  const planning = step >= 9; // the day board needs the room: the step list shrinks to numbers
   const thisMon = mondayOfWeek(t);
   const nextMon = addDays(thisMon, 7);
-  const nextSun = addDays(nextMon, 6);
 
   const { areas } = useAreas();
   const { items } = useItems({ open: false });
@@ -119,6 +122,12 @@ export default function ReviewPage() {
   const { docs } = useLifePlanDocs();
 
   useEffect(() => {
+    const v5 = window.localStorage.getItem(V5_STORAGE_KEY);
+    if (v5) {
+      window.localStorage.removeItem(V5_STORAGE_KEY);
+      const moved = FROM_V5[Number(v5)];
+      if (moved && !window.localStorage.getItem(STORAGE_KEY)) window.localStorage.setItem(STORAGE_KEY, String(moved));
+    }
     const v3 = window.localStorage.getItem(V3_STORAGE_KEY);
     if (v3) {
       window.localStorage.removeItem(V3_STORAGE_KEY);
@@ -142,25 +151,16 @@ export default function ReviewPage() {
     const now = new Date();
     const [y, m, d] = t.split("-").map(Number);
     const weekAgo = new Date(y, m - 1, d - 7);
-    const [ny, nm, nd] = nextSun.split("-").map(Number);
-    const afterNextSun = new Date(ny, nm - 1, nd + 1);
     fetchCalendarEvents(addDays(t, -7), t)
       .then((r) => setPastEvents(onlyMeetings(r.events, weekAgo, now)))
       .catch(() => {});
-    fetchCalendarEvents(t, nextSun)
-      .then((r) => setNextEvents(onlyMeetings(r.events, now, afterNextSun)))
-      .catch(() => {});
-  }, [t, nextSun]);
+  }, [t]);
 
   const openItems = useMemo(() => items.filter((i) => !i.done_at), [items]);
   const inboxItems = useMemo(() => openItems.filter(isInbox), [openItems]);
   const somedayItems = useMemo(() => openItems.filter(isSomeday), [openItems]);
-  // Next week's meetings, for the planning load.
-  const weekMeetings = useMemo(() => nextEvents.filter((e) => e.start && e.start.slice(0, 10) >= nextMon && e.start.slice(0, 10) <= nextSun), [nextEvents, nextMon, nextSun]);
   const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
   const tw = useTeamworkWeek(nextMon);
-  // Work still in Helm: marked Work while batching, not a project action, not done.
-  const workItems = useMemo(() => openItems.filter((i) => i.work && !i.project_id), [openItems]);
 
   const resDoc = docs.find((d) => d.slug === "resolutions");
   const tgrDoc = docs.find((d) => d.slug === "think_and_grow_rich");
@@ -332,7 +332,7 @@ export default function ReviewPage() {
                           onClick={() => moveTask(i, INBOX)}
                           className="rounded-lg border border-[var(--line)] px-3 py-1 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
                         >
-                          Back to Inbox
+                          Back to Tasks
                         </button>
                         <button
                           onClick={() => deleteTask(i)}
@@ -351,14 +351,16 @@ export default function ReviewPage() {
           {step === 6 && <CaptureStep inbox={inboxItems.filter((i) => !i.chunk?.trim())} />}
           {step === 7 && <BatchStep items={openItems} />}
           {step === 8 && <TeamworkStep tw={tw} />}
-          {step === 9 && <TimeBlocksStep weekStart={nextMon} meetings={weekMeetings} tw={tw} workItems={workItems} areas={areas} />}
-          {step === 10 && <ClientWorkStep weekStart={nextMon} tw={tw} workItems={workItems} areas={areas} />}
-          {step === 11 && (
+          {step === 9 && (
             <div className="space-y-4">
-              <PersonalStep weekStart={nextMon} meetings={weekMeetings} areas={areas} items={openItems} />
+              <div>
+                <h2 className="text-xl font-semibold text-[var(--navy)]">Plan the days</h2>
+                <p className="text-xs text-[var(--muted)]">Put each task on the day you&apos;ll do it. Meetings come from Google Calendar; Teamwork tasks show on their due day.</p>
+              </div>
+              <WeekBoard monday={nextMon} items={openItems} areas={areas} onOpen={setOpenItem} teamwork={tw.tasks} />
               <div className="flex justify-end">
                 <Link
-                  href="/actions"
+                  href="/helm"
                   onClick={() => window.localStorage.removeItem(STORAGE_KEY)}
                   className="rounded-xl bg-[var(--primary)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--primary-hover)]"
                 >
@@ -387,6 +389,7 @@ export default function ReviewPage() {
           </div>
         </section>
       </div>
+      <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
     </div>
   );
 }

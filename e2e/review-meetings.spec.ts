@@ -46,9 +46,9 @@ test("Past Meetings lists only real meetings with dates, and Add Follow-up confi
   await expect(page.getByText(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2} · \d{1,2}:\d{2} (AM|PM)$/)).toBeVisible();
 
   await page.getByRole("button", { name: "+ Add Follow-up" }).click();
-  await expect(page.getByRole("link", { name: "✓ Added to Inbox" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "✓ Added, no date yet" })).toBeVisible();
   await page.screenshot({ path: `test-results/screens/${info.project.name}-review-past-meetings.png`, fullPage: true });
 
-  await page.getByRole("link", { name: "✓ Added to Inbox" }).click();
+  await page.getByRole("link", { name: "✓ Added, no date yet" }).click();
   await expect(page.getByText(new RegExp(`Follow up: Ryan<>Haley ${stamp}`))).toBeVisible();
 });

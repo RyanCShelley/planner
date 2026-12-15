@@ -21,7 +21,7 @@ test("This week plans a task for the week, says so on the row, and leaves the In
   const call = await rest(context);
   const title = uid("Renew passport");
   await call("items", { title });
-  await page.goto("/inbox");
+  await page.goto("/actions?show=nodate");
 
   await openPicker(page, title, mobile);
   const t = localToday();
@@ -51,7 +51,7 @@ test("typing a date and time schedules it, and Someday parks a task", async ({ p
   const timed = uid("Call the dentist");
   const parked = uid("Learn Greek");
   await call("items", [{ title: timed }, { title: parked }]);
-  await page.goto("/inbox");
+  await page.goto("/actions?show=nodate");
 
   await openPicker(page, timed, mobile);
   const input = page.getByRole("combobox", { name: "Type a date, time or Focus Slot" });

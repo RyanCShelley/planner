@@ -11,7 +11,7 @@ const sb = (path: string, init: RequestInit = {}) =>
   });
 const step = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^\\d+\\s*${name}$`) }).click();
 
-test("plan the week: capture, batch, Teamwork, time blocks, client work and Send to Teamwork", async ({ page, context }, info) => {
+test("plan the week: capture, batch, Teamwork, plan the days and Send to Teamwork", async ({ page, context }, info) => {
   const shot = async (name: string) => {
     const size = page.viewportSize()!;
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -44,10 +44,10 @@ test("plan the week: capture, batch, Teamwork, time blocks, client work and Send
     await page.goto("/review?step=6");
     const [mark, mom, reg] = [uid("Reply to Mark re Caliber SOW"), uid("Call Mom about Christmas"), uid("Renew car registration")];
     await page.getByRole("textbox", { name: "Brain dump, one per line" }).fill([mark, mom, reg].join("\n"));
-    await page.getByRole("button", { name: "Add 3 to Inbox" }).click();
+    await page.getByRole("button", { name: "Add 3" }).click();
     const loose = page.getByRole("region", { name: "Not grouped yet" });
     await expect(page.getByRole("textbox", { name: "Brain dump, one per line" })).toHaveValue("");
-    await expect(page.getByRole("list", { name: "Already in your Inbox" }).getByText(reg, { exact: true })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Not scheduled yet" }).getByText(reg, { exact: true })).toBeVisible();
     await shot("1-capture");
 
     // 7. Batch: Helm proposes headings and Work/Personal; he moves one himself.
@@ -83,25 +83,27 @@ test("plan the week: capture, batch, Teamwork, time blocks, client work and Send
     await expect(page.getByText("4h", { exact: true }).first()).toBeVisible(); // 3h + 1h for the one with no estimate
     await shot("3-teamwork");
 
-    // 9. Time blocks: a block on Monday 9-12, marked Work.
-    await call("blocks", { date: mon, name: "Client work", start_time: "09:00:00", length_min: 180, part_of_day: "morning" });
-    await step(page, "Time blocks");
-    const blocks = page.getByRole("region", { name: "This week's blocks" });
-    await blocks.getByRole("group", { name: "Client work is" }).getByRole("button", { name: "Work" }).click();
-    await expect(page.getByRole("region", { name: "Accounted for" })).toContainText("Work blocks3h");
-    await shot("4-time-blocks");
+    // 9. Plan the days: Monday to Sunday, no times. Teamwork tasks sit on their due day; a task goes on a day.
+    await step(page, "Plan the days");
+    const weekday = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
+    const monday = page.getByRole("region", { name: `${weekday(mon)} ${Number(mon.slice(8))}` });
+    await expect(monday.getByRole("list", { name: "Teamwork on Mon" }).getByText("Q1 content calendar")).toBeVisible();
+    const pile = page.getByRole("region", { name: "Not scheduled" });
+    if (info.project.name === "mac") {
+      await pile.getByRole("button", { name: mom }).dragTo(monday);
+      await expect(monday.getByRole("button", { name: mom })).toBeVisible();
+      await expect.poll(async () => (await call<{ due_date: string }>(`items?id=eq.${id(mom)}&select=due_date`))[0].due_date).toBe(mon);
+    }
+    await shot("4-plan-days");
 
-    // 10. Client work: the Teamwork task goes in the work block; the work email goes to Teamwork.
-    await step(page, "Client work");
-    await page.getByRole("combobox", { name: "Block for Q1 content calendar" }).selectOption({ label: `Client work · Mon 09:00` });
-    await expect(page.getByRole("region", { name: "Work blocks" })).toContainText("Caliber Collision · Q1 content calendar");
-    await expect.poll(async () => (await call(`planned_teamwork?teamwork_task_id=eq.901&select=id`)).length).toBe(1);
-    const work = page.getByRole("region", { name: "Work still in Helm" });
-    await work.getByRole("listitem").filter({ hasText: mark }).getByRole("button", { name: "Send to Teamwork" }).click();
-    const form = work.getByRole("region", { name: "Send to Teamwork" });
+    // The work email goes to Teamwork from its card.
+    await pile.getByRole("button", { name: mark }).click();
+    const card = page.getByRole("dialog", { name: "Task", exact: true });
+    await card.getByRole("button", { name: "Send to Teamwork" }).click();
+    const form = card.getByRole("region", { name: "Send to Teamwork" });
     await form.getByRole("combobox").first().selectOption("1");
     await expect(form.getByRole("combobox").nth(1)).toHaveValue("77"); // the only list is picked
-    await shot("5-client-work");
+    await shot("5-send");
     await form.getByRole("button", { name: "Send and remove from Helm" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Sent to Teamwork" })).toBeVisible();
     expect(sent).toEqual({ item_id: id(mark), tasklist_id: "77", due_date: null });
