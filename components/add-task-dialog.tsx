@@ -11,7 +11,7 @@ import { suggestBatch } from "@/lib/tasks-view";
 import { inWeek } from "@/lib/when";
 import type { Item, TaskBatch } from "@/lib/types";
 
-export type AddWhen = "today" | "week" | "none";
+export type AddWhen = "today" | "week" | "date" | "none";
 
 export function AddTaskDialog({ batches, items, initialBatch, initialWhen, onClose }: {
   batches: TaskBatch[]; items: Item[]; initialBatch: string; initialWhen: AddWhen; onClose: () => void;
@@ -21,6 +21,8 @@ export function AddTaskDialog({ batches, items, initialBatch, initialWhen, onClo
   const [batchId, setBatchId] = useState(initialBatch);
   const [touched, setTouched] = useState(!!initialBatch);
   const [when, setWhen] = useState<AddWhen>(initialWhen);
+  const [date, setDate] = useState(today());
+  const [remind, setRemind] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const d = ref.current;
@@ -33,10 +35,12 @@ export function AddTaskDialog({ batches, items, initialBatch, initialWhen, onClo
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const t = title.trim();
-    if (!t || busy) return;
+    if (!t || busy || (when === "date" && !date)) return;
     setBusy(true);
     const d = today();
-    const dated: Partial<Item> = when === "today" ? { due_date: d } : when === "week" ? inWeek(weekStart(d)) : {};
+    const dated: Partial<Item> = when === "today" ? { due_date: d } : when === "week" ? inWeek(weekStart(d)) : when === "date" ? { due_date: date } : {};
+    // A reminder is a push at the task's date + time (the existing reminder cron), so it needs a day.
+    if (remind && dated.due_date && !dated.due_window) dated.due_time = `${remind}:00`;
     const ok = await addTasks({ title: t, batch_id: batchId || null, ...dated });
     setBusy(false);
     if (ok) onClose();
@@ -63,7 +67,19 @@ export function AddTaskDialog({ batches, items, initialBatch, initialWhen, onClo
             {batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </label>
-        <Segmented label="When" value={when} onChange={setWhen} full options={[["today", "Today"], ["week", "This week"], ["none", "No date"]] as const} />
+        <Segmented label="When" value={when} onChange={setWhen} full options={[["today", "Today"], ["week", "This week"], ["date", "Pick date"], ["none", "No date"]] as const} />
+        {when === "date" && (
+          <input type="date" value={date} min={today()} onChange={(e) => setDate(e.target.value)} aria-label="Due date"
+            className="h-10 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm text-navy" />
+        )}
+        {(when === "today" || when === "date") ? (
+          <label className="flex items-center gap-3 text-xs font-medium text-muted">Remind me at
+            <input type="time" value={remind} onChange={(e) => setRemind(e.target.value)} aria-label="Remind me at"
+              className="h-10 flex-1 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm text-navy" />
+          </label>
+        ) : (
+          <p className="text-xs text-muted">Pick Today or a date to set a reminder.</p>
+        )}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="h-9 rounded-[var(--radius-control)] px-3 text-sm font-medium text-muted hover:bg-surface-muted">Cancel</button>
           <button type="submit" disabled={!title.trim() || busy} className="h-9 rounded-[var(--radius-control)] bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50">Add task</button>

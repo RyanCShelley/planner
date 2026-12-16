@@ -108,11 +108,17 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
     await expect(dialog.getByText("Helm suggests:")).toBeVisible();
     await dialog.getByRole("button", { name: "Use" }).click();
     await expect(dialog.getByRole("combobox")).toHaveValue(batch("Home & Errands"));
-    await dialog.getByRole("group", { name: "When" }).getByRole("button", { name: "Today" }).click();
+    // A specific date plus a reminder time (the push reminder fires at date + time).
+    await dialog.getByRole("group", { name: "When" }).getByRole("button", { name: "Pick date" }).click();
+    const later = new Date(Date.now() + 3 * 86400000).toLocaleDateString("en-CA");
+    await dialog.getByLabel("Due date").fill(later);
+    await dialog.getByLabel("Remind me at").fill("09:30");
     await shot(page, info.project.name, "4-add-task");
     await dialog.getByRole("button", { name: "Add task" }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await call<{ batch_id: string }>(`items?title=eq.${encodeURIComponent(newTitle)}&select=batch_id`))[0]?.batch_id).toBe(batch("Home & Errands"));
+    const added = (await call<{ due_date: string; due_time: string }>(`items?title=eq.${encodeURIComponent(newTitle)}&select=due_date,due_time`))[0];
+    expect(added).toEqual({ due_date: later, due_time: "09:30:00" });
 
     // The top 3 slot unpins.
     if (mobile) await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^Today\s*\d/ }).click();

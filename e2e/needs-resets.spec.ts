@@ -23,7 +23,7 @@ async function feedNeeds(context: BrowserContext) {
 test("What do I need? offers resets by what I'm short on and runs a timer, logging nothing", async ({ page, context }, info) => {
   const call = await rest(context);
   const before = (await call("wins?select=id")).length;
-  await page.goto("/actions?show=today");
+  await page.goto("/celebrate?tab=resets");
   await page.getByRole("button", { name: "What do I need?" }).click();
   const sheet = page.getByRole("dialog", { name: "What do I need?" });
   await expect(sheet.getByRole("radio", { name: /Step outside with no phone/ })).toBeVisible();
@@ -47,7 +47,7 @@ test("What do I need? offers resets by what I'm short on and runs a timer, loggi
 });
 
 test("edit my resets: add, change minutes, remove", async ({ page }, info) => {
-  await page.goto("/actions?show=today");
+  await page.goto("/celebrate?tab=resets");
   await page.getByRole("button", { name: "What do I need?" }).click();
   await page.getByRole("link", { name: "Edit my resets" }).click();
   await expect(page).toHaveURL(/\/celebrate\?tab=resets/);
