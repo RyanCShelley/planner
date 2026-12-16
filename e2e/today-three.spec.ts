@@ -1,9 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
-import { localToday, makeGoal, rest, shiftDays, uid } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { localToday, rest, shiftDays, uid } from "./helpers";
 
 // B6: Today's three sit at the top of Today (and only there), and End the day decides the rest.
-const three = (page: Page) => page.getByRole("region", { name: "Today's three" });
-const picker = (page: Page) => page.getByRole("combobox", { name: "Add to Today's three" });
 
 test.beforeEach(async ({ context }) => {
   // Start each run with no picks for today, so earlier runs don't fill the three.
@@ -11,39 +9,36 @@ test.beforeEach(async ({ context }) => {
   await call(`items?picked_for=eq.${localToday()}`, { picked_for: null, pick_rank: null }, "PATCH");
 });
 
-test("pick three for today; they pin to the top and leave the lists below", async ({ page, context }, info) => {
+// Redesign (2026-12-16): Today's three left the hub; it is picked from the task card and shows as #1-#3 in Tasks.
+test("pick three for today from the task card; Tasks marks them 1 to 3", async ({ page }) => {
   const today = localToday();
-  const { call, goal } = await makeGoal(context, uid("Run a 10K"));
+  const call = await rest(page.context());
   const [a, b, c, d] = ["Long run", "Stretch", "Plan meals", "Fold laundry"].map((t) => uid(t));
-  await call("items", { title: a, due_date: today, goal_id: goal.id, area_id: goal.area_id });
-  for (const title of [b, c, d]) await call("items", { title, due_date: today });
+  for (const title of [a, b, c, d]) await call("items", { title, due_date: today });
 
-  await page.goto("/helm");
-  // Goal-linked tasks are offered first.
-  // (Other tests leave tasks on today too, so check that no plain task comes before a goal-linked one.)
-  await expect(picker(page).locator("option", { hasText: a })).toHaveText(new RegExp(`^${a} · toward`));
-  const labels = (await picker(page).locator("option").allTextContents()).slice(1);
-  const linked = labels.map((l) => l.includes(" · toward "));
-  expect(linked.indexOf(false) === -1 || linked.lastIndexOf(true) < linked.indexOf(false)).toBe(true);
-  for (const title of [a, b, c]) {
-    await picker(page).selectOption({ label: (await picker(page).locator("option", { hasText: title }).textContent())! });
-    await expect(three(page).getByRole("button", { name: title, exact: true })).toBeVisible();
+  await page.goto("/actions?show=today");
+  const card = page.getByRole("dialog", { name: "Task", exact: true });
+  const close = () => card.getByRole("button", { name: "Close" }).first().click().catch(() => {});
+  for (const [n, title] of [a, b, c].entries()) {
+    await page.getByRole("button", { name: title }).first().click();
+    await card.getByRole("button", { name: "Add to Today's three" }).click();
+    await expect(card.getByRole("button", { name: "Remove from Today's three" })).toBeVisible();
+    await close();
+    await expect(page.getByText(`Today's three, number ${n + 1}`)).toBeAttached();
   }
-  await expect(picker(page)).toHaveCount(0);
-  await expect(three(page)).toContainText("0 of 3 done");
-  // A pick shows once: not again under Anytime, and not inside an area group.
-  await expect(page.getByRole("button", { name: a, exact: true })).toHaveCount(1);
-  if (info.project.name === "mac") await page.screenshot({ path: "test-results/screens/mac-today-three.png" });
+  // Three picked: the fourth task's card no longer offers it.
+  await page.getByRole("button", { name: d }).first().click();
+  await expect(card.getByRole("button", { name: "Add to Today's three" })).toHaveCount(0);
+  await close();
+  const picked = await call<{ title: string; pick_rank: number }>(`items?picked_for=eq.${today}&select=title,pick_rank&order=pick_rank`);
+  expect(picked.map((p) => p.title)).toEqual([a, b, c]);
 
-  // Picks survive a reload, and the task card can take one out again.
+  // And the card takes one out again.
   await page.reload();
-  await expect(three(page).getByRole("button", { name: b, exact: true })).toBeVisible();
-  await page.getByRole("button", { name: b, exact: true }).click();
-  await page.getByRole("dialog", { name: "Task", exact: true }).getByRole("button", { name: "Remove from Today's three" }).click();
-  await page.getByRole("dialog", { name: "Task", exact: true }).getByRole("button", { name: "Close" }).first().click().catch(() => {});
-  await expect(three(page).getByRole("button", { name: b, exact: true })).toHaveCount(0);
-  await expect(three(page)).toContainText("0 of 2 done");
-  await expect(picker(page).locator("option", { hasText: d })).toHaveCount(1);
+  await page.getByRole("button", { name: b }).first().click();
+  await card.getByRole("button", { name: "Remove from Today's three" }).click();
+  await close();
+  await expect.poll(async () => (await call(`items?picked_for=eq.${today}&select=id`)).length).toBe(2);
 });
 
 test("End the day: done, decide the rest, tomorrow's first focus, check in, close", async ({ page, context }, info) => {
@@ -96,7 +91,11 @@ test("End the day: done, decide the rest, tomorrow's first focus, check in, clos
   expect(checkin.value_lived).toBe("yes");
   expect(Object.values(checkin.area_ratings)).toContain(3);
 
-  await page.getByRole("button", { name: "End the day" }).click();
+  // The hub's Daily Review card opens it again (the day is closed now).
+  await page.goto("/helm");
+  const review = page.getByRole("region", { name: "Daily Review" });
+  await expect(review).toContainText("✓ Day closed");
+  await review.getByRole("button", { name: "Open Daily Review again" }).click();
   await page.getByRole("dialog", { name: "End the day" }).getByText("Notification times").click();
   await expect(page.getByRole("dialog", { name: "End the day" }).getByLabel("End the day (weekdays) at")).toHaveValue(at);
 });

@@ -31,11 +31,10 @@ const STEPS: { key: StartStep; label: string; sub: string; write?: string }[] = 
   { key: "review", label: "Look over today", sub: "Today's tasks and Today's three" },
 ];
 
-/** The morning checklist on Today. Folds to one line once every step is ticked. */
+/** The morning checklist on the hub: four steps, with the first focus block pinned to the bottom of the card. */
 export function StartDay({ onPlayDeck }: { onPlayDeck: () => void }) {
   const { day, checkin } = useDeckToday();
   const settings = useUserSettings();
-  const [open, setOpen] = useState(false);
   const done = new Set(checkin?.start_done ?? []);
   const read = !!checkin?.deck_read_at;
   const count = Number(read) + STEPS.filter((s) => done.has(s.key)).length;
@@ -43,36 +42,36 @@ export function StartDay({ onPlayDeck }: { onPlayDeck: () => void }) {
   const toggle = (key: StartStep) =>
     void saveCheckin(day, { start_done: done.has(key) ? [...done].filter((k) => k !== key) : [...done, key] });
   const weekday = isWeekday(day);
-
-  if (count === total && !open)
-    return (
-      <button type="button" onClick={() => setOpen(true)} className="flex w-full items-center gap-2 rounded-2xl border border-line bg-white px-3.5 py-2.5 text-left text-sm text-navy">
-        <Sunrise className="size-4 text-primary" aria-hidden="true" /><span className="font-semibold">Day started</span>
-        <span className="text-muted">· {total} of {total}</span><Check className="ml-auto size-4 text-success" aria-hidden="true" />
-      </button>
-    );
+  const started = count === total;
 
   return (
-    <section aria-labelledby="start-day" className="rounded-2xl border border-line bg-white p-3.5">
-      <div className="flex items-center justify-between">
-        <h2 id="start-day" className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
-          <Sunrise className="size-4 text-primary" aria-hidden="true" />Start the day
-        </h2>
-        <span className="text-xs text-muted">{count} of {total}</span>
+    <section aria-labelledby="start-day" className="flex h-full flex-col overflow-hidden rounded-[var(--radius-panel)] border border-line bg-white">
+      <div className="px-4 pt-3.5">
+        <div className="flex items-center justify-between">
+          <h2 id="start-day" className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
+            <Sunrise className="size-4 text-primary" aria-hidden="true" />Start the day
+          </h2>
+          {started
+            ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-success"><Check className="size-3.5" aria-hidden="true" />Day started</span>
+            : <span className="text-xs text-muted">{count} of {total}</span>}
+        </div>
+        <div className="mt-2 flex gap-1" aria-hidden="true">
+          {Array.from({ length: total }, (_, n) => <span key={n} className={`h-1 flex-1 rounded-full ${n < count ? "bg-primary" : "bg-line"}`} />)}
+        </div>
       </div>
-      <div className="mt-2 flex gap-1" aria-hidden="true">
-        {Array.from({ length: total }, (_, n) => <span key={n} className={`h-1 flex-1 rounded-full ${n < count ? "bg-primary" : "bg-line"}`} />)}
-      </div>
-      <ul className="mt-1 divide-y divide-[var(--surface-muted)]">
-        <li className="flex min-h-12 items-center gap-3">
+      <ul className="mt-1 flex-1 divide-y divide-[var(--surface-muted)] px-4 pb-2">
+        <li className="flex min-h-14 items-center gap-3">
           <input type="checkbox" checked={read} readOnly onClick={(e) => { e.preventDefault(); if (!read) onPlayDeck(); }}
             aria-label="Read my Life Plan" className="size-5 accent-[var(--primary)]" />
-          <span className={`flex-1 text-sm font-semibold ${read ? "text-muted line-through" : "text-navy"}`}>Read my Life Plan</span>
-          {!read && <button type="button" onClick={onPlayDeck} className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-navy">Play</button>}
+          <span className="min-w-0 flex-1">
+            <span className={`block text-sm font-semibold ${read ? "text-muted line-through" : "text-navy"}`}>Read my Life Plan</span>
+            <span className="block text-xs text-muted">Today&apos;s stack, about a minute</span>
+          </span>
+          {!read && <button type="button" onClick={onPlayDeck} className="rounded-[var(--radius-control)] border border-line px-2.5 py-1 text-xs font-semibold text-navy hover:bg-surface-muted">Play</button>}
         </li>
         {STEPS.map((s) => (
           <li key={s.key}>
-            <label className="flex min-h-12 cursor-pointer items-center gap-3">
+            <label className="flex min-h-14 cursor-pointer items-center gap-3">
               <input type="checkbox" checked={done.has(s.key)} onChange={() => toggle(s.key)} aria-label={s.label} className="size-5 accent-[var(--primary)]" />
               <span className="min-w-0 flex-1">
                 <span className={`block text-sm font-semibold ${done.has(s.key) ? "text-muted line-through" : "text-navy"}`}>{s.label}</span>
@@ -80,45 +79,72 @@ export function StartDay({ onPlayDeck }: { onPlayDeck: () => void }) {
               </span>
               {s.write && !done.has(s.key) && (
                 <Link href={`/notebooks?write=${s.write}`} aria-label={`Write ${s.label}`}
-                  className="rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-hover">Write</Link>
+                  className="rounded-[var(--radius-control)] bg-primary px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-hover">Write</Link>
               )}
             </label>
           </li>
         ))}
       </ul>
       {weekday && (
-        <div className="-mx-3.5 -mb-3.5 mt-1 rounded-b-2xl bg-primary-soft px-3.5 py-2.5">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-primary">First focus block</p>
+        <div className="mt-auto border-t border-[#D5E5F7] bg-primary-soft px-4 py-3">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-primary">First Focus Block</p>
           <EditText value={settings?.first_focus ?? "Email batch, then clock into Teamwork"} label="First focus block"
             onSave={(v) => v.trim() && void saveUserSettings({ first_focus: v.trim().slice(0, 120) })}
-            className="mt-0.5 w-full bg-transparent text-sm font-semibold text-navy outline-none focus:rounded focus:ring-1 focus:ring-primary" />
+            className="mt-0.5 w-full bg-transparent text-base font-semibold text-navy outline-none focus:rounded focus:ring-1 focus:ring-primary md:text-sm" />
         </div>
       )}
-      {open && count === total && <button type="button" onClick={() => setOpen(false)} className="mt-2 text-xs text-muted">Fold away</button>}
     </section>
   );
 }
 
-/** After 4 PM on a weekday, until the day is closed: a nudge to End the day. */
-export function EndDayCard({ onOpen }: { onOpen: () => void }) {
+const STEP_SUMMARY = ["Wins", "Decide open tasks", "Tomorrow's first focus", "Core 4"];
+
+const clock = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+
+/** The bottom of the hub: the evening Daily Review (End the day), its time, its four steps and the button that opens it. */
+export function DailyReviewCard({ onOpen }: { onOpen: () => void }) {
   const { day, checkin } = useDeckToday();
+  const settings = useUserSettings();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(t);
   }, []);
-  const settings = useUserSettings();
-  const [h, m] = (settings?.evening_time ?? "16:00").split(":").map(Number);
-  const due = isWeekday(day) && now.getHours() * 60 + now.getMinutes() >= h * 60 + m;
-  if (!due || checkin?.closed_at) return null;
+  const at = settings?.evening_time ?? "16:00";
+  const [h, m] = at.split(":").map(Number);
+  const weekday = isWeekday(day);
+  const closed = !!checkin?.closed_at;
+  const due = weekday && !closed && now.getHours() * 60 + now.getMinutes() >= h * 60 + m;
   return (
-    <section aria-label="End the day" className="flex items-center gap-3 rounded-2xl border border-line bg-gradient-to-r from-[#FFF6DB] to-[#FBEDE6] p-3.5">
-      <Moon className="size-5 shrink-0 text-[var(--idea)]" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-navy">Time to end the day</p>
-        <p className="text-xs text-muted">Four quick steps, then family time.</p>
+    <section aria-labelledby="daily-review"
+      className={`rounded-[var(--radius-panel)] border p-4 md:flex md:items-center md:gap-5 md:p-5 ${due ? "border-[#F2D9A8] bg-gradient-to-r from-[#FFF6DB] to-[#FBEDE6]" : "border-line bg-white"}`}>
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <span className={`grid size-10 shrink-0 place-items-center rounded-[var(--radius-card)] ${due ? "bg-white/70 text-[var(--idea)]" : "bg-reflection-bg text-reflection"}`}>
+          <Moon className="size-5" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h2 id="daily-review" className="text-[15px] font-semibold text-navy">Daily Review</h2>
+            <span className="text-xs text-muted">
+              {closed ? "✓ Day closed" : weekday ? `${due ? "Due now · " : ""}Weekdays at ${clock(at)}` : "Weekends are off. Open it anytime."}
+            </span>
+          </div>
+          <ol className="mt-2 flex flex-wrap gap-1.5">
+            {STEP_SUMMARY.map((s, n) => (
+              <li key={s} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-xs text-navy">
+                <span className="grid size-4 place-items-center rounded-full bg-surface-muted text-[10px] font-bold text-muted">{n + 1}</span>{s}
+              </li>
+            ))}
+          </ol>
+        </div>
       </div>
-      <button type="button" onClick={onOpen} className="shrink-0 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white">End the day</button>
+      <button type="button" onClick={onOpen}
+        className="mt-3 h-11 w-full shrink-0 rounded-[var(--radius-control)] bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-hover md:mt-0 md:w-auto">
+        {closed ? "Open Daily Review again" : "Start Daily Review →"}
+      </button>
     </section>
   );
 }

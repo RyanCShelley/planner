@@ -25,23 +25,32 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     // The front door and the old Inbox both land on Helm.
     await page.goto("/inbox");
     await expect(page).toHaveURL(/\/helm$/);
-    await expect(page.getByRole("heading", { name: "Helm", level: 1 })).toBeVisible();
-    const stats = page.getByRole("list").filter({ hasText: "Due today" });
-    await expect(stats.getByRole("link", { name: /2\s*Due today/ })).toBeVisible();
-    await expect(stats.getByRole("link", { name: /1\s*Overdue/ })).toBeVisible();
-    await expect(stats.getByRole("link", { name: /2\s*Not scheduled/ })).toBeVisible();
-    // Shared test user: another spec may already have started the day.
-    await expect(page.getByRole("region", { name: "Start the day" }).or(page.getByRole("button", { name: /Day started/ }))).toBeVisible();
-    const notScheduled = page.getByRole("region", { name: "Not scheduled yet" });
-    await expect(notScheduled.getByText("Look into Roth conversion", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("Add to Today's three")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "At the Helm", level: 1 })).toBeVisible();
+    const stats = page.getByRole("region", { name: "Task Overview" });
+    await expect(stats.getByRole("link", { name: /2\s*Due Today/ })).toBeVisible();
+    await expect(stats.getByRole("link", { name: /1\s*Past Due/ })).toBeVisible();
+    await expect(stats.getByRole("link", { name: /2\s*Not Scheduled/ })).toBeVisible();
+    await expect(stats.getByRole("link", { name: "Open Tasks ›" })).toHaveAttribute("href", "/actions");
+    // Redesign (2026-12-16): Start the day beside the Life Plan, then Disciplines, then the Daily Review.
+    await expect(page.getByRole("region", { name: "Start the day" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Your Life Plan" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Daily Review" }).getByRole("button", { name: /Daily Review/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Today's three" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Not scheduled yet" })).toHaveCount(0);
+    // Focus for the Day is kept on today's check-in.
+    const focus = page.getByRole("textbox", { name: "Focus for the Day" });
+    // Unique per run: an unchanged value is not saved again (the other device project ran first today).
+    const focusText = `Ship the proposal ${suffix}`;
+    await focus.fill(focusText);
+    const saved = page.waitForResponse((r) => r.url().includes("/rest/v1/day_checkins") && r.request().method() === "POST");
+    await focus.press("Enter");
+    expect((await saved).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: "Focus for the Day" })).toHaveValue(focusText);
     await shot(page, info.project.name, "helm");
-    // Give one a week from the hub.
-    await notScheduled.getByRole("listitem").filter({ hasText: "Replace porch light" }).getByRole("button", { name: "Next week" }).click();
-    await expect(notScheduled.getByText("Replace porch light", { exact: true })).toHaveCount(0);
 
     // Tasks: Today by default, grouped by project and part, overdue included; no calendar on the page.
-    await stats.getByRole("link", { name: /Overdue/ }).click();
+    await stats.getByRole("link", { name: /Past Due/ }).click();
     await expect(page).toHaveURL(/\/actions$/);
     const show = page.getByRole("group", { name: "Show" });
     await expect(show.getByRole("button", { name: /^Overdue/ })).toHaveAttribute("aria-pressed", "true");

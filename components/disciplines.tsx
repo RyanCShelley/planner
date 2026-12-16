@@ -85,57 +85,113 @@ export const MissedNudge = () => (
   <span className="inline-flex whitespace-nowrap rounded-full bg-idea-bg px-2 py-0.5 text-[11px] font-semibold text-idea">Missed last time · don&apos;t miss twice</span>
 );
 
-/** Today's disciplines: one tap checks one off. Hidden until there is a discipline to show. */
+const WEEK_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+
+type Rhythm = { day: string; state: "full" | "some" | "none" | "rest" | "future"; done: number; of: number };
+
+/** Mon to Sun of this week: how many of the day's scheduled disciplines got done. */
+function weekRhythm(disciplines: Discipline[], all: Map<string, Checks>, t: string): Rhythm[] {
+  const monday = mondayOf(t);
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = shift(monday, i);
+    if (day > t) return { day, state: "future", done: 0, of: 0 };
+    let done = 0;
+    let of = 0;
+    for (const d of disciplines) {
+      const st = dayState(ruleOf(d), all.get(d.id) ?? EMPTY, day, t);
+      if (st === "done") { done++; of++; }
+      else if (st === "missed" || st === "today") of++;
+    }
+    return { day, done, of, state: of === 0 ? "rest" : done === of ? "full" : done > 0 ? "some" : "none" };
+  });
+}
+
+function RhythmDots({ rhythm, t, compact }: { rhythm: Rhythm[]; t: string; compact?: boolean }) {
+  return (
+    <ol aria-label="This week" className={`flex ${compact ? "justify-between" : "gap-2"}`}>
+      {rhythm.map((r, i) => {
+        const fill = r.state === "full" ? "bg-primary border-primary" : r.state === "some" ? "border-primary [background:linear-gradient(90deg,var(--primary)_50%,white_50%)]"
+          : r.state === "none" ? "border-line-strong bg-white" : "border-dashed border-line bg-white";
+        const text = r.state === "future" ? "later" : r.state === "rest" ? "nothing scheduled" : `${r.done} of ${r.of} done`;
+        return (
+          <li key={r.day} className="flex flex-col items-center gap-1" aria-label={`${dayLabel(r.day)}: ${text}`}>
+            <span className={`text-[10px] font-semibold ${r.day === t ? "text-primary" : "text-muted"}`} aria-hidden="true">{WEEK_LETTERS[i]}</span>
+            <span className={`size-3.5 rounded-full border-[1.5px] ${fill} ${r.day === t ? "ring-2 ring-primary/30 ring-offset-1" : ""}`} aria-hidden="true" />
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** The hub's Discipline Track: today's disciplines as one-tap pills, today's progress and this week's rhythm. */
 export function TodayDisciplines() {
   const t = today();
   const { disciplines } = useDisciplines();
   const all = useDisciplineChecks();
   const { areas } = useAreas();
-  const due = disciplines.filter((d) => isScheduled(ruleOf(d), t));
-  if (!due.length) return null;
+  if (!disciplines.length) return null;
+  const due = disciplines.filter((d) => isScheduled(ruleOf(d), t) && t >= d.start_date);
   const doneCount = due.filter((d) => all.get(d.id)?.get(t) === "done").length;
+  const pct = due.length ? Math.round((doneCount / due.length) * 100) : 0;
+  const rhythm = weekRhythm(disciplines, all, t);
+  const bar = (
+    <div className="h-2 overflow-hidden rounded-full bg-surface-muted" role="progressbar" aria-label="Disciplines done today"
+      aria-valuemin={0} aria-valuemax={due.length} aria-valuenow={doneCount}>
+      <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${pct}%` }} />
+    </div>
+  );
+  const seeMonth = <Link href="/disciplines" className="text-xs font-semibold text-primary hover:underline">See month ›</Link>;
+
   return (
-    <section aria-labelledby="today-disciplines" className="rounded-[var(--radius-card)] border border-line bg-white p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 id="today-disciplines" className="text-[15px] font-semibold text-navy">Disciplines</h2>
-        <span className="text-xs text-muted">{doneCount} of {due.length} today · <Link href="/disciplines" className="font-semibold text-primary hover:underline">See month</Link></span>
+    <section aria-labelledby="today-disciplines" className="rounded-[var(--radius-panel)] border border-line bg-white p-4 md:grid md:grid-cols-[minmax(0,1fr)_240px] md:gap-5 md:p-5">
+      <div className="min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="today-disciplines" className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
+            <Flame className="size-4 text-primary" aria-hidden="true" />Disciplines
+          </h2>
+          <span className="text-xs text-muted md:hidden">{doneCount} of {due.length} today</span>
+        </div>
+        <div className="mt-2.5 md:hidden">{bar}</div>
+        {due.length === 0 ? <p className="mt-3 text-sm text-muted">Nothing scheduled today. Rest well.</p> : (
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {due.map((d) => {
+              const checks = all.get(d.id) ?? EMPTY;
+              const on = checks.get(t) === "done";
+              const color = colorOf(d, areas);
+              const weekDone = d.cadence === "weekly" ? Array.from({ length: 7 }, (_, i) => checks.get(shift(mondayOf(t), i))).filter((x) => x === "done").length : null;
+              const label = `${d.name}${weekDone !== null ? `, ${weekDone} of ${d.times_per_week} this week` : ""}${d.smallest ? `. Smallest version: ${d.smallest}` : ""}`;
+              return (
+                <li key={d.id}>
+                  <button type="button" aria-pressed={on} aria-label={label} title={d.smallest ? `Smallest version: ${d.smallest}` : undefined}
+                    onClick={() => void setCheck(d, t, on ? null : "done")}
+                    className="inline-flex h-11 items-center gap-2 rounded-full border pl-1.5 pr-3 text-sm font-medium text-navy transition-colors active:scale-[0.97] md:h-10"
+                    style={on ? { backgroundColor: `color-mix(in srgb, ${color} 12%, white)`, borderColor: `color-mix(in srgb, ${color} 40%, white)` } : { borderColor: "var(--line)" }}>
+                    <span className={`grid size-7 place-items-center rounded-full border-[1.5px] ${on ? "text-white" : "border-line-strong"}`}
+                      style={on ? { backgroundColor: color, borderColor: color } : { color }}>
+                      {on ? <Check className="size-4" strokeWidth={3} aria-hidden="true" /> : <AreaIcon icon={d.icon} className="size-3.5" />}
+                    </span>
+                    {d.name}
+                    {weekDone !== null && <span className="text-xs text-muted">{weekDone}/{d.times_per_week}</span>}
+                    <StreakBadge d={d} checks={checks} color={color}
+                      className={`rounded-full px-1.5 py-0.5 text-xs ${on ? "bg-white/70 text-navy" : "bg-surface-muted text-muted"}`} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="mt-4 flex items-end justify-between gap-3 border-t border-line pt-3 md:hidden">
+          <div className="flex-1"><RhythmDots rhythm={rhythm} t={t} compact /></div>
+          {seeMonth}
+        </div>
       </div>
-      <ul className="-mx-1 mt-2 flex gap-2 overflow-x-auto px-1 pb-1 md:flex-wrap md:overflow-visible">
-        {due.map((d) => {
-          const checks = all.get(d.id) ?? EMPTY;
-          const on = checks.get(t) === "done";
-          const color = colorOf(d, areas);
-          const weekDone = d.cadence === "weekly" ? Array.from({ length: 7 }, (_, i) => checks.get(shift(mondayOf(t), i))).filter((s) => s === "done").length : null;
-          const label = `${d.name}${weekDone !== null ? `, ${weekDone} of ${d.times_per_week} this week` : ""}${d.smallest ? `. Smallest version: ${d.smallest}` : ""}`;
-          return (
-            <li key={d.id} className="shrink-0">
-              {/* iPhone: a ring per discipline. Mac: a chip. */}
-              <button type="button" aria-pressed={on} aria-label={label} title={d.smallest ? `Smallest version: ${d.smallest}` : undefined}
-                onClick={() => void setCheck(d, t, on ? null : "done")}
-                className="flex w-[68px] flex-col items-center gap-1 md:hidden">
-                <span className={`grid size-[52px] place-items-center rounded-full border-2 transition-colors ${on ? "text-white" : "border-line-strong bg-white"}`}
-                  style={on ? { backgroundColor: color, borderColor: color } : { color }}>
-                  {on ? <Check className="size-5" strokeWidth={3} aria-hidden="true" /> : <AreaIcon icon={d.icon} className="size-5" />}
-                </span>
-                <span className="line-clamp-2 h-7 text-center text-[11px] font-medium leading-tight text-navy">{d.name}</span>
-                <StreakBadge d={d} checks={checks} color={color} className={`text-[11px] ${on ? "text-navy" : "text-muted"}`} />
-              </button>
-              <button type="button" aria-pressed={on} aria-label={label} title={d.smallest ? `Smallest version: ${d.smallest}` : undefined}
-                onClick={() => void setCheck(d, t, on ? null : "done")}
-                className="hidden h-9 items-center gap-2 rounded-full border pl-1.5 pr-3 text-[13px] font-medium text-navy transition-colors md:inline-flex"
-                style={on ? { backgroundColor: `color-mix(in srgb, ${color} 12%, white)`, borderColor: `color-mix(in srgb, ${color} 40%, white)` } : { borderColor: "var(--line)" }}>
-                <span className={`grid size-6 place-items-center rounded-full border-[1.5px] ${on ? "text-white" : "border-line-strong"}`}
-                  style={on ? { backgroundColor: color, borderColor: color } : undefined}>
-                  {on && <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />}
-                </span>
-                {d.name}
-                {weekDone !== null && <span className="text-xs text-muted">{weekDone}/{d.times_per_week}</span>}
-                <StreakBadge d={d} checks={checks} color={color} className={`text-xs ${on ? "text-navy" : "text-muted"}`} />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="hidden flex-col justify-center gap-3 border-l border-line pl-5 md:flex">
+        <p className="text-sm text-navy"><span className="text-2xl font-bold">{doneCount}</span> <span className="text-muted">of {due.length} today</span></p>
+        {bar}
+        <RhythmDots rhythm={rhythm} t={t} />
+        <div>{seeMonth}</div>
+      </div>
     </section>
   );
 }

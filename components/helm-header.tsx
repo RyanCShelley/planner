@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AskHelmDrawer } from "./ask-helm-drawer";
 import { Bell, Heart, Plus, X } from "lucide-react";
-import { HelmLockup, HelmMark } from "./brand/helm-logo";
+import { HelmLockup, HelmSmallMark } from "./brand/helm-logo";
 import { buttonClass } from "./ui/button";
 import { CapturePanel, type CaptureMode } from "./capture-panel";
 import { OPEN_ASK_HELM, OPEN_CAPTURE } from "@/lib/data";
@@ -103,7 +103,7 @@ export function HelmHeader() {
             }}
             className={buttonClass("secondary", "md", "max-md:hidden")}
           >
-            <HelmMark className="h-[18px] w-auto" />
+            <HelmSmallMark className="h-[18px] w-auto" />
             <span>Ask Helm</span>
           </button>
 

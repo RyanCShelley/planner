@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { askHelm, transcribeAudio } from "@/lib/integrations";
-import { HelmMark } from "./brand/helm-logo";
+import { HelmSmallMark } from "./brand/helm-logo";
 import { HelmWorkingLabel } from "./ui/helm-working";
 
 type Message = { role: "user" | "assistant"; text: string };
@@ -103,7 +103,7 @@ export function AskHelmDrawer({
       >
         <div className="flex shrink-0 items-center justify-between border-b border-[var(--line)] bg-[var(--surface-muted)] px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:px-5 md:pt-3.5">
           <div className="flex items-center gap-2 font-semibold text-[var(--navy)]">
-            <HelmMark className="h-5 w-auto" />
+            <HelmSmallMark className="h-5 w-auto" />
             <span>Ask Helm</span>
             <span className="rounded bg-[var(--sun-strong)] px-1.5 py-0.5 text-[10px] font-bold italic text-[var(--navy)]">AI</span>
           </div>
