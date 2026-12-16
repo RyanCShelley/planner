@@ -131,3 +131,10 @@ test("the typing hint learns from where tasks already sit", () => {
   assert.equal(suggestBatch("Family photos", items, B), "family");
   assert.equal(suggestBatch("xyz", items, B), null);
 });
+
+test("a picked day shows only tasks due that day", () => {
+  const a = { id: "a", due_date: "2026-12-17" } as unknown as Parameters<typeof inWhen>[0];
+  const b = { id: "b", due_date: "2026-12-16" } as unknown as Parameters<typeof inWhen>[0];
+  assert.equal(inWhen(a, "day", "2026-12-16", "2026-12-14", "b:x", "2026-12-17"), true);
+  assert.equal(inWhen(b, "day", "2026-12-16", "2026-12-14", "b:x", "2026-12-17"), false);
+});

@@ -153,3 +153,47 @@ async function shot(page: Page, project: string, name: string) {
   await page.waitForTimeout(300);
   await page.screenshot({ path: `test-results/screens/tasks-${project}-${name}.png`, fullPage: true });
 }
+
+// Ryan (Dec 16): on iPhone he must see Tomorrow or any day he picks, not only Today. Mac has the same in Filter.
+test("look at tomorrow or any picked day", async ({ page, context }, info) => {
+  const call = await rest(context);
+  const t = localToday();
+  const suffix = `${info.project.name}-day-${Date.now() % 100000}`;
+  const soon = `Call the plumber ${suffix}`;
+  const later = `Renew passport ${suffix}`;
+  const now = `Today thing ${suffix}`;
+  await call("items", { title: soon, due_date: shiftDays(t, 1) });
+  await call("items", { title: later, due_date: shiftDays(t, 12) });
+  await call("items", { title: now, due_date: t });
+  try {
+    await page.goto("/actions");
+    await expect(page.getByText(now, { exact: true })).toBeVisible();
+    if (info.project.name === "iphone") {
+      const strip = page.getByRole("group", { name: "Day" });
+      await strip.getByRole("button", { name: /^Tomorrow/ }).click();
+      await expect(page.getByRole("heading", { name: "Tomorrow" })).toBeVisible();
+      await expect(page.getByText(soon, { exact: true })).toBeVisible();
+      await expect(page.getByText(now, { exact: true })).toHaveCount(0);
+      await page.screenshot({ path: `test-results/screens/tasks-iphone-6-tomorrow.png` });
+      await strip.getByLabel("Pick a day").fill(shiftDays(t, 12));
+      await expect(page.getByText(later, { exact: true })).toBeVisible();
+      await expect(page.getByText(soon, { exact: true })).toHaveCount(0);
+      await page.screenshot({ path: `test-results/screens/tasks-iphone-7-picked-day.png` });
+      // It sticks after a reload, and Add task starts on that day.
+      await page.reload();
+      await expect(page.getByText(later, { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Add task" }).click();
+      await expect(page.getByRole("dialog", { name: "Add task" }).getByLabel("Due date")).toHaveValue(shiftDays(t, 12));
+    } else {
+      await page.getByRole("button", { name: /^Filter/ }).click();
+      await page.getByRole("dialog", { name: "Filter tasks" }).getByRole("button", { name: "Tomorrow" }).click();
+      await expect(page.getByText(soon, { exact: true })).toBeVisible();
+      await expect(page.getByText(now, { exact: true })).toHaveCount(0);
+      await page.getByRole("dialog", { name: "Filter tasks" }).getByLabel("Pick a day").fill(shiftDays(t, 12));
+      await expect(page.getByText(later, { exact: true })).toBeVisible();
+      await page.screenshot({ path: `test-results/screens/tasks-mac-6-picked-day.png` });
+    }
+  } finally {
+    await call(`items?title=like.*${suffix}*`, {}, "DELETE");
+  }
+});
