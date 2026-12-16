@@ -10,7 +10,7 @@ import { addReset, archiveReset, openResets, RESET_KINDS, updateReset, useResets
 import { addCelebration, archiveCelebration, openCelebration, updateCelebration, useCelebrations, useWins, type Celebration, type Win } from "@/lib/celebrations";
 
 const SIZES: Size[] = ["S", "M", "L"];
-const KIND_LABEL: Record<Win["kind"], string> = { three: "Today's three", streak: "Streak", milestone: "Milestone", project: "Project", goal: "Goal" };
+const KIND_LABEL: Record<Win["kind"], string> = { three: "Today's top 3", streak: "Streak", milestone: "Milestone", project: "Project", goal: "Goal" };
 
 export default function CelebratePage() {
   const [tab, setTab] = useState<"menu" | "wins" | "resets">("menu");
@@ -61,7 +61,7 @@ function Menu() {
         <div className="rounded-[var(--radius-card)] border border-line bg-white p-4">
           <h2 className="text-base font-bold text-navy">Celebrate at</h2>
           <ul className="mt-2 divide-y divide-line text-sm">
-            {[["Today's three done", "Animation"], ["Discipline streak 7 / 30 / 100", "Card · S"], ["Milestone done", "Card · M"], ["Project or goal done", "Recap · L"]].map(([what, how]) => (
+            {[["Today's top 3 done", "Animation"], ["Discipline streak 7 / 30 / 100", "Card · S"], ["Milestone done", "Card · M"], ["Project or goal done", "Recap · L"]].map(([what, how]) => (
               <li key={what} className="flex min-h-10 items-center justify-between gap-3">
                 <span>{what}</span><span className="rounded-md bg-surface-muted px-2 py-0.5 text-xs font-medium text-muted">{how}</span>
               </li>
@@ -140,7 +140,7 @@ function Wins() {
     return (
       <div className="rounded-[var(--radius-card)] border border-dashed border-line-strong bg-white p-6 text-sm text-muted">
         <p className="font-semibold text-navy">No wins logged yet.</p>
-        <p className="mt-1">Finish Today&apos;s three, a milestone, a project, or hit a 7-day streak, and it shows up here.</p>
+        <p className="mt-1">Finish Today&apos;s top 3, a milestone, a project, or hit a 7-day streak, and it shows up here.</p>
       </div>
     );
   }

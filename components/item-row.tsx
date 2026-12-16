@@ -31,11 +31,11 @@ type RowProps = {
   goal?: Goal;
   /** The role within the area this task serves, shown in the area pill. */
   role?: AreaRole;
-  /** Today's three: task id to its place (1 to 3), shown as a number before the title. */
+  /** Today's top 3: task id to its place (1 to 3), shown as a number before the title. */
   ranks?: Map<string, number>;
   /** Under a project and part heading (Tasks): the row leaves out the goal and part it would repeat. */
   inGroup?: boolean;
-  /** Tasks page: "☆ Top 3" pins the task into Today's three (shown on hover on a Mac, always on a phone). */
+  /** Tasks page: "☆ Top 3" pins the task into Today's top 3 (shown on hover on a Mac, always on a phone). */
   onTop3?: (item: Item) => void;
   /** Tasks page: the task's batch or project, shown as a small dotted label where no heading names it. */
   tagOf?: (item: Item) => { label: string; color: string } | null;
@@ -68,7 +68,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
   }
 
   // Mac: drag the row onto the calendar, Inbox, Today or an area. iPhone: swipe right to schedule, left to delete,
-  // and on a page with somewhere to drop it (Today's three), hold the row to pick it up and drag it.
+  // and on a page with somewhere to drop it (Today's top 3), hold the row to pick it up and drag it.
   const fine = useFinePointer();
   const touch = useTouch();
   const movable = !select && !item.done_at;
@@ -105,7 +105,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
         className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-left md:min-h-10 md:py-1">
         {/* iPhone: details always sit on a second line. Mac: they drop there only when the row is too narrow for the title. */}
         <span className={`line-clamp-2 min-w-[min(100%,12rem)] flex-1 break-words text-sm md:line-clamp-1 ${hasMetadata || goal || area ? "max-md:basis-full" : ""} ${item.done_at ? "text-muted line-through" : "text-text"}`}>
-          {rank && <span title={`Today's three, #${rank}`} className="mr-1.5 inline-grid size-5 place-items-center rounded-full bg-navy align-[1px] text-[11px] font-bold text-white"><span className="sr-only">Today&apos;s three, number </span>{rank}</span>}
+          {rank && <span title={`Today's top 3, #${rank}`} className="mr-1.5 inline-grid size-5 place-items-center rounded-full bg-navy align-[1px] text-[11px] font-bold text-white"><span className="sr-only">Today&apos;s top 3, number </span>{rank}</span>}
           {item.title}{item.must && <span aria-hidden="true" className="ml-1 text-area-amber">★</span>}
         </span>
         {(hasMetadata || goal || area) && <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1">

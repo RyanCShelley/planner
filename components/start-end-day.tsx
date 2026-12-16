@@ -28,7 +28,7 @@ const isWeekday = (day: string) => {
 const STEPS: { key: StartStep; label: string; sub: string; write?: string }[] = [
   { key: "devotional", label: "Devotional", sub: "Read, then write today's page", write: "devotional" },
   { key: "growth", label: "Personal development", sub: "Read, listen or practice", write: "growth" },
-  { key: "review", label: "Look over today", sub: "Today's tasks and Today's three" },
+  { key: "review", label: "Look over today", sub: "Today's tasks and Today's top 3" },
 ];
 
 /** The morning checklist on the hub: four steps, with the first focus block pinned to the bottom of the card. */
@@ -218,7 +218,7 @@ export function EndDay({ open, openItems, onClose }: { open: boolean; openItems:
   const rate = (areaId: string, r: 1 | 2 | 3) => void saveCheckin(t, { area_ratings: { ...(checkin?.area_ratings ?? {}), [areaId]: r } });
   const focus = candidates.find((i) => i.id === focusId) ?? tomorrowPicks.find((p) => p.pick_rank === 1 && !p.done_at);
   const undecided = left.filter((i) => !decided[i.id]).length;
-  const btn = "min-h-9 rounded-lg border border-line bg-white px-2.5 text-xs font-semibold text-navy hover:border-primary";
+  const btn = "min-h-9 whitespace-nowrap rounded-lg border border-line bg-white px-1 text-[11px] font-semibold text-navy hover:border-primary sm:px-2.5 sm:text-xs";
   const primary = "h-12 w-full rounded-xl bg-primary text-sm font-semibold text-white disabled:opacity-40";
   const title = ["What got done", "Tomorrow's first focus", "Check in", ""][step];
 
@@ -257,7 +257,7 @@ export function EndDay({ open, openItems, onClose }: { open: boolean; openItems:
             <>
               <section aria-label="Done today" className="rounded-2xl border border-line bg-white p-4 text-center">
                 <p className="text-5xl font-extrabold tracking-tight text-success">{doneToday.length}</p>
-                <p className="text-xs text-muted">done today{picks.length ? ` · ${picks.filter((p) => p.done_at).length} of Today's three` : ""}</p>
+                <p className="text-xs text-muted">done today{picks.length ? ` · ${picks.filter((p) => p.done_at).length} of Today's top 3` : ""}</p>
                 {doneToday.length > 0 && (
                   <ul className="mt-2 divide-y divide-[var(--surface-muted)] text-left text-sm text-navy">
                     {doneToday.slice(0, 4).map((i) => <li key={i.id} className="flex items-center gap-2 py-2"><Check className="size-4 text-success" aria-hidden="true" />{i.title}</li>)}
@@ -278,7 +278,7 @@ export function EndDay({ open, openItems, onClose }: { open: boolean; openItems:
                             {decided[i.id] && <span className="shrink-0 rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted">{decided[i.id] === "done" ? "✓ Done" : decided[i.id] === "dropped" ? "Dropped" : `→ ${decided[i.id] === "undated" ? "No date" : decided[i.id] === "tomorrow" ? "Tomorrow" : "Next week"}`}</span>}
                           </div>
                           {!decided[i.id] && (
-                            <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label={`Decide ${i.title}`}>
+                            <div className="mt-1.5 grid grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:gap-1.5" role="group" aria-label={`Decide ${i.title}`}>
                               <button type="button" className={btn} onClick={() => void decide(i, "done")}>Done</button>
                               <button type="button" className={btn} onClick={() => void decide(i, "tomorrow")}>Tomorrow</button>
                               <button type="button" className={btn} onClick={() => void decide(i, "next week")}>Next week</button>

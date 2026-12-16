@@ -3,7 +3,7 @@
 /**
  * Celebrations (Phase 4a). Mounted once in the app layout. It notices wins as they happen and
  * celebrates each in proportion:
- *   Today's three done      -> a 2-second full-screen moment with the Helm mark (no pick)
+ *   Today's top 3 done      -> a 2-second full-screen moment with the Helm mark (no pick)
  *   discipline streak 7/30/100 -> a card, pick an S celebration
  *   milestone done          -> a card with the project's why, pick an M celebration
  *   project / goal done     -> a recap, pick an L celebration, optionally share
@@ -74,7 +74,7 @@ function useWinWatcher(show: (w: Win) => void) {
     if (row) show(row);
   }, [show]);
 
-  // Today's three: everything picked for the day is done, whether that was one, two or three (no 3-of-3 rule).
+  // Today's top 3: everything picked for the day is done, whether that was one, two or three (no 3-of-3 rule).
   const picks = useDayPicks(day);
   useEffect(() => {
     if (picks.length > 0 && picks.every((p) => p.done_at)) {
@@ -120,7 +120,7 @@ function useWinWatcher(show: (w: Win) => void) {
   }, [disciplines, checks, day, log]);
 }
 
-/* ---------- Today's three: the short moment ---------- */
+/* ---------- Today's top 3: the short moment ---------- */
 
 const CONFETTI = ["#F2C744", "#2474C6", "#009E91", "#D2477A", "#8063BC", "#D9711C", "#FFFFFF"];
 

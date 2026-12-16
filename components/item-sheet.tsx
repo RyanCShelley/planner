@@ -323,9 +323,9 @@ function TaskEditor({ item, areas, onClose }: {
                   if (picked) return void unpick(d);
                   // Picking moves the task to today; the draft follows so Save doesn't move it back.
                   if (await pickForDay(d, day, picks) && d.due_date !== day) setD((draft) => ({ ...draft, due_date: day, block_id: null }));
-                }} label={picked ? "Remove from Today's three" : "Add to Today's three"}>
+                }} label={picked ? "Remove from Today's top 3" : "Add to Today's top 3"}>
                   <Pin className="size-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Today&apos;s three</span>
+                  <span className="hidden sm:inline">Today&apos;s top 3</span>
                 </ChipButton>
               )}
               {areaRoles.length > 0 && (

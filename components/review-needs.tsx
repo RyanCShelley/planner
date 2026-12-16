@@ -24,7 +24,7 @@ export function ReviewNeeds({ since }: { since: string }) {
   const week = wins.filter((w) => Date.parse(w.created_at) >= from);
   const picked = wins.filter((w) => w.celebrated_at && Date.parse(w.celebrated_at) >= from).length;
   const stats = [
-    { value: week.filter((w) => w.kind === "three").length, label: "days three for three" },
+    { value: week.filter((w) => w.kind === "three").length, label: "days top 3 all done" },
     { value: week.filter((w) => w.kind === "milestone").length, label: "milestones" },
     { value: week.filter((w) => w.kind === "project" || w.kind === "goal").length, label: "projects & goals done" },
     { value: picked, label: "celebrations picked" },

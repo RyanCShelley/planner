@@ -487,14 +487,6 @@ def _google_session(token: str) -> tuple[str, dict]:
     return access_token, integ
 
 
-def split_event_id(event_id: str) -> tuple[str, str]:
-    """Helm's event id is "<calendar id>:<Google event id>"; Google event ids never contain ':'."""
-    cid, sep, eid = event_id.rpartition(":")
-    if not sep or not cid or not eid:
-        raise HTTPException(422, "Unknown event id.")
-    return cid, eid
-
-
 def can_delete_event(e: dict, access_role: str | None) -> bool:
     """Helm deletes only the person's own solo events: nobody else is invited, and the calendar is theirs to edit.
 
@@ -622,159 +614,15 @@ def calendar_events(
     return {"connected": True, "can_write": can_write, "events": events}
 
 
-class EventRef(BaseModel):
-    id: str = Field(..., max_length=1100)
-
-
-class EventTimes(EventRef):
-    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
-    start_time: str = Field(..., pattern=r"^\d{2}:\d{2}(:\d{2})?$")
-    length_min: int = Field(..., ge=5, le=24 * 60)
-    title: str | None = Field(None, max_length=300)
-
-
-def _google_write(token: str, method: str, event_id: str, body: dict | None = None) -> httpx.Response:
-    access_token, integ = _google_session(token)
-    if not can_write_calendar(integ.get("scope")):
-        raise HTTPException(403, "calendar_write_needed")
-    cid, eid = split_event_id(event_id)
-    from urllib.parse import quote
-
-    url = f"https://www.googleapis.com/calendar/v3/calendars/{quote(cid, safe='')}/events/{quote(eid, safe='')}"
-    with httpx.Client(timeout=15) as gc:
-        res = gc.request(method, url, headers={"Authorization": f"Bearer {access_token}"}, params={"sendUpdates": "none"}, json=body)
-    if res.status_code == 403:
-        raise HTTPException(403, "calendar_write_needed" if "insufficient" in res.text.lower() else "Google won't let Helm change this event.")
-    if res.status_code == 410 or res.status_code == 404:
-        raise HTTPException(404, "That event is no longer on Google Calendar.")
-    if not res.is_success:
-        raise HTTPException(502, "Google Calendar didn't accept the change. Try again.")
-    return res
-
-
-# --- Helm slots on Google Calendar ------------------------------------------------------------------------
-# Every timed Helm slot is mirrored to the person's primary calendar as a busy event, so colleagues see the
-# time as taken. The event carries the slot's id in private extended properties; Helm skips such events when
-# listing (the slot is drawn instead) and only ever deletes events that carry that mark.
+# --- Old Helm slot events on Google Calendar ---------------------------------------------------------------
+# Until Dec 2026 Helm mirrored its time slots to Google as busy events marked with the slot's id. Helm no longer
+# writes to Google Calendar (read-only since PR 91); events with that mark are still skipped when listing.
 
 HELM_SLOT_KEY = "helm_block"
 
 
 def is_helm_slot_event(e: dict) -> bool:
     return bool(((e.get("extendedProperties") or {}).get("private") or {}).get(HELM_SLOT_KEY))
-
-
-def slot_event_body(block: dict) -> dict:
-    """The Google event for a timed slot: its name, its time in Ryan's zone, busy, no reminders."""
-    start = datetime.fromisoformat(f"{block['date']}T{block['start_time'][:5]}")
-    end = start + timedelta(minutes=int(block.get("length_min") or 60))
-    return {
-        "summary": block.get("name") or "Focus Slot",
-        "description": "Helm slot. Change it in Helm; changes here may be overwritten.",
-        "start": {"dateTime": start.isoformat(timespec="seconds"), "timeZone": str(TZ)},
-        "end": {"dateTime": end.isoformat(timespec="seconds"), "timeZone": str(TZ)},
-        "transparency": "opaque",
-        "reminders": {"useDefault": False},
-        "extendedProperties": {"private": {HELM_SLOT_KEY: block["id"]}},
-    }
-
-
-class SlotSync(BaseModel):
-    block_id: str = Field(..., max_length=64)
-    # The slot's Google event, for a slot that was just deleted (its row is gone).
-    gcal_event_id: str | None = Field(None, max_length=1100)
-
-
-@app.post("/api/calendar/slot-sync")
-def calendar_slot_sync(payload: SlotSync, token: str = Depends(current_token)) -> dict:
-    """Make the slot's Google event match the slot: create, move, rename or remove it."""
-    with rest(token) as c:
-        r = c.get("/blocks", params={"id": f"eq.{payload.block_id}", "select": "id,name,date,start_time,length_min,source_event_id,gcal_event_id"})
-        r.raise_for_status()
-        rows = r.json()
-    block = rows[0] if rows else None
-    existing = (block or {}).get("gcal_event_id") or payload.gcal_event_id
-    # A slot that took over a Google event already has that event; an unpinned or deleted slot has none.
-    wanted = bool(block and block.get("start_time") and not block.get("source_event_id"))
-
-    access_token, integ = _google_session(token)
-    if not can_write_calendar(integ.get("scope")):
-        raise HTTPException(403, "calendar_write_needed")
-    headers = {"Authorization": f"Bearer {access_token}"}
-    base = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
-    from urllib.parse import quote
-
-    with httpx.Client(timeout=15) as gc:
-        current = None
-        if existing:
-            got = gc.get(f"{base}/{quote(existing, safe='')}", headers=headers)
-            # Only an event Helm made for this slot is ever changed or deleted.
-            if got.is_success and got.json().get("status") != "cancelled" and \
-                    ((got.json().get("extendedProperties") or {}).get("private") or {}).get(HELM_SLOT_KEY) == payload.block_id:
-                current = got.json()
-        if not wanted:
-            if current:
-                gc.delete(f"{base}/{quote(current['id'], safe='')}", headers=headers, params={"sendUpdates": "none"})
-            if block and block.get("gcal_event_id"):
-                with rest(token) as c:
-                    c.patch("/blocks", params={"id": f"eq.{block['id']}"}, json={"gcal_event_id": None}).raise_for_status()
-            return {"synced": True, "gcal_event_id": None}
-        body = slot_event_body(block)
-        if current:
-            res = gc.patch(f"{base}/{quote(current['id'], safe='')}", headers=headers, params={"sendUpdates": "none"}, json=body)
-        else:
-            res = gc.post(base, headers=headers, params={"sendUpdates": "none"}, json=body)
-    if res.status_code == 403:
-        raise HTTPException(403, "calendar_write_needed" if "insufficient" in res.text.lower() else "Google won't let Helm add this slot.")
-    if not res.is_success:
-        raise HTTPException(502, "Google Calendar didn't accept the slot. Try again.")
-    event_id = res.json()["id"]
-    if event_id != block.get("gcal_event_id"):
-        with rest(token) as c:
-            c.patch("/blocks", params={"id": f"eq.{block['id']}"}, json={"gcal_event_id": event_id}).raise_for_status()
-    return {"synced": True, "gcal_event_id": event_id}
-
-
-@app.post("/api/calendar/event/delete")
-def calendar_event_delete(payload: EventRef, token: str = Depends(current_token)) -> dict:
-    """Delete one of the person's own solo events from Google Calendar (one occurrence for repeating events)."""
-    access_token, integ = _google_session(token)
-    cid, eid = split_event_id(payload.id)
-    from urllib.parse import quote
-
-    # Re-check on Google's current copy so a meeting with other people is never deleted from Helm.
-    with httpx.Client(timeout=15) as gc:
-        cur = gc.get(
-            f"https://www.googleapis.com/calendar/v3/calendars/{quote(cid, safe='')}/events/{quote(eid, safe='')}",
-            headers={"Authorization": f"Bearer {access_token}"},
-        )
-        role = None
-        cal = gc.get(f"https://www.googleapis.com/calendar/v3/users/me/calendarList/{quote(cid, safe='')}", headers={"Authorization": f"Bearer {access_token}"})
-        if cal.is_success:
-            role = cal.json().get("accessRole")
-    if cur.status_code in (404, 410):
-        return {"deleted": True}
-    if not cur.is_success:
-        raise HTTPException(502, "Couldn't read the event from Google Calendar.")
-    if not can_delete_event(cur.json(), role):
-        raise HTTPException(409, "Helm only deletes your own events. Hide this one in Helm instead.")
-    _google_write(token, "DELETE", payload.id)
-    return {"deleted": True}
-
-
-@app.post("/api/calendar/event/move")
-def calendar_event_move(payload: EventTimes, token: str = Depends(current_token)) -> dict:
-    """Move (and optionally rename) a Google event, used when a slot that took it over changes."""
-    start = datetime.fromisoformat(f"{payload.date}T{payload.start_time[:5]}")
-    end = start + timedelta(minutes=payload.length_min)
-    body: dict = {
-        "start": {"dateTime": start.isoformat(timespec="seconds"), "timeZone": str(TZ)},
-        "end": {"dateTime": end.isoformat(timespec="seconds"), "timeZone": str(TZ)},
-    }
-    if payload.title and payload.title.strip():
-        body["summary"] = payload.title.strip()
-    _google_write(token, "PATCH", payload.id, body)
-    return {"moved": True}
 
 
 # --- The person's own instructions and context docs (Settings → Instructions / Context) ---

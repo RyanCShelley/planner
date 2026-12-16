@@ -50,31 +50,46 @@ test("plan the week: capture, batch, Teamwork, plan the days and Send to Teamwor
     await expect(page.getByRole("list", { name: "Not scheduled yet" }).getByText(reg, { exact: true })).toBeVisible();
     await shot("1-capture");
 
-    // 7. Batch: Helm proposes headings and Work/Personal; he moves one himself.
+    // 7. Batch: the same batches as the Tasks page. Helm suggests one per task; he applies them, then moves one himself.
     const items = await call<{ id: string; title: string }>(`items?title=in.(${[mark, mom, reg].map((t) => `"${t}"`).join(",")})&select=id,title`);
     const id = (t: string) => items.find((i) => i.title === t)!.id;
-    await page.route("**/api/ai/batch", (r) => r.fulfill({ json: { items: [
-      { id: id(mark), heading: "Comms", work: true }, { id: id(mom), heading: "Comms", work: false }, { id: id(reg), heading: "Admin", work: false },
-    ] } }));
+    await page.route("**/api/ai/batch-assign", async (r) => {
+      const batches = await call<{ id: string; name: string }>("task_batches?select=id,name");
+      const home = batches.find((b) => b.name === "Home & Errands")!.id;
+      const family = batches.find((b) => b.name === "Family")!.id;
+      return r.fulfill({ json: { suggestions: [
+        { taskId: id(mark), suggestedBatchId: home, reason: "An email" }, { taskId: id(mom), suggestedBatchId: family, reason: "Family" },
+        { taskId: id(reg), suggestedBatchId: home, reason: "An errand" },
+      ] } });
+    });
     await step(page, "Batch");
-    await page.getByRole("button", { name: "Group with Helm" }).click();
-    const comms = page.getByRole("region", { name: "Comms" });
-    await expect(comms.getByText(mark)).toBeVisible();
-    await expect(comms.getByRole("button", { name: `${mark}: Work` })).toBeVisible();
+    await page.getByRole("button", { name: `${mark}: Personal` }).click(); // mark the work email as Work
+    await page.getByRole("button", { name: "Help me batch" }).click();
+    const drawer = page.getByRole("dialog", { name: "Help me batch" });
+    await drawer.getByRole("button", { name: /^Apply all/ }).click();
+    await expect(drawer).toHaveCount(0);
+    const family = page.getByRole("region", { name: "Family" });
+    await expect(family.getByText(mom)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Home & Errands" }).getByRole("button", { name: `${mark}: Work` })).toBeVisible();
     await expect(loose.getByText(reg)).toHaveCount(0);
-    // A new heading, and an item moved into it (the heading picker; drag on a Mac does the same).
-    await page.getByRole("textbox", { name: "Add a heading" }).fill("$");
-    await page.getByRole("textbox", { name: "Add a heading" }).press("Enter");
+    // A new batch, and an item moved into it (the batch picker; drag on a Mac does the same).
+    await page.getByRole("textbox", { name: "Add a batch" }).fill("$");
+    await page.getByRole("textbox", { name: "Add a batch" }).press("Enter");
     await expect(page.getByRole("region", { name: "$" })).toBeVisible();
     if (info.project.name === "mac") {
       await page.getByText(reg, { exact: true }).dragTo(page.getByRole("region", { name: "$" }));
     } else {
-      await page.getByRole("combobox", { name: `Heading for ${reg}` }).selectOption("$");
+      await page.getByRole("combobox", { name: `Batch for ${reg}` }).selectOption({ label: "$" });
     }
     await expect(page.getByRole("region", { name: "$" }).getByText(reg)).toBeVisible();
     await shot("2-batch");
-    await expect.poll(async () => (await call<{ chunk: string; work: boolean }>(`items?id=eq.${id(reg)}&select=chunk,work`))[0]).toEqual({ chunk: "$", work: false });
+    const [dollar] = await call<{ id: string }>("task_batches?name=eq.%24&select=id");
+    await expect.poll(async () => (await call<{ batch_id: string; work: boolean }>(`items?id=eq.${id(reg)}&select=batch_id,work`))[0]).toEqual({ batch_id: dollar.id, work: false });
     expect((await call<{ work: boolean }>(`items?id=eq.${id(mark)}&select=work`))[0].work).toBe(true);
+    // The Tasks page shows the same grouping.
+    await page.goto("/actions?show=all");
+    await expect(page.getByText(mom).first()).toBeVisible();
+    await page.goto("/review?step=7");
 
     // 8. Teamwork commitments, read only.
     await step(page, "Teamwork");
@@ -108,6 +123,7 @@ test("plan the week: capture, batch, Teamwork, plan the days and Send to Teamwor
     await expect(page.getByRole("status").filter({ hasText: "Sent to Teamwork" })).toBeVisible();
     expect(sent).toEqual({ item_id: id(mark), tasklist_id: "77", due_date: null });
   } finally {
+    await call("task_batches?name=eq.%24", {}, "DELETE");
     await sb(`work_brief_settings?user_id=eq.${user_id}`, { method: "DELETE" });
     await call(`blocks?date=gte.${mon}&date=lte.${shiftDays(mon, 6)}`, {}, "DELETE");
   }

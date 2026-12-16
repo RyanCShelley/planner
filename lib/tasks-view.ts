@@ -88,13 +88,13 @@ export function groupTasks(items: Item[], projects: Project[], goals: Pick<Goal,
 
 // --- Tasks page with batches (Ryan, 2026-12-16, docs/helm-redesign) ----------------------------------------
 // Loose personal tasks sit in day-to-day batches (Home & Errands, Family…); longer work sits in projects.
-// One "When" filter (Today, This week, Unbatched, All active), an optional batch/project, and Today's three.
+// One "When" filter (Today, This week, Unbatched, All active), an optional batch/project, and Today's top 3.
 
 export type TaskWhen = "today" | "week" | "unbatched" | "all";
 export type TaskSort = "group" | "due" | "three" | "area";
 
 export const WHENS: [TaskWhen, string][] = [["today", "Today"], ["week", "This week"], ["unbatched", "Unbatched"], ["all", "All active"]];
-export const SORTS: [TaskSort, string][] = [["group", "Batch / Project A–Z"], ["due", "Due date"], ["three", "Today's three first"], ["area", "Role / Area"]];
+export const SORTS: [TaskSort, string][] = [["group", "Batch / Project A–Z"], ["due", "Due date"], ["three", "Today's top 3 first"], ["area", "Role / Area"]];
 
 /** The old date chips (?show=…) map onto the new When filter, so Helm's links keep working. */
 export function whenFromShow(show: string | null): TaskWhen | null {
@@ -134,7 +134,7 @@ export const filterCount = (v: TaskView) => Number(v.when !== "all") + Number(!!
 
 export type ViewCtx = { today: string; monday: string; goals: GoalLink[]; projects: Project[]; batches: Batchish[]; picked: Set<string> };
 
-/** The open tasks a view shows (before Today's three is pulled out to the top). */
+/** The open tasks a view shows (before Today's top 3 is pulled out to the top). */
 export function viewTasks(items: Item[], v: TaskView, c: ViewCtx): Item[] {
   const q = v.q.trim().toLowerCase();
   return items.filter(isListed).filter((i) => {
@@ -146,7 +146,7 @@ export function viewTasks(items: Item[], v: TaskView, c: ViewCtx): Item[] {
   });
 }
 
-/** Today's three pins to the top while looking at Today (or the Three), unless a batch or search narrows the list. */
+/** Today's top 3 pins to the top while looking at Today (or the Three), unless a batch or search narrows the list. */
 export const showsTopThree = (v: TaskView) => (v.when === "today" || v.three) && !v.group && !v.q.trim();
 
 export type ListGroup = {
@@ -179,7 +179,7 @@ function projectParts(project: Project | null, list: Item[], sortItems: (its: It
 
 /**
  * Groups for the list. By batch/project: his batches in his order, then projects A–Z, then Unbatched.
- * Due date: the group with the soonest task first. Today's three first: same groups, picked tasks on top.
+ * Due date: the group with the soonest task first. Today's top 3 first: same groups, picked tasks on top.
  * Role / Area: one group per area (in area order), Unassigned last.
  */
 export function groupForList(items: Item[], sort: TaskSort, c: ViewCtx & {

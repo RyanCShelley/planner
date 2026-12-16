@@ -31,6 +31,7 @@ export default function ProjectPage() {
   const [deleting, setDeleting] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [details, setDetails] = useState(false);
   // Which Break it down step is open; null until the project loads, then the first step not done yet.
   const [step, setStep] = useState<Step | null>(null);
   // Parts just saved in step 2, used by step 3 until the project reloads with them.
@@ -96,6 +97,7 @@ export default function ProjectPage() {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {savedMsg && <span className="font-medium text-[var(--primary)]">✓ {savedMsg}</span>}
           <select
+            aria-label="Area"
             value={project.area_id}
             onChange={(e) => update({ area_id: e.target.value })}
             className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-[var(--navy)] outline-none"
@@ -106,47 +108,61 @@ export default function ProjectPage() {
               </option>
             ))}
           </select>
-          <input
-            type="date"
-            value={project.start_date ?? ""}
-            onChange={(e) => update({ start_date: e.target.value || null })}
-            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-[var(--navy)] outline-none"
-          />
-          <span className="text-[var(--muted)]">→</span>
-          <input
-            type="date"
-            value={project.finish_date ?? ""}
-            onChange={(e) => update({ finish_date: e.target.value || null })}
-            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-[var(--navy)] outline-none"
-          />
-          <select
-            value={project.status}
-            onChange={(e) => update({ status: e.target.value as Project["status"] })}
-            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 capitalize text-[var(--navy)] outline-none"
-          >
-            <option value="active">Active</option>
-            <option value="paused">Paused</option>
-            <option value="done">Done</option>
-          </select>
-          <Link href={`/print/projects/${project.id}`} target="_blank"
-            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 font-medium text-[var(--navy)] hover:border-[var(--primary)]">
-            Export PDF
-          </Link>
+          {/* iPhone: dates, status and PDF sit behind Details so the title and the steps come first. */}
+          <button type="button" onClick={() => setDetails((d) => !d)} aria-expanded={details}
+            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 font-medium text-[var(--navy)] md:hidden">
+            Details {details ? "▴" : "▾"}
+          </button>
+          <div className={`${details ? "flex" : "hidden"} w-full flex-wrap items-center gap-2 md:flex md:w-auto`}>
+            <input
+              type="date"
+              aria-label="Start date"
+              value={project.start_date ?? ""}
+              onChange={(e) => update({ start_date: e.target.value || null })}
+              className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-[var(--navy)] outline-none"
+            />
+            <span className="text-[var(--muted)]">→</span>
+            <input
+              type="date"
+              aria-label="Finish date"
+              value={project.finish_date ?? ""}
+              onChange={(e) => update({ finish_date: e.target.value || null })}
+              className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-[var(--navy)] outline-none"
+            />
+            <select
+              aria-label="Status"
+              value={project.status}
+              onChange={(e) => update({ status: e.target.value as Project["status"] })}
+              className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 capitalize text-[var(--navy)] outline-none"
+            >
+              <option value="active">Active</option>
+              <option value="paused">Paused</option>
+              <option value="done">Done</option>
+            </select>
+            <Link href={`/print/projects/${project.id}`} target="_blank"
+              className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 font-medium text-[var(--navy)] hover:border-[var(--primary)]">
+              Export PDF
+            </Link>
+          </div>
           <button type="button" onClick={() => setSharing(true)}
             className={`rounded-lg px-2.5 py-1.5 font-semibold ${project.coach_shared ? "border border-[var(--success)] bg-[var(--success-bg)] text-[var(--success)]" : "bg-[var(--primary)] text-white"}`}>
             {project.coach_shared ? "✓ Shared with coach" : "Share with coach"}
           </button>
         </div>
-        {sharing && <CoachShareDialog project={project} onClose={() => setSharing(false)} />}
       </div>
+      {sharing && <CoachShareDialog project={project} onClose={() => setSharing(false)} />}
 
       {/* Project Title */}
-      <input
+      {/* A textarea so a long title wraps on iPhone; Enter still ends the edit. */}
+      <textarea
         aria-label="Project title"
+        rows={1}
         value={title}
-        onChange={(e) => setTitle(e.target.value)}
+        ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } }}
+        onChange={(e) => { setTitle(e.target.value.replace(/\n/g, " ")); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
         onBlur={() => void titleSave.flush()}
-        className="w-full bg-transparent text-[28px] font-semibold tracking-tight text-[var(--navy)] outline-none"
+        className="block w-full resize-none overflow-hidden bg-transparent text-[24px] font-semibold leading-tight tracking-tight text-[var(--navy)] outline-none md:text-[28px]"
       />
 
       {step && done && <Stepper step={step} done={done} onStep={goTo} />}

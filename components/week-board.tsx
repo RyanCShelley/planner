@@ -32,9 +32,9 @@ function Card({ item, area, sub, onOpen, rank }: { item: Item; area?: Area; sub?
     <li {...taskDragProps(item, fine)} data-task-row={item.id}
       className={`rounded-lg border border-line border-l-[3px] bg-white ${fine ? "cursor-grab active:cursor-grabbing" : ""}`}
       style={{ borderLeftColor: area ? `var(--area-${area.color})` : "var(--muted)" }}>
-      <button type="button" onClick={() => onOpen(item)} className="block w-full px-2 py-1.5 text-left text-[13px] leading-snug text-navy">
-        {rank && <span className="mr-1 font-bold" aria-label={`Today's three, number ${rank}`}>#{rank}</span>}{item.title}
-        {sub && <span className="block text-[11px] text-muted">{sub}</span>}
+      <button type="button" onClick={() => onOpen(item)} className="block w-full min-w-0 break-words px-2 py-1.5 text-left text-[13px] leading-snug text-navy">
+        {rank && <span className="mr-1 font-bold" aria-label={`Today's top 3, number ${rank}`}>#{rank}</span>}{item.title}
+        {sub && <span className="block truncate text-[11px] text-muted" title={sub}>{sub}</span>}
       </button>
     </li>
   );
