@@ -15,7 +15,7 @@ const WAVE_BACK = "M44 67 C60 60.5 76 64.5 90 66.5 C101 68 109 64.5 117 58 C110 
 const WAVE_FRONT = "M2 83 C22 66 46 63 68 70.5 C84 76 101 73 117 60.5 C107 79 86 89 64 85 C44 81 26 76 2 83 Z";
 
 // The sailor-at-the-wheel mark (Ryan, 2026-12-16): navy on light, white on navy. It blurs below ~28px, so
-// tiny spots (favicon, Ask Helm) use HelmSmallMark, and "mono" falls back to the wheel too.
+// tiny spots (the Ask Helm button) use HelmSmallMark, and "mono" falls back to the wheel too.
 const ART = { full: "/brand/sailor-mark.png", reversed: "/brand/sailor-mark-reversed.png" } as const;
 
 export function HelmMark({ variant = "full", className = "h-8 w-auto", title }: { variant?: Variant; className?: string; title?: string }) {
@@ -25,7 +25,7 @@ export function HelmMark({ variant = "full", className = "h-8 w-auto", title }: 
   return <img src={ART[variant]} alt={title ?? ""} {...(title ? {} : { "aria-hidden": true })} className={`aspect-[1062/1142] ${className}`} draggable={false} />;
 }
 
-/** The simple wheel mark, kept for tiny spots (favicon, Ask Helm) where the sailor would blur. */
+/** The simple wheel mark, kept for tiny spots (the Ask Helm button) where the sailor would blur. */
 export function HelmSmallMark({ variant = "full", className = "h-8 w-auto", title }: { variant?: Variant; className?: string; title?: string }) {
   const mono = variant === "mono";
   const wheel = mono ? "currentColor" : variant === "reversed" ? "#FFFFFF" : "var(--brand-navy, #0B2436)";
