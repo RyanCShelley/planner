@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import { expect, type BrowserContext, type Page } from "@playwright/test";
 
 export const uid = (p: string) => `${p} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
@@ -57,4 +57,13 @@ export async function makeProject(context: BrowserContext, title: string, fields
 /** On a project page, open the Break it down step (Result, Parts, Order, Actions). */
 export async function projectStep(page: Page, step: "Result" | "Parts" | "Order" | "Actions") {
   await page.getByRole("navigation", { name: "Break it down" }).getByRole("button", { name: new RegExp(`${step}$`) }).click();
+}
+
+/** Tasks page (2026-12-16): + Add task opens a small dialog; Enter saves (When follows the view, e.g. Today). */
+export async function addTaskOnTasksPage(page: Page, title: string) {
+  await page.getByRole("button", { name: "Add task", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add task" });
+  await dialog.getByLabel("Task title").fill(title);
+  await dialog.getByLabel("Task title").press("Enter");
+  await expect(dialog).toHaveCount(0);
 }

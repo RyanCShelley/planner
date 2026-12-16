@@ -105,6 +105,13 @@ body {
   color: var(--text);
 }
 
+/* Helm is light-mode only. Native controls follow the page, not the OS, so a Mac or iPhone in dark mode never
+   draws dark-on-dark selects, menus or inputs. In the base layer, so a control's own Tailwind classes still win. */
+@layer base {
+  input, select, textarea, option, optgroup, button, dialog { color-scheme: light; }
+  select, option, optgroup { background-color: #FFFFFF; color: var(--navy); }
+}
+
 /* Rich text (Area Focus and context) */
 .rich { outline: none; line-height: 1.6; }
 .rich > * + * { margin-top: 0.5em; }

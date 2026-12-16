@@ -1297,5 +1297,33 @@ begin
 end $$;
 reset role;
 
+-- Task batches (0050): four defaults seeded once, private, and a task can't point at someone else's batch.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare n int; b uuid; it uuid;
+begin
+  perform public.seed_task_batches();
+  perform public.seed_task_batches();
+  select count(*) into n from public.task_batches;
+  if n <> 4 then raise exception 'expected 4 seeded batches, got %', n; end if;
+  select id into b from public.task_batches where name = 'Family';
+  insert into public.items (title, batch_id) values ('Batch me', b) returning id into it;
+  if (select batch_id from public.items where id = it) is distinct from b then raise exception 'batch not kept'; end if;
+  delete from public.task_batches where id = b;
+  if (select batch_id from public.items where id = it) is not null then raise exception 'deleting a batch kept the link'; end if;
+  perform set_config('test.theirs', (select id::text from public.task_batches limit 1), true);
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int; it uuid;
+begin
+  select count(*) into n from public.task_batches;
+  if n <> 0 then raise exception 'another user can read % batches', n; end if;
+  insert into public.items (title, batch_id) values ('Sneaky', current_setting('test.theirs')::uuid) returning id into it;
+  if (select batch_id from public.items where id = it) is not null then raise exception 'task joined another user''s batch'; end if;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'
