@@ -75,8 +75,8 @@ export function StreakBadge({ d, checks, color, className = "" }: { d: Disciplin
   return (
     <span className={`inline-flex items-center gap-0.5 font-semibold tabular-nums ${className}`} title={`Best ${s.best}`}>
       <Flame className="size-3.5" style={{ color: s.current ? color : undefined }} aria-hidden="true" />
-      {s.current}{s.unit === "week" ? "w" : ""}
-      <span className="sr-only">{s.unit === "week" ? " week" : " day"} streak</span>
+      {s.current}{s.unit === "week" ? "w" : ""}{d.target_days && s.unit === "day" ? <span className="font-medium opacity-70">/{d.target_days}</span> : null}
+      <span className="sr-only">{s.unit === "week" ? " week" : " day"} streak{d.target_days && s.unit === "day" ? ` of ${d.target_days} to make it a routine` : ""}</span>
     </span>
   );
 }

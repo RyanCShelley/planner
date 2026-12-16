@@ -23,11 +23,12 @@ test("break a project down: result, interview, parts, order, actions", async ({ 
     route.fulfill({ json: { questions: ["What's in the garage now that has to go?", "What's your budget?"] } }));
   await page.route("**/api/ai/project/parts", (route) => {
     asked.parts = route.request().postDataJSON();
-    return route.fulfill({ json: { parts: [
-      { name: "Clear it out", done_when: "floor empty except the car spot", why: "" },
-      { name: "Get rid of the hazards", done_when: "paint and the freezer are gone", why: "You named old paint and a freezer" },
-      { name: "Lay out the space", done_when: "a drawn plan", why: "" },
-      { name: "Paint the walls", done_when: "two coats", why: "" },
+    const m = (name: string, done_when: string, why = "") => ({ name, kind: "milestone", done_when, then_next: "next part", why, suggested: [], asks: [] });
+    return route.fulfill({ json: { dropped: [], parts: [
+      m("Clear it out", "floor empty except the car spot"),
+      m("Get rid of the hazards", "paint and the freezer are gone", "You named old paint and a freezer"),
+      m("Lay out the space", "a drawn plan"),
+      m("Paint the walls", "two coats"),
     ] } });
   });
   await page.route("**/api/ai/project/order", (route) => route.fulfill({ json: {
@@ -62,7 +63,7 @@ test("break a project down: result, interview, parts, order, actions", async ({ 
   await next.click();
 
   // 2. Parts: Helm interviews, then drafts.
-  await page.getByRole("button", { name: "Interview me" }).click();
+  await page.getByRole("button", { name: "Ask me questions first" }).click();
   await page.getByRole("textbox", { name: "What's in the garage now that has to go?" }).fill("Old paint, bikes, boxes, a broken freezer");
   await page.getByRole("textbox", { name: "What's your budget?" }).fill("About $800");
   await shot("1-interview");
@@ -78,7 +79,7 @@ test("break a project down: result, interview, parts, order, actions", async ({ 
   await parts.getByRole("button", { name: "Remove part Paint the walls" }).click();
   await parts.getByRole("textbox", { name: "Add a part" }).fill("Build the bench");
   await parts.getByRole("textbox", { name: "Add a part" }).press("Enter");
-  await parts.getByRole("textbox", { name: "Part 4 done when" }).fill("bench is up and tools hang on the wall");
+  await parts.getByRole("textbox", { name: "Build the bench: Done when" }).fill("bench is up and tools hang on the wall");
   await shot("2-parts");
   let write = projectSaved(page);
   await page.getByRole("button", { name: "Next: put them in order →" }).click();
@@ -86,10 +87,11 @@ test("break a project down: result, interview, parts, order, actions", async ({ 
 
   let [row] = await call<{ brief: unknown; chunk_order: unknown }>(`projects?id=eq.${project.id}&select=brief,chunk_order`);
   expect(row.brief).toEqual((asked.parts as { answers: unknown }).answers);
+  const ms = { kind: "milestone", then_next: "next part" };
   expect(row.chunk_order).toEqual([
-    { name: "Clear it out", done_when: "floor empty except the car spot" },
-    { name: "Get rid of the hazards", done_when: "paint and the freezer are gone" },
-    { name: "Lay out the space", done_when: "a drawn plan" },
+    { name: "Clear it out", ...ms, done_when: "floor empty except the car spot" },
+    { name: "Get rid of the hazards", ...ms, done_when: "paint and the freezer are gone" },
+    { name: "Lay out the space", ...ms, done_when: "a drawn plan" },
     { name: "Build the bench", done_when: "bench is up and tools hang on the wall" },
   ]);
 
@@ -106,9 +108,9 @@ test("break a project down: result, interview, parts, order, actions", async ({ 
   await write;
   [row] = await call<{ brief: unknown; chunk_order: unknown }>(`projects?id=eq.${project.id}&select=brief,chunk_order`);
   expect(row.chunk_order).toEqual([
-    { name: "Clear it out", why: "Everything else needs the floor.", done_when: "floor empty except the car spot" },
-    { name: "Lay out the space", why: "Measure an empty garage.", done_when: "a drawn plan", waits_on: ["Clear it out"] },
-    { name: "Get rid of the hazards", why: "Runs alongside; book pickups now." , done_when: "paint and the freezer are gone" },
+    { name: "Clear it out", ...ms, why: "Everything else needs the floor.", done_when: "floor empty except the car spot" },
+    { name: "Lay out the space", ...ms, why: "Measure an empty garage.", done_when: "a drawn plan", waits_on: ["Clear it out"] },
+    { name: "Get rid of the hazards", ...ms, why: "Runs alongside; book pickups now." , done_when: "paint and the freezer are gone" },
     { name: "Build the bench", why: "Needs the layout.", done_when: "bench is up and tools hang on the wall", waits_on: ["Lay out the space"] },
   ]);
 
@@ -135,4 +137,114 @@ test("break a project down: result, interview, parts, order, actions", async ({ 
   // Coming back later opens straight on Actions.
   await page.reload();
   await expect(steps.getByRole("button", { name: /Actions$/ })).toHaveAttribute("aria-current", "step");
+});
+
+// v2 (Ryan, 2026-12-16): parts were ideas, not plans. His own bar: up at 6:30, the first 30 minutes on reading and
+// prayer, a routine after 14 days in a row, Acts inside it, and a defined next step after Acts.
+test("Faith: say it first, sharpen the result, typed parts ask instead of guessing, practice becomes a Discipline", async ({ page, context }, info) => {
+  const { call, project } = await makeProject(context, uid("Faith"));
+  const shot = async (name: string) => {
+    const size = page.viewportSize()!;
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });
+    await page.screenshot({ path: `test-results/screens/${info.project.name}-bid2-${name}.png` });
+    await page.setViewportSize(size);
+  };
+  const dump = "I want to be a man that seeks joy. Up at 6:30, first 30 minutes are reading and prayer. It's a routine when I've done 14 days in a row. Reading Acts is part of it. Meet with Chad. Joyful practices.";
+  const asked: Record<string, unknown> = {};
+  await page.route("**/api/ai/project/sharpen", (route) => route.fulfill({ json: {
+    result: "My 6:30 reading and prayer has run 14 days in a row, I've finished Acts and know what's next, and Chad and I meet on a set rhythm.",
+    measures: ["Days in a row of 6:30 reading", "Acts chapters read", "Chad meetings this month"],
+    asks: ["By when?"],
+  } }));
+  await page.route("**/api/ai/project/parts", (route) => route.fulfill({ json: {
+    parts: [
+      { name: "Morning reading and prayer", kind: "practice", cadence: "daily", at: "06:30", cue: "right after I get up", minutes: 30, target_days: 14,
+        smallest: "One chapter and 5 minutes of prayer", if_slips: "If I'm up late, then before I open email",
+        suggested: ["cue", "smallest", "if_slips"], asks: [] },
+      { name: "Finish Acts", kind: "milestone", how_much: "1 chapter a day, 28 chapters", done_when: "Acts 28 read", suggested: ["how_much"],
+        asks: [{ field: "then_next", question: "What will you read after Acts?", options: ["Romans", "A Gospel", "A reading plan"] }] },
+      { name: "Meet with Chad", kind: "rhythm", first_move: "Text Chad to set the first time", suggested: ["first_move"],
+        asks: [{ field: "how_often", question: "How often?", options: [] }, { field: "for_what", question: "What is the time for?", options: [] }] },
+      { name: "Joyful practices", kind: "open", suggested: [],
+        asks: [{ field: "meaning", question: "What 1 or 2 things have actually brought you joy in your faith lately?", options: [] }] },
+    ],
+    dropped: [{ name: "Track spiritual growth", why: "The streak and the Acts chapters already measure it." }],
+  } }));
+  await page.route("**/api/ai/project/part", (route) => {
+    asked.part = route.request().postDataJSON();
+    return route.fulfill({ json: { parts: [
+      { name: "Worship on the drive", kind: "practice", cadence: "weekdays", cue: "when I start the car", minutes: 15, target_days: 10, suggested: [], asks: [] },
+    ] } });
+  });
+
+  await page.goto(`/projects/${project.id}`);
+  // 1. Say it first, then Helm sharpens the result into something checkable, with lead measures.
+  await page.getByRole("textbox", { name: "Everything about this project" }).fill(dump);
+  await page.getByRole("button", { name: "Sharpen my result with Helm" }).click();
+  await expect(page.getByText("By when?")).toBeVisible();
+  await page.getByRole("button", { name: /Chad meetings this month/ }).click(); // don't keep this one
+  await shot("1-result");
+  await page.getByRole("button", { name: "Use this result" }).click();
+  await expect(page.getByRole("textbox", { name: "Project goal" })).toHaveValue(/run 14 days in a row/);
+  await expect(page.getByLabel("Lead measures").getByText("Acts chapters read")).toBeVisible();
+  let [row] = await call<{ dump: string; measures: string[] }>(`projects?id=eq.${project.id}&select=dump,measures`);
+  expect(row).toEqual({ dump, measures: ["Days in a row of 6:30 reading", "Acts chapters read"] });
+
+  // 2. Typed parts: his numbers kept, guesses never made, gaps asked.
+  await page.getByRole("button", { name: "Next: break it into parts →" }).click();
+  await page.getByRole("button", { name: "Draft parts" }).click();
+  const parts = page.getByRole("list", { name: "Parts" });
+  const reading = parts.getByRole("listitem", { name: /Morning reading and prayer/ });
+  await expect(reading.getByRole("spinbutton", { name: "Morning reading and prayer: How long" })).toHaveValue("30");
+  await expect(reading.getByRole("spinbutton", { name: "Morning reading and prayer: Counts as a routine" })).toHaveValue("14");
+  await expect(reading.getByLabel("Morning reading and prayer: time")).toHaveValue("06:30");
+  const acts = parts.getByRole("listitem", { name: /Finish Acts/ });
+  await expect(acts.getByText("Needs your answer")).toBeVisible();
+  await expect(page.getByText("Track spiritual growth")).toBeVisible();
+  await expect(page.getByText(/4 questions still need your answer/)).toBeVisible();
+  await shot("2-parts");
+
+  // Answer: what comes after Acts (a suggested option), how often with Chad, and what "joyful practices" means.
+  await acts.getByRole("button", { name: "Romans" }).click();
+  await expect(acts.getByRole("textbox", { name: "Finish Acts: Then next" })).toHaveValue("Romans");
+  const chad = parts.getByRole("listitem", { name: /Meet with Chad/ });
+  await chad.getByRole("textbox", { name: "Meet with Chad: How often" }).fill("Every other Tuesday, 7 AM");
+  await chad.getByRole("button", { name: "Add first move as an action" }).click();
+  await expect(chad.getByText("First move added to actions")).toBeVisible();
+  const joy = parts.getByRole("listitem", { name: /Joyful practices/ });
+  await joy.getByRole("textbox", { name: "What Joyful practices means" }).fill("Worship music on the drive to work");
+  await joy.getByRole("button", { name: "Make it a part" }).click();
+  await expect(parts.getByRole("textbox", { name: "Part 4 name" })).toHaveValue("Worship on the drive");
+  expect(asked.part).toEqual({ project_id: project.id, name: "Joyful practices", answer: "Worship music on the drive to work" });
+
+  // The practice becomes a Discipline with his 14-day bar.
+  await reading.getByRole("button", { name: "Make it a Discipline" }).click();
+  await expect(reading.getByRole("link", { name: /Discipline · streak goal 14/ })).toBeVisible();
+  await shot("3-answered");
+  const write = projectSaved(page);
+  await page.getByRole("button", { name: "Next: put them in order →" }).click();
+  await write;
+
+  const [{ chunk_order: saved }] = await call<{ chunk_order: Record<string, unknown>[] }>(`projects?id=eq.${project.id}&select=chunk_order`);
+  const [disc] = await call<{ id: string; name: string; cadence: string; target_days: number; project_id: string; smallest: string }>(
+    `disciplines?project_id=eq.${project.id}&select=id,name,cadence,target_days,project_id,smallest`);
+  expect(disc).toMatchObject({ name: "Morning reading and prayer", cadence: "daily", target_days: 14, project_id: project.id, smallest: "One chapter and 5 minutes of prayer" });
+  expect(saved).toEqual([
+    { name: "Morning reading and prayer", kind: "practice", cadence: "daily", at: "06:30", cue: "right after I get up", minutes: 30, target_days: 14,
+      smallest: "One chapter and 5 minutes of prayer", if_slips: "If I'm up late, then before I open email", discipline_id: disc.id,
+      suggested: ["cue", "smallest", "if_slips"] },
+    { name: "Finish Acts", kind: "milestone", how_much: "1 chapter a day, 28 chapters", done_when: "Acts 28 read", then_next: "Romans", suggested: ["how_much"] },
+    { name: "Meet with Chad", kind: "rhythm", how_often: "Every other Tuesday, 7 AM", first_move: "Text Chad to set the first time", suggested: ["first_move"],
+      asks: [{ field: "for_what", question: "What is the time for?", options: [] }] },
+    { name: "Worship on the drive", kind: "practice", cadence: "weekdays", cue: "when I start the car", minutes: 15, target_days: 10 },
+  ]);
+  const items = await call<{ title: string; chunk: string }>(`items?project_id=eq.${project.id}&select=title,chunk`);
+  expect(items).toEqual([{ title: "Text Chad to set the first time", chunk: "Meet with Chad" }]);
+
+  // On the hub, the streak shows his bar: 0 of 14.
+  await page.goto("/helm");
+  const strip = page.getByRole("region", { name: "Disciplines" });
+  // Both widths share one test user, so each run adds one; they all show the bar.
+  await expect(strip.getByRole("button", { name: /Morning reading and prayer/ }).first()).toContainText("0/14");
 });

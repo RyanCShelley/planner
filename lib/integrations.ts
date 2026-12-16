@@ -1,6 +1,7 @@
 "use client";
 
 import { db, showError } from "./data";
+import type { ChunkOrder, PartAsk, PartKind } from "./types";
 
 export async function authHeaders(): Promise<HeadersInit> {
   const { data } = await db().auth.getSession();
@@ -260,7 +261,10 @@ async function projectAi<T>(path: string, body: object, fallback: string): Promi
   return (await res.json()) as T;
 }
 
-export type PartDraft = { name: string; done_when: string; why: string };
+/** A typed part as Helm drafts it (see clean_part in api/index.py). */
+export type PartDraft = Omit<ChunkOrder, "waits_on" | "discipline_id"> & { name: string; kind: PartKind; suggested: string[]; asks: PartAsk[] };
+export type Dropped = { name: string; why: string };
+export type Sharpened = { result: string; measures: string[]; asks: string[] };
 export type PartOrder = { name: string; why: string; waits_on: string[] };
 export type ActionDraft = { title: string; est_min: number | null };
 
@@ -268,7 +272,14 @@ export const interviewProject = (projectId: string) =>
   projectAi<{ questions: string[] }>("interview", { project_id: projectId }, "Helm couldn't come up with questions.").then((r) => r.questions);
 
 export const draftParts = (projectId: string, answers: { q: string; a: string }[]) =>
-  projectAi<{ parts: PartDraft[] }>("parts", { project_id: projectId, answers }, "Helm couldn't draft parts.").then((r) => r.parts);
+  projectAi<{ parts: PartDraft[]; dropped: Dropped[] }>("parts", { project_id: projectId, answers }, "Helm couldn't draft parts.");
+
+export const sharpenResult = (projectId: string) =>
+  projectAi<Sharpened>("sharpen", { project_id: projectId }, "Helm couldn't sharpen the result.");
+
+/** One vague ("open") part made concrete from his answer: 1 or 2 typed parts. */
+export const refinePart = (projectId: string, name: string, answer: string) =>
+  projectAi<{ parts: PartDraft[] }>("part", { project_id: projectId, name, answer }, "Helm couldn't turn that into a part.").then((r) => r.parts);
 
 export const orderParts = (projectId: string) =>
   projectAi<{ note: string; parts: PartOrder[] }>("order", { project_id: projectId }, "Helm couldn't order the parts.");
