@@ -2806,7 +2806,7 @@ def t_create_note(c, args):
            "source": str(args.get("source") or MCP_SOURCE).strip()[:40], "external_id": external}
     if args.get("area_id"):
         row["area_id"] = _uuid(args["area_id"], "area_id")
-    if kind == "recording":  # recordings file into the Recordings notebook when he has one
+    if kind == "recording":  # recordings file into a Recordings notebook if one exists (removed 2026-12-16: Other notes)
         book = _get(c, "/notebooks", {"select": "id", "key": "eq.recordings", "limit": "1"})
         if book:
             row["notebook_id"] = book[0]["id"]
