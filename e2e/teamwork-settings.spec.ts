@@ -40,3 +40,34 @@ test("Settings shows the Teamwork connection without the key, Today has no brief
     await sb(`work_brief_settings?user_id=eq.${user_id}`, { method: "DELETE" });
   }
 });
+
+test("Google Calendar is set up in Settings › Connections, not from the bell", async ({ page, context }, info) => {
+  const call = await rest(context);
+  const [{ user_id }] = await call<{ user_id: string }>("areas?select=user_id&limit=1");
+  const shot = (name: string) => page.screenshot({ path: `test-results/screens/${info.project.name}-google-${name}.png`, fullPage: true });
+  try {
+    // An older grant that still carries edit access.
+    expect((await sb("user_integrations", { method: "POST", body: JSON.stringify({
+      user_id, provider: "google_calendar", access_token: "x", scope: "https://www.googleapis.com/auth/calendar.events openid",
+    }) })).ok).toBe(true);
+
+    await page.goto("/helm");
+    await page.getByRole("button", { name: "Notifications" }).click();
+    await expect(page.getByRole("button", { name: "Enable notifications" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Connect Google Calendar/ })).toHaveCount(0);
+    await shot("bell");
+
+    await page.goto("/settings#connections");
+    const google = page.getByRole("region", { name: "Google Calendar" });
+    await expect(google.getByText("Connected", { exact: true })).toBeVisible();
+    await expect(google.getByRole("button", { name: "Reconnect as read only" })).toBeVisible();
+    await shot("connected-edit");
+
+    await google.getByRole("button", { name: "Disconnect" }).click();
+    await expect(google.getByText("Not connected.")).toBeVisible();
+    await expect(google.getByRole("button", { name: "Connect Google Calendar" })).toBeVisible();
+    await shot("not-connected");
+  } finally {
+    await sb(`user_integrations?user_id=eq.${user_id}&provider=eq.google_calendar`, { method: "DELETE" });
+  }
+});

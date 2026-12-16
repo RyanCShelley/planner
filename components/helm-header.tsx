@@ -9,7 +9,7 @@ import { HelmLockup, HelmSmallMark } from "./brand/helm-logo";
 import { buttonClass } from "./ui/button";
 import { CapturePanel, type CaptureMode } from "./capture-panel";
 import { OPEN_ASK_HELM, OPEN_CAPTURE } from "@/lib/data";
-import { connectGoogleCalendar, enablePushNotifications, sendTestNotification } from "@/lib/integrations";
+import { enablePushNotifications, sendTestNotification } from "@/lib/integrations";
 
 export function HelmHeader() {
   const [askOpen, setAskOpen] = useState(false);
@@ -83,7 +83,7 @@ export function HelmHeader() {
           <button
             type="button"
             onClick={() => setSetupOpen((v) => !v)}
-            aria-label="Connections and alerts"
+            aria-label="Notifications"
             aria-expanded={setupOpen}
             className={`relative grid size-11 place-items-center rounded-[var(--radius-control)] text-muted transition-colors hover:bg-surface-muted hover:text-navy md:size-10${lean ? " md:hidden" : ""}`}
           >
@@ -120,18 +120,12 @@ export function HelmHeader() {
         {setupOpen && (
           <div className="absolute right-4 top-full z-40 mt-2 w-72 rounded-[var(--radius-card)] border border-line bg-white p-4 shadow-[0_12px_32px_rgba(11,36,54,0.14)] md:right-8">
             <div className="mb-3 flex items-center justify-between">
-              <span className="text-sm font-semibold text-navy">Connections &amp; alerts</span>
+              <span className="text-sm font-semibold text-navy">Notifications</span>
               <button onClick={() => setSetupOpen(false)} aria-label="Close" className="grid size-9 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-surface-muted hover:text-navy">
                 <X className="size-4" aria-hidden="true" />
               </button>
             </div>
             <div className="space-y-2">
-              <button
-                onClick={connectGoogleCalendar}
-                className={buttonClass("secondary", "lg", "w-full justify-start")}
-              >
-                Connect Google Calendar (read only)
-              </button>
               <button
                 onClick={handleEnablePush}
                 className={buttonClass("primary", "lg", "w-full justify-start")}
