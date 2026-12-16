@@ -39,12 +39,14 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await expect(page.getByRole("region", { name: "Not scheduled yet" })).toHaveCount(0);
     // Focus for the Day is kept on today's check-in.
     const focus = page.getByRole("textbox", { name: "Focus for the Day" });
-    await focus.fill("Ship the proposal");
+    // Unique per run: an unchanged value is not saved again (the other device project ran first today).
+    const focusText = `Ship the proposal ${suffix}`;
+    await focus.fill(focusText);
     const saved = page.waitForResponse((r) => r.url().includes("/rest/v1/day_checkins") && r.request().method() === "POST");
     await focus.press("Enter");
     expect((await saved).ok()).toBe(true);
     await page.reload();
-    await expect(page.getByRole("textbox", { name: "Focus for the Day" })).toHaveValue("Ship the proposal");
+    await expect(page.getByRole("textbox", { name: "Focus for the Day" })).toHaveValue(focusText);
     await shot(page, info.project.name, "helm");
 
     // Tasks: Today by default, grouped by project and part, overdue included; no calendar on the page.
