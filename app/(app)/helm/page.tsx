@@ -31,12 +31,11 @@ export default function HelmPage() {
   const listed = useMemo(() => items.filter(isListed), [items]);
   const dueToday = listed.filter((i) => i.due_date === t);
   const overdue = listed.filter((i) => i.due_date && i.due_date < t);
-  const undated = listed.filter((i) => !i.due_date);
   const openPicks = picks.filter((p) => !p.done_at);
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 pb-10 md:space-y-6">
-      <TodaySummary notScheduled={undated.length} openToday={dueToday.length} overdue={overdue.length} dateLabel={fmtFullDate(t)} />
+      <TodaySummary openToday={dueToday.length} overdue={overdue.length} dateLabel={fmtFullDate(t)} />
       <div className="grid items-stretch gap-5 md:grid-cols-2">
         <StartDay onPlayDeck={() => setPlaying(true)} />
         <LifePlanCard onPlay={() => setPlaying(true)} />

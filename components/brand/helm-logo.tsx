@@ -19,7 +19,6 @@ const WAVE_FRONT = "M2 83 C22 66 46 63 68 70.5 C84 76 101 73 117 60.5 C107 79 86
 const ART = { full: "/brand/sailor-mark.png", reversed: "/brand/sailor-mark-reversed.png" } as const;
 
 export function HelmMark({ variant = "full", className = "h-8 w-auto", title }: { variant?: Variant; className?: string; title?: string }) {
-  const a11y = title ? { role: "img" as const, "aria-label": title } : { "aria-hidden": true as const };
   if (variant === "mono") return <HelmSmallMark variant="mono" className={className} title={title} />;
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={ART[variant]} alt={title ?? ""} {...(title ? {} : { "aria-hidden": true })} className={`aspect-[1062/1142] ${className}`} draggable={false} />;

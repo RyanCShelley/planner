@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, Note, Notebook, StartStep, AboutSection, HelmContext, Project, ScheduleRule, UserSettings, TeamworkConnection, PlannedTeamwork, TaskBatch } from "./types";
+import type { Area, AreaFocus, AreaRole, Block, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, Note, Notebook, StartStep, AboutSection, HelmContext, Project, UserSettings, TeamworkConnection, TaskBatch } from "./types";
 
 export const db = () => createClient();
 
@@ -72,17 +72,6 @@ export function useBlocks(from: string, to: string) {
     [from, to],
   );
   return { blocks: rows ?? [], loading: rows === null, reload };
-}
-
-/** Google events hidden in Helm, and the events Helm slots took over (both hide the Google event in Helm only). */
-export function useCalendarHides() {
-  const { rows } = useTable<CalendarHide>("calendar_hides", () => db().from("calendar_hides").select("id, scope, key, label"));
-  const { rows: taken } = useTable<{ source_event_id: string }>(
-    "blocks",
-    () => db().from("blocks").select("source_event_id").not("source_event_id", "is", null),
-  );
-  const takenOver = useMemo(() => new Set((taken ?? []).map((b) => b.source_event_id)), [taken]);
-  return { hides: rows ?? [], takenOver };
 }
 
 export function useItems(f: ItemFilter = {}) {
@@ -221,20 +210,6 @@ export function useMilestones(goalId?: string) {
   return { milestones: rows ?? [], loading: rows === null, reload };
 }
 
-export function useWeekFreezes(goalId: string) {
-  const { rows } = useTable<WeekFreeze>("week_freezes", () => db().from("week_freezes").select("*").eq("goal_id", goalId), [goalId]);
-  return rows ?? [];
-}
-
-/** A goal's completions since a local date (YYYY-MM-DD), from the completions log. */
-export function useCompletions(goalId: string, since: string) {
-  const { rows } = useTable<Completion>("item_completions", () => {
-    const [y, m, d] = since.split("-").map(Number);
-    return db().from("item_completions").select("*").eq("goal_id", goalId).gte("completed_at", new Date(y, m - 1, d).toISOString());
-  }, [goalId, since]);
-  return rows ?? [];
-}
-
 /** Every completion from a day on (local midnight), for the review's scorecard. */
 export function useCompletionsSince(since: string) {
   const { rows } = useTable<Completion>("item_completions", () => {
@@ -260,38 +235,12 @@ export async function saveReviewSummary(weekStart: string, summary: string) {
   return mutate(db().from("reviews").upsert({ week_start: weekStart, summary }, { onConflict: "user_id,week_start" }));
 }
 
-/** Where a goal lives: its project's page for a project goal, else its own page. */
-export const goalHref = (goal: { id: string; project_id: string | null }) => (goal.project_id ? `/projects/${goal.project_id}` : `/goals/${goal.id}`);
+/** Where a goal lives: its project page. Goals outside a project no longer have a page. */
+export const goalHref = (goal: { id: string; project_id: string | null }) => (goal.project_id ? `/projects/${goal.project_id}` : "/projects");
 
 export function useGoals() {
   const { rows, reload } = useTable<Goal>("goals", () => db().from("goals").select("*").order("created_at"));
   return { goals: rows ?? [], loading: rows === null, reload };
-}
-
-/** Captures waiting to be chunked, for one project. */
-export function useCaptures(projectId: string) {
-  const { rows } = useTable<Capture>(
-    "captures",
-    () => db().from("captures").select("*").eq("project_id", projectId).order("created_at"),
-    [projectId],
-  );
-  return { captures: rows ?? [] };
-}
-
-export function useRules(projectId: string) {
-  const { rows } = useTable<ScheduleRule>(
-    "schedule_rules",
-    () => db().from("schedule_rules").select("*").eq("project_id", projectId).order("created_at"),
-    [projectId],
-  );
-  return { rules: rows ?? [] };
-}
-
-/** Puts blocks for project schedules on the board for the next two weeks. Safe to call often. */
-export async function fillScheduleBlocks(today: string) {
-  const { data, error } = await db().rpc("fill_rule_blocks", { p_today: today, p_days: 14 });
-  if (error) showError(error.message);
-  else if (data) changed();
 }
 
 /** An area's focuses, newest first. The first one with no end date is the current focus. */
@@ -318,16 +267,6 @@ export function useFocusNotes(focusIds: string[]) {
 export function useCurrentFocuses() {
   const { rows } = useTable<AreaFocus>("area_focuses", () => db().from("area_focuses").select("*").is("ended_on", null));
   return { focuses: rows ?? [] };
-}
-
-/** Actions finished on or after a date, newest first. */
-export function useDoneSince(from: string) {
-  const { rows } = useTable<Item>(
-    "items",
-    () => db().from("items").select("*").gte("done_at", from).order("done_at", { ascending: false }),
-    [from],
-  );
-  return { done: rows ?? [] };
 }
 
 export function useNotes() {
@@ -494,11 +433,6 @@ export async function tickStartStep(step: StartStep, day = toISO(new Date())) {
   const done: string[] = data?.start_done ?? [];
   if (done.includes(step)) return;
   await saveCheckin(day, { start_done: [...done, step] as StartStep[] });
-}
-
-export function usePlannedTeamwork() {
-  const { rows } = useTable<PlannedTeamwork>("planned_teamwork", () => db().from("planned_teamwork").select("*"));
-  return rows ?? [];
 }
 
 // --- Task batches (Tasks page, 0050) ---------------------------------------------------------------------

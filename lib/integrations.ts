@@ -283,20 +283,6 @@ export const sendToTeamwork = (itemId: string, tasklistId: string, dueDate: stri
     method: "POST", body: JSON.stringify({ item_id: itemId, tasklist_id: tasklistId, due_date: dueDate }),
   });
 
-/** Plan the week, Batch: Helm proposes a heading and Work/Personal for each loose item. Saves nothing. */
-export async function aiBatch(ids: string[], headings: string[]): Promise<{ id: string; heading: string; work: boolean }[]> {
-  const res = await fetch("/api/ai/batch", {
-    method: "POST", headers: { ...(await authHeaders()), "Content-Type": "application/json" }, body: JSON.stringify({ ids, headings }),
-  });
-  const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    const detail = typeof body?.detail === "string" ? body.detail : "Helm couldn't group these. Try again.";
-    showError(detail);
-    throw new Error(detail);
-  }
-  return body.items;
-}
-
 // --- Phase 5: About me drafts and coaching commitments (advisory; the page saves) --------------------------------
 export type AboutDraft = { section: "who" | "matters" | "work" | "lately"; body: string };
 

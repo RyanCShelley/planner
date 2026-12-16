@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertCircle, CalendarOff, CheckCircle2, Crosshair, ListTodo } from "lucide-react";
-import { db, saveCheckin, useCheckins, useCompletedItems } from "@/lib/data";
+import { AlertCircle, Crosshair, ListTodo } from "lucide-react";
+import { db, saveCheckin, useCheckins } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { EditText } from "./plan-ui";
 
@@ -34,12 +34,9 @@ function FocusForDay() {
 }
 
 /** Helm's header: greeting, the Focus for the Day, and the day's real counts, each opening Tasks with that filter. */
-export function TodaySummary({ notScheduled, openToday, overdue, dateLabel }: {
-  notScheduled: number; openToday: number; overdue: number; dateLabel: string;
-}) {
+export function TodaySummary({ openToday, overdue, dateLabel }: { openToday: number; overdue: number; dateLabel: string }) {
   const [name, setName] = useState<string | null>(null);
   const [hello, setHello] = useState<string | null>(null);
-  const { items: doneToday } = useCompletedItems(true);
 
   useEffect(() => {
     setHello(greeting(new Date().getHours()));
@@ -51,9 +48,7 @@ export function TodaySummary({ notScheduled, openToday, overdue, dateLabel }: {
 
   const stats = [
     { href: "/actions?show=today", label: "Due Today", value: openToday, icon: ListTodo, well: "bg-primary-soft text-primary" },
-    { href: "/actions?show=overdue", label: "Past Due", value: overdue, icon: AlertCircle, well: overdue ? "bg-danger-bg text-danger" : "bg-surface-muted text-muted" },
-    { href: "/actions?show=nodate", label: "Not Scheduled", value: notScheduled, icon: CalendarOff, well: "bg-surface-muted text-navy" },
-    { href: "/actions?show=today", label: "Done Today", value: doneToday.length, icon: CheckCircle2, well: "bg-success-bg text-success" },
+    { href: "/actions?show=today", label: "Past Due", value: overdue, icon: AlertCircle, well: overdue ? "bg-danger-bg text-danger" : "bg-surface-muted text-muted" },
   ];
 
   return (
@@ -68,7 +63,7 @@ export function TodaySummary({ notScheduled, openToday, overdue, dateLabel }: {
           <h2 id="task-overview" className="text-[11px] font-bold uppercase tracking-wider text-muted">Task Overview</h2>
           <Link href="/actions" className="text-xs font-semibold text-primary hover:underline">Open Tasks ›</Link>
         </div>
-        <ul className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
+        <ul className="grid grid-cols-2 gap-2 md:gap-3">
           {stats.map(({ href, label, value, icon: Icon, well }) => (
             <li key={label}>
               <Link href={href} className="flex h-full items-center gap-3 rounded-[var(--radius-card)] border border-line bg-white p-3 transition-colors hover:border-line-strong md:p-4">

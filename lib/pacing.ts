@@ -51,14 +51,3 @@ export function weekStates(weeks: string[], completedAt: string[], target: numbe
   });
 }
 
-/** One freeze per goal per calendar month; a week belongs to the month its Monday falls in. */
-export const FREEZES_PER_MONTH = 1;
-export function freezesLeft(frozen: string[], today: string): number {
-  const month = today.slice(0, 7);
-  return Math.max(0, FREEZES_PER_MONTH - frozen.filter((week) => week.slice(0, 7) === month).length);
-}
-
-/** Whether another week in that week's month can still be frozen. */
-export function canFreeze(week: string, frozen: string[]): boolean {
-  return frozen.filter((w) => w.slice(0, 7) === week.slice(0, 7)).length < FREEZES_PER_MONTH;
-}

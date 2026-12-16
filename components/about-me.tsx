@@ -15,7 +15,7 @@ import type { AboutSection, HelmContext } from "@/lib/types";
 const CONTEXT_MAX = 8000;
 
 /** About me: Helm drafts each section from what it has; only what he approves goes with an AI call. */
-export function AboutMe() {
+export function AboutMe({ children }: { children?: React.ReactNode }) {
   const { sections, loading } = useAbout();
   const { instructions } = useHelmContext();
   const [busy, setBusy] = useState<AboutSection | "all" | null>(null);
@@ -60,6 +60,7 @@ export function AboutMe() {
             <AboutCard key={`${s.key}-${sections.get(s.key)?.drafted_at ?? ""}-${sections.get(s.key)?.approved_at ?? ""}`}
               section={s} row={sections.get(s.key)} busy={busy === s.key || busy === "all"} onDraft={() => void draft(s.key)} />
           ))}
+          {children}
         </div>
         <div className="space-y-3">
           <Card className="p-4">

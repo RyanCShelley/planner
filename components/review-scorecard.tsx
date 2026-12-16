@@ -66,7 +66,7 @@ export type IdleGoal = { goal: Goal; lastDone: number | null; quietSince: number
 export function idleGoals(goals: Goal[], activity: GoalActivity[], projects: Project[], now = Date.now()): IdleGoal[] {
   return goals
     .filter((g) => g.status === "active")
-    .filter((g) => !g.project_id || projects.find((p) => p.id === g.project_id)?.status === "active")
+    .filter((g) => !!g.project_id && projects.find((p) => p.id === g.project_id)?.status === "active")
     .map((goal) => {
       const last = activity.find((a) => a.goal_id === goal.id)?.last_done_at;
       const lastDone = last ? new Date(last).getTime() : null;
@@ -182,25 +182,19 @@ const btn = "h-8 rounded-[var(--radius-control)] border border-[var(--line)] px-
 
 const keep = (goal: Goal) => mutate(db().from("goals").update({ idle_kept_at: new Date().toISOString() }).eq("id", goal.id));
 
-/** Drop a goal; a project's goal can't go on its own, so its project is paused instead. Both can be undone. */
+/** Drop an idle goal: every listed goal belongs to a project, so the project is paused. Undo brings it back. */
 async function drop(goal: Goal) {
-  if (goal.project_id) {
-    const id = goal.project_id;
-    if (await mutate(db().from("projects").update({ status: "paused" }).eq("id", id))) {
-      notify({ message: "Project paused", undo: () => void mutate(db().from("projects").update({ status: "active" }).eq("id", id)) });
-    }
-    return;
-  }
-  if (await mutate(db().from("goals").update({ status: "dropped" }).eq("id", goal.id))) {
-    notify({ message: "Goal dropped", undo: () => void mutate(db().from("goals").update({ status: "active" }).eq("id", goal.id)) });
+  const id = goal.project_id;
+  if (!id) return;
+  if (await mutate(db().from("projects").update({ status: "paused" }).eq("id", id))) {
+    notify({ message: "Project paused", undo: () => void mutate(db().from("projects").update({ status: "active" }).eq("id", id)) });
   }
 }
 
-/** Make the goal smaller: its wording, weekly target (blank turns it off) and, outside a project, its target date. */
+/** Make the goal smaller: its wording and weekly target (blank turns it off). */
 function ShrinkForm({ goal, onDone }: { goal: Goal; onDone: () => void }) {
   const [text, setText] = useState(goal.goal);
   const [weekly, setWeekly] = useState(goal.weekly_target ? String(goal.weekly_target) : "");
-  const [target, setTarget] = useState(goal.target_date ?? "");
   const [busy, setBusy] = useState(false);
   const input = "h-9 rounded-[var(--radius-control)] border border-[var(--line)] bg-white px-2.5 text-sm text-[var(--navy)] outline-none focus:border-[var(--primary)]";
   async function save(e: React.FormEvent) {
@@ -209,7 +203,6 @@ function ShrinkForm({ goal, onDone }: { goal: Goal; onDone: () => void }) {
     setBusy(true);
     const n = Math.max(0, Math.floor(Number(weekly) || 0));
     const patch: Partial<Goal> = { goal: text.trim(), weekly_target: n || null, idle_kept_at: new Date().toISOString() };
-    if (!goal.project_id) patch.target_date = target || null;
     const ok = await mutate(db().from("goals").update(patch).eq("id", goal.id));
     setBusy(false);
     if (ok) onDone();
@@ -222,11 +215,6 @@ function ShrinkForm({ goal, onDone }: { goal: Goal; onDone: () => void }) {
       <label className="flex w-28 flex-col gap-1">Per week
         <input type="number" min={0} inputMode="numeric" placeholder="Off" value={weekly} onChange={(e) => setWeekly(e.target.value)} className={input} />
       </label>
-      {!goal.project_id && (
-        <label className="flex flex-col gap-1">Target date
-          <input type="date" value={target} onChange={(e) => setTarget(e.target.value)} className={input} />
-        </label>
-      )}
       <button type="submit" disabled={busy || !text.trim()} className="h-9 rounded-[var(--radius-control)] bg-[var(--primary)] px-4 text-sm font-semibold text-white disabled:opacity-50">Save</button>
     </form>
   );

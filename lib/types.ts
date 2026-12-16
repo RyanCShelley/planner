@@ -253,7 +253,7 @@ export type Note = {
 
 export type NoteField = { q: string; a: string };
 
-export type NotebookKey = "devotional" | "growth" | "coaching" | "recordings";
+export type NotebookKey = "devotional" | "growth" | "coaching";
 
 export type Notebook = {
   id: string;

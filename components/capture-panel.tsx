@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { db, mutate, useAreas, useProjects } from "@/lib/data";
 import { cleanDictation, extractImageList, transcribeAudio } from "@/lib/integrations";
 import { fileAreas } from "@/lib/auto-area";
-import { CalendarPlus, Camera, FolderKanban, Mic, Sparkles, Square, Star, X } from "lucide-react";
+import { CalendarPlus, Camera, FolderKanban, Mic, Sparkles, Square, X } from "lucide-react";
 import { AreaBadge } from "./area-badge";
 import { buttonClass } from "./ui/button";
 import { RichText } from "./rich-text";
@@ -18,7 +18,7 @@ export type CaptureMode = "text" | "voice" | "photo";
 
 const sameWhen = (a: When, b: When) =>
   a.due_date === b.due_date && (a.due_window ?? null) === (b.due_window ?? null) && !a.due_time && !a.block_id && a.someday === b.someday;
-type Control = "schedule" | "area" | "project" | "priority" | null;
+type Control = "schedule" | "area" | "project" | null;
 
 /** One reviewed, nonblank line per task. List markers from photos and pastes are dropped. */
 export function draftLines(text: string) {
@@ -57,7 +57,6 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   const [areaId, setAreaId] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const { projects } = useProjects();
-  const [must, setMust] = useState(false);
   const [control, setControl] = useState<Control>(null);
   const [saving, setSaving] = useState(false);
   const [voice, setVoice] = useState<"idle" | "recording" | "transcribing" | "cleaning">("idle");
@@ -179,7 +178,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
     setSaving(true);
     try {
       const project = projects.find((p) => p.id === projectId);
-      const fields = { notes: notes || null, area_id: areaId ?? project?.area_id ?? null, project_id: projectId, must, ...when };
+      const fields = { notes: notes || null, area_id: areaId ?? project?.area_id ?? null, project_id: projectId, ...when };
       const key = JSON.stringify([lines, fields]);
       if (pending.current?.key !== key) pending.current = { key, ids: lines.map(() => crypto.randomUUID()) };
       const ids = pending.current.ids;
@@ -198,7 +197,6 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
       setWhen(INBOX_WHEN);
       setAreaId(null);
       setProjectId(null);
-      setMust(false);
       setControl(null);
       onSaved(message);
       onClose();
@@ -329,10 +327,6 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
               onClick={() => toggle("area")}>
               {area ? <AreaBadge area={area} size="md" /> : <>Area</>}
             </button>
-            <button type="button" className={chip} aria-expanded={control === "priority"} aria-label={`Priority: ${must ? "Must do" : "normal"}`}
-              onClick={() => toggle("priority")}>
-              <Star className={`size-4 ${must ? "fill-[var(--brand-sunlight)] text-[var(--sun-strong)]" : "text-muted"}`} aria-hidden="true" />{must ? "Must do" : "Priority"}
-            </button>
           </div>
 
           {control === "schedule" && (
@@ -360,12 +354,6 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
                 </button>
               ))}
             </div>
-          )}
-          {control === "priority" && (
-            <label className="flex min-h-11 items-center gap-2 text-sm">
-              <input type="checkbox" checked={must} onChange={(event) => setMust(event.target.checked)} className="size-5 accent-accent" />
-              Must do
-            </label>
           )}
         </div>
         <footer className="shrink-0 space-y-2 border-t border-line bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-5">

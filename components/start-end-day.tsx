@@ -15,7 +15,7 @@ import { valueOfDay } from "@/lib/deck";
 import { AreaIcon } from "@/lib/icons";
 import type { Item, StartStep } from "@/lib/types";
 import { EditText } from "./plan-ui";
-import { PromptSettings } from "./today-three";
+import { PromptSettings } from "./prompt-settings";
 import { useDeckToday } from "./life-deck";
 
 const isWeekday = (day: string) => {

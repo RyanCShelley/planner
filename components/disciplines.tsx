@@ -6,7 +6,7 @@ import { useId, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Flame, Plus, X } from "lucide-react";
 import { db, mutate, useAreas } from "@/lib/data";
 import { dayLabel, today } from "@/lib/dates";
-import { CADENCES, EMPTY, cadenceLabel, ruleOf, setCheck, useDisciplineChecks, useDisciplines } from "@/lib/disciplines";
+import { CADENCES, EMPTY, ruleOf, setCheck, useDisciplineChecks, useDisciplines } from "@/lib/disciplines";
 import { AreaIcon } from "@/lib/icons";
 import { dayState, isScheduled, mondayOf, nextStatus, shift, streak, type Checks, type DayState } from "@/lib/streaks";
 import type { Area, Discipline } from "@/lib/types";

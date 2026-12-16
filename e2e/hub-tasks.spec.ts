@@ -29,7 +29,7 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     const stats = page.getByRole("region", { name: "Task Overview" });
     await expect(stats.getByRole("link", { name: /2\s*Due Today/ })).toBeVisible();
     await expect(stats.getByRole("link", { name: /1\s*Past Due/ })).toBeVisible();
-    await expect(stats.getByRole("link", { name: /2\s*Not Scheduled/ })).toBeVisible();
+    await expect(stats.getByRole("link")).toHaveCount(3); // Due Today, Past Due, Open Tasks (Ryan cut the other two)
     await expect(stats.getByRole("link", { name: "Open Tasks ›" })).toHaveAttribute("href", "/actions");
     // Redesign (2026-12-16): Start the day beside the Life Plan, then Disciplines, then the Daily Review.
     await expect(page.getByRole("region", { name: "Start the day" })).toBeVisible();
