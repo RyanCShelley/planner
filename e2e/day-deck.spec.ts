@@ -101,16 +101,16 @@ test("Life Plan deck: draft the cards, play the short stack, start the day", asy
   const [checkin] = await call<{ value_id: string }>(`day_checkins?day=eq.${day}&select=value_id`);
   expect(checkin.value_id).toBe(joy.id);
 
-  // Start the day: the Life Plan is ticked; he ticks the rest and it folds away.
+  // Start the day: the Life Plan is ticked; he ticks the rest and the card says the day is started.
   const start = page.getByRole("region", { name: "Start the day" });
   await expect(start.getByRole("checkbox", { name: "Read my Life Plan" })).toBeChecked();
-  await expect(ring.getByRole("button", { name: /Again/ })).toBeVisible();
+  await expect(ring.getByRole("button", { name: /Play again/ })).toBeVisible();
+  await expect(ring.getByText("✓ Read today")).toBeVisible();
   for (const step of ["Devotional", "Personal development", "Look over today"]) {
     await start.getByRole("checkbox", { name: step }).click();
-    // The last tick folds the card away.
-    if (step !== "Look over today") await expect(start.getByRole("checkbox", { name: step })).toBeChecked();
+    await expect(start.getByRole("checkbox", { name: step })).toBeChecked();
   }
-  await expect(page.getByRole("button", { name: /Day started/ })).toBeVisible();
+  await expect(start.getByText("Day started")).toBeVisible();
   const [done] = await call<{ start_done: string[] }>(`day_checkins?day=eq.${day}&select=start_done`);
   expect([...done.start_done].sort()).toEqual(["devotional", "growth", "review"]);
   await shot("7-day-started");

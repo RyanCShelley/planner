@@ -52,50 +52,134 @@ export function useDeckToday() {
   const stack = useMemo(() => buildStack({ cards, values, chosenValueId: checkin?.value_id, core, day }),
     [cards, values, checkin?.value_id, core, day]);
   return {
-    day, cards, values, checkin, checkins, stack, loading: loading || valuesLoading,
+    day, cards, values, checkin, checkins, stack, core, areas, loading: loading || valuesLoading,
     streak: deckStreak(checkins, day), value: valueOfDay(values, day, checkin?.value_id),
   };
 }
 
-/** The Life Plan as a Story ring at the top of Today: colored until today's deck is read. */
-export function DeckRing({ onPlay }: { onPlay: () => void }) {
-  const { cards, checkin, stack, streak, loading } = useDeckToday();
-  if (loading) return null;
-  const read = !!checkin?.deck_read_at;
+type PreviewKey = "mission" | "value" | "financial" | "core";
+const PREVIEW_TABS: { key: PreviewKey; label: string; short: string }[] = [
+  { key: "mission", label: "Mission", short: "Mission" },
+  { key: "value", label: "Value of the Day", short: "Value" },
+  { key: "financial", label: "Financial Focus", short: "Finances" },
+  { key: "core", label: "Core 4", short: "Core 4" },
+];
+const RATING: Record<1 | 2 | 3, { face: string; word: string }> = { 1: { face: "😞", word: "Rough" }, 2: { face: "😐", word: "Okay" }, 3: { face: "🙂", word: "Good" } };
+
+/** The hub's Life Plan card: a look at today's stack, the core four at a glance, and Play. Fills its grid cell. */
+export function LifePlanCard({ onPlay }: { onPlay: () => void }) {
+  const { day, cards, checkin, checkins, stack, streak, value, core, areas, loading } = useDeckToday();
+  const [tab, setTab] = useState<PreviewKey>("mission");
+  const shell = "flex h-full flex-col rounded-[var(--radius-panel)] border border-line bg-white";
+  if (loading) return <section aria-label="Your Life Plan" className={`${shell} min-h-64`} />;
   if (!cards.length)
     return (
-      <section aria-label="Your Life Plan" className="flex items-center gap-3 rounded-2xl border border-line bg-white p-3.5">
+      <section aria-label="Your Life Plan" className={`${shell} items-center justify-center gap-3 p-6 text-center`}>
         <Ring read={false} />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-navy">Your Life Plan deck</p>
-          <p className="text-xs text-muted">Helm turns your Mission & Resolutions and Financial Focus into a one-minute daily stack.</p>
+        <div>
+          <h2 className="text-[15px] font-semibold text-navy">Your Life Plan deck</h2>
+          <p className="mx-auto mt-1 max-w-xs text-sm text-muted">Helm turns your Mission &amp; Resolutions and Financial Focus into a one-minute daily stack.</p>
         </div>
-        <Link href="/areas?tab=deck" className="shrink-0 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white">Set up</Link>
+        <Link href="/areas?tab=deck" className="inline-flex h-10 items-center rounded-[var(--radius-control)] bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover">Set up your deck</Link>
       </section>
     );
+
+  const read = !!checkin?.deck_read_at;
+  const cardOf = (kind: DeckCard["kind"]) => stack.find((s): s is Extract<Slide, { kind: "card" }> => s.kind === "card" && s.card.kind === kind)?.card;
+  const mission = cardOf("mission");
+  const financial = cardOf("financial");
+  const tabs = PREVIEW_TABS.filter((t) => (t.key === "mission" ? mission : t.key === "value" ? value : t.key === "financial" ? financial : core.length));
+  const active = tabs.find((t) => t.key === tab)?.key ?? tabs[0]?.key;
+  // The latest check-in before today with ratings: how each area went last time he closed the day.
+  const last = [...checkins].reverse().find((c) => c.day < day && Object.keys(c.area_ratings ?? {}).length);
+
   return (
-    <section aria-label="Your Life Plan" className="flex items-center gap-3 rounded-2xl border border-line bg-white p-3.5">
-      <button type="button" onClick={onPlay} aria-label="Play your Life Plan" className="shrink-0"><Ring read={read} /></button>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-navy">Your Life Plan</p>
-        <p className="text-xs text-muted">{stack.length} cards · about a minute</p>
-        {streak.current > 0 && (
-          <span className="mt-1 inline-block rounded-md bg-[var(--idea-bg)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--idea)]">
-            🔥 Read {streak.current} {streak.current === 1 ? "day" : "days"} in a row
-          </span>
+    <section aria-label="Your Life Plan" className={`${shell} overflow-hidden`}>
+      <div className="flex items-center justify-between gap-2 px-4 pt-3.5">
+        <h2 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
+          <ShipWheel className="size-4 text-primary" aria-hidden="true" />Life Plan
+        </h2>
+        <span className="text-xs text-muted">{stack.length} cards · about a minute</span>
+      </div>
+
+      <div role="tablist" aria-label="Today's stack" className="mx-4 mt-2.5 flex gap-1 overflow-x-auto rounded-[var(--radius-control)] bg-surface-muted p-1">
+        {tabs.map((t) => (
+          <button key={t.key} type="button" role="tab" aria-selected={active === t.key} onClick={() => setTab(t.key)}
+            className={`h-8 shrink-0 flex-1 whitespace-nowrap rounded-md px-2.5 text-xs font-semibold transition-colors ${active === t.key ? "bg-white text-navy shadow-sm" : "text-muted hover:text-navy"}`}>
+            <span className="sm:hidden" aria-hidden="true">{t.short}</span><span className="max-sm:sr-only">{t.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div role="tabpanel" aria-label={tabs.find((t) => t.key === active)?.label}
+        className="mx-4 mt-2.5 flex min-h-40 flex-1 flex-col justify-center rounded-[var(--radius-card)] px-5 py-4 text-white"
+        style={{ background: BG[active === "core" ? "core" : active ?? "mission"] }}>
+        {active === "mission" && mission && (
+          <>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] opacity-80">{mission.title || "Mission"}</p>
+            <p className="mt-1.5 line-clamp-4 text-lg font-bold leading-snug">{mission.body}</p>
+          </>
+        )}
+        {active === "value" && value && (
+          <>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] opacity-80">Live this today</p>
+            <p className="mt-1 text-3xl font-bold leading-none tracking-tight">{value.name}</p>
+            {value.looks_like && <p className="mt-2 line-clamp-2 text-sm opacity-90">{value.looks_like}</p>}
+          </>
+        )}
+        {active === "financial" && financial && (
+          <>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] opacity-80">{financial.title || "Financial Focus"}</p>
+            <p className="mt-1.5 line-clamp-4 text-lg font-bold leading-snug">{financial.body}</p>
+          </>
+        )}
+        {active === "core" && (
+          <>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] opacity-80">Where I&apos;m headed</p>
+            <ul className="mt-1.5 space-y-1 text-sm">
+              {core.map((a) => <li key={a.id} className="truncate"><b>{a.name}</b>{a.line && <span className="opacity-85"> · {a.line}</span>}</li>)}
+            </ul>
+          </>
         )}
       </div>
-      <button type="button" onClick={onPlay}
-        className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold ${read ? "border border-line text-navy" : "bg-primary text-white"}`}>
-        <Play className="size-3.5" aria-hidden="true" />{read ? "Again" : "Play"}
-      </button>
+
+      {core.length > 0 && (
+        <div className="px-4 pt-3">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-muted">Core 4{last ? " · last check-in" : ""}</p>
+          <ul className="mt-1.5 grid grid-cols-2 gap-2">
+            {core.map((c) => {
+              const area = areas.find((a) => a.id === c.id);
+              const r = last?.area_ratings?.[c.id];
+              return (
+                <li key={c.id} className="flex min-w-0 items-center gap-2 rounded-[var(--radius-control)] border border-line px-2.5 py-2">
+                  <AreaIcon icon={c.icon} color={area?.color} className="size-4 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-navy">{c.name}</span>
+                  <span className="shrink-0 text-sm" title={r ? RATING[r].word : "Not rated yet"} aria-label={r ? RATING[r].word : "Not rated yet"}>{r ? RATING[r].face : <span className="text-xs text-muted">–</span>}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-3 flex items-center gap-3 border-t border-line px-4 py-3">
+        <button type="button" onClick={onPlay} aria-label="Play your Life Plan" className="shrink-0"><Ring read={read} small /></button>
+        <div className="min-w-0 flex-1 text-xs">
+          <p className={`font-semibold ${read ? "text-success" : "text-navy"}`}>{read ? "✓ Read today" : "Not read yet today"}</p>
+          <p className="text-muted">{streak.current > 0 ? `🔥 ${streak.current} ${streak.current === 1 ? "day" : "days"} in a row` : "Start a streak today"}</p>
+        </div>
+        <button type="button" onClick={onPlay}
+          className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] px-3.5 text-sm font-semibold ${read ? "border border-line text-navy hover:bg-surface-muted" : "bg-primary text-white hover:bg-primary-hover"}`}>
+          <Play className="size-3.5" aria-hidden="true" />{read ? "Play again" : "Play Deck"}
+        </button>
+      </div>
     </section>
   );
 }
 
-function Ring({ read }: { read: boolean }) {
+function Ring({ read, small }: { read: boolean; small?: boolean }) {
   return (
-    <span className="grid size-14 place-items-center rounded-full p-[3px]"
+    <span className={`grid place-items-center rounded-full p-[3px] ${small ? "size-11" : "size-14"}`}
       style={{ background: read ? "var(--line-strong)" : "conic-gradient(#E0A800, #F06A3A, #2474C6, #009E91, #E0A800)" }}>
       <span className="grid size-full place-items-center rounded-full border-[3px] border-white bg-navy text-white">
         <ShipWheel className="size-5" aria-hidden="true" />

@@ -309,6 +309,8 @@ export type DayCheckin = {
   /** area id -> 1 (rough) | 2 (okay) | 3 (good) */
   area_ratings: Record<string, 1 | 2 | 3>;
   closed_at: string | null;
+  /** The hub's one-line Focus for the Day. */
+  daily_focus?: string | null;
 };
 
 /** A Teamwork task planned into one of his work blocks (Plan the week). Teamwork itself is not changed. */

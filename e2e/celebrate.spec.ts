@@ -38,8 +38,8 @@ test("finishing Today's three plays the short moment, once", async ({ page, cont
   for (const [i, title] of titles.entries()) {
     await call("items", { title, due_date: today, picked_for: today, pick_rank: i + 1, ...(i < 2 ? { done_at: new Date().toISOString() } : {}) });
   }
-  await page.goto("/helm");
-  await expect(page.getByRole("region", { name: "Today's three" })).toContainText("2 of 3 done");
+  // Today's three left the hub (2026-12-16); the moment plays wherever the last pick is ticked off.
+  await page.goto("/actions?show=today");
   await page.getByRole("checkbox", { name: `Mark ${titles[2]} complete` }).click();
   const moment = page.locator('[data-celebration="three"]');
   await expect(moment).toContainText("Three for three.");
@@ -48,7 +48,7 @@ test("finishing Today's three plays the short moment, once", async ({ page, cont
   await expect(moment).toHaveCount(0, { timeout: 5000 });
   // Logged once: a reload doesn't play it again.
   await page.reload();
-  await expect(page.getByRole("region", { name: "Today's three" })).toContainText("3 of 3 done");
+  await expect(page.getByRole("group", { name: "Show" })).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(moment).toHaveCount(0);
   expect(await call(`wins?kind=eq.three&ref_key=eq.${today}`)).toHaveLength(1);
