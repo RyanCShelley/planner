@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import type { Area, Goal, Item, Project } from "@/lib/types";
 import { AreaIcon } from "@/lib/icons";
 import { today } from "@/lib/dates";
-import { goalHref } from "@/lib/data";
 
 export const field = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent";
 export const small = "rounded-lg border border-line bg-bg px-2 py-1.5 text-sm outline-none focus:border-accent";
@@ -120,28 +119,6 @@ export function goalStats(g: Goal, items: Item[]) {
 }
 
 const card = "flex min-h-28 flex-col gap-1 rounded-xl border border-l-4 border-line bg-surface p-4 text-left text-sm transition hover:border-accent";
-
-export function GoalCard({ goal, area, items }: { goal: Goal; area?: Area; items: Item[] }) {
-  const s = goalStats(goal, items);
-  const left = daysLeft(goal.target_date);
-  return (
-    <Link href={goalHref(goal)} className={card} style={{ borderLeftColor: area ? `var(--area-${area.color})` : undefined }}>
-      <span className="text-[11px] uppercase tracking-wide text-muted/50">Goal{goal.status !== "active" ? ` · ${goal.status}` : ""}</span>
-      <b className="font-medium">{goal.goal}</b>
-      {goal.target_date && (
-        <span className="text-xs text-muted/60">
-          by {fmtDate(goal.target_date)} · {left} days
-        </span>
-      )}
-      <span className="text-xs text-muted/60">
-        {s.open} open action{s.open === 1 ? "" : "s"} · {s.scheduled} scheduled
-      </span>
-      {goal.status === "active" && s.scheduled === 0 && (
-        <span className="mt-1 self-start rounded-full bg-area-coral/15 px-2 py-0.5 text-[11px] text-area-coral">Nothing scheduled</span>
-      )}
-    </Link>
-  );
-}
 
 export function ProjectCard({ project, area, goals, ruleCount }: { project: Project; area?: Area; goals: Goal[]; ruleCount?: number }) {
   const goal = goals.find((g) => g.project_id === project.id);

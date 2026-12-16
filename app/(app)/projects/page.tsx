@@ -4,7 +4,7 @@ import { stripHtml } from "@/lib/text";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, CalendarClock, Plus, Target } from "lucide-react";
+import { ArrowRight, CalendarClock, Target } from "lucide-react";
 import { db, showError, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";
 import { AreaIcon } from "@/lib/icons";

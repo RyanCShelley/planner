@@ -21,7 +21,7 @@ type Mode = "view" | "edit" | "new";
  * Edit, or close by starting a New focus; closed pages stay in Past focuses with their notes.
  * Nothing saves until you press Save.
  */
-export function AreaFocusPanel({ area, showContext = true }: { area: Area; showContext?: boolean }) {
+export function AreaFocusPanel({ area }: { area: Area }) {
   const { focuses, loading } = useFocuses(area.id);
   const { notes } = useFocusNotes(focuses.map((f) => f.id));
   const current = focuses.find((f) => !f.ended_on);
@@ -128,70 +128,7 @@ export function AreaFocusPanel({ area, showContext = true }: { area: Area; showC
         </section>
       )}
 
-      {showContext && <AreaContext area={area} />}
     </div>
-  );
-}
-
-// "More about this area": a page that reads as finished, with Edit and Save.
-export function AreaContext({ area }: { area: Area }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
-  const label = `About ${area.name}`;
-
-  async function onSave() {
-    setBusy(true);
-    const ok = await mutate(db().from("areas").update({ context: draft || null }).eq("id", area.id));
-    setBusy(false);
-    if (ok) setEditing(false);
-  }
-  function edit() {
-    setDraft(area.context ?? "");
-    setEditing(true);
-  }
-
-  if (!area.context && !editing)
-    return (
-      <button onClick={edit} className="w-full rounded-[var(--radius-card)] border border-dashed border-line-strong p-4 text-left hover:border-primary">
-        <span className="block text-sm font-semibold text-navy">About this area</span>
-        <span className="block text-xs text-muted">+ Add context: who and what it covers, what good looks like.</span>
-      </button>
-    );
-
-  return (
-    <section aria-label="Context" className={box + " space-y-2"}>
-      <div className="flex items-baseline gap-2">
-        <h2 className="text-sm font-semibold">About this area</h2>
-        <div className="ml-auto flex items-center gap-3 text-xs">
-          {editing ? (
-            <>
-              <button onClick={() => setEditing(false)} className={link}>
-                Cancel
-              </button>
-              <button onClick={onSave} disabled={busy} className={save}>
-                Save
-              </button>
-            </>
-          ) : (
-            <button onClick={edit} className={link}>
-              Edit
-            </button>
-          )}
-        </div>
-      </div>
-      {editing ? (
-        <RichText
-          key="edit"
-          value={area.context ?? ""}
-          onChange={setDraft}
-          label={label}
-          placeholder="Who and what this area covers, what good looks like, anything you want to remember."
-        />
-      ) : (
-        <RichText value={area.context ?? ""} label={label} />
-      )}
-    </section>
   );
 }
 

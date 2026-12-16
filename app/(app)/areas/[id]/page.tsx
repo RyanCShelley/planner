@@ -4,26 +4,18 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AreaIcon } from "@/lib/icons";
 import { IconPicker } from "@/components/icon-picker";
-import { db, mutate, useAreaRoles, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
-import { GoalCard, ProjectCard } from "@/components/plan-ui";
+import Link from "next/link";
+import { db, mutate, useAreaRoles, useAreas } from "@/lib/data";
 import { RoleChip, RoleIconPicker } from "@/components/role-ui";
-import { AREA_COLORS, type Area, type Item } from "@/lib/types";
-import { QuickAdd } from "@/components/quick-add";
-import { ItemList } from "@/components/item-row";
-import { ItemSheet } from "@/components/item-sheet";
-import { AreaContext, AreaFocusPanel } from "@/components/area-focus";
-import { weekStart, today } from "@/lib/dates";
-import { CheckCircle2 } from "lucide-react";
+import { AREA_COLORS, type Area } from "@/lib/types";
+import { AreaFocusPanel } from "@/components/area-focus";
+import { ChevronLeft } from "lucide-react";
 
 export default function AreaPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { areas, reload } = useAreas();
   const { roles } = useAreaRoles();
-  const { items: allItems } = useItems({ areaId: id, open: false });
-  const items = allItems.filter((i) => !i.done_at);
-  const { projects } = useProjects();
-  const { goals } = useGoals();
   const area = areas.find((a) => a.id === id);
   const areaRoles = roles.filter((r) => r.area_id === id);
   const [name, setName] = useState("");
@@ -32,7 +24,6 @@ export default function AreaPage() {
   const [pickingRole, setPickingRole] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [moveTo, setMoveTo] = useState<string>("");
-  const [open, setOpen] = useState<Item | null>(null);
 
   useEffect(() => setName(area?.name ?? ""), [area?.name]);
   if (!area) return null;
@@ -64,15 +55,10 @@ export default function AreaPage() {
       await mutate(s.from("goals").update({ area_id: target }).eq("area_id", id));
     }
     await mutate(s.from("items").update({ area_id: target }).eq("area_id", id));
-    if (await mutate(s.from("areas").delete().eq("id", id))) router.push("/areas");
+    if (await mutate(s.from("areas").delete().eq("id", id))) router.push("/areas?tab=areas");
   }
 
   const others = areas.filter((a) => a.id !== id);
-  const t = today();
-  const since = new Date(`${weekStart()}T00:00:00`).getTime();
-  const doneItems = allItems.filter((i) => i.done_at).sort((x, y) => y.done_at!.localeCompare(x.done_at!));
-  const doneThisWeek = doneItems.filter((i) => Date.parse(i.done_at!) >= since).length;
-  const overdue = items.filter((i) => i.due_date && i.due_date < t).length;
 
   const rolesCard = (
       <section aria-label="Roles" className="space-y-2.5 rounded-[var(--radius-card)] border border-line bg-surface p-4">
@@ -111,7 +97,10 @@ export default function AreaPage() {
   );
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="max-w-3xl space-y-6">
+      <Link href="/areas?tab=areas" className="inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-navy">
+        <ChevronLeft className="size-4" aria-hidden="true" />Life Plan
+      </Link>
       <div className="flex items-center gap-3">
         <button
           onClick={() => setPicker(!picker)}
@@ -147,72 +136,8 @@ export default function AreaPage() {
         </div>
       )}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="min-w-0 space-y-6">
-      <AreaFocusPanel key={id} area={area} showContext={false} />
-
-      {(() => {
-        const ps = projects.filter((p) => p.area_id === id && p.status !== "done");
-        const gs = goals.filter((g) => g.area_id === id && !g.project_id && g.status === "active");
-        if (!ps.length && !gs.length) return null;
-        return (
-          <section className="space-y-2">
-            <h2 className="text-sm font-medium text-muted/70">Projects and goals</h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {ps.map((p) => (
-                <ProjectCard key={p.id} project={p} area={area} goals={goals} />
-              ))}
-              {gs.map((g) => (
-                <GoalCard key={g.id} goal={g} area={area} items={items} />
-              ))}
-            </div>
-          </section>
-        );
-      })()}
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-medium text-muted/70">Everything else</h2>
-        <QuickAdd areaId={id} />
-        <ItemList items={items.filter((i) => !i.goal_id)} areas={areas} onOpen={setOpen} empty="No open actions in this area." />
-      </section>
-
-      </div>
-
-      <aside aria-label={`${area.name} overview`} className="space-y-4 lg:sticky lg:top-4">
-        <section aria-label="This week" className="rounded-[var(--radius-card)] border border-line bg-surface p-4">
-          <h2 className="mb-3 text-sm font-semibold text-navy">This week</h2>
-          <dl className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-[var(--radius-control)] bg-surface-muted px-2 py-2.5">
-              <dd className="text-xl font-semibold text-navy">{items.length}</dd>
-              <dt className="text-[11px] text-muted">Open</dt>
-            </div>
-            <div className="rounded-[var(--radius-control)] bg-success-bg px-2 py-2.5">
-              <dd className="text-xl font-semibold text-success">{doneThisWeek}</dd>
-              <dt className="text-[11px] text-muted">Done</dt>
-            </div>
-            <div className={`rounded-[var(--radius-control)] px-2 py-2.5 ${overdue ? "bg-danger-bg" : "bg-surface-muted"}`}>
-              <dd className={`text-xl font-semibold ${overdue ? "text-danger" : "text-navy"}`}>{overdue}</dd>
-              <dt className="text-[11px] text-muted">Overdue</dt>
-            </div>
-          </dl>
-          {doneItems.length > 0 && (
-            <div className="mt-4 space-y-1.5 border-t border-line pt-3">
-              <h3 className="text-xs font-medium text-muted">Recently done</h3>
-              <ul className="space-y-1">
-                {doneItems.slice(0, 5).map((i) => (
-                  <li key={i.id} className="flex items-center gap-2 text-[13px] text-text">
-                    <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-hidden="true" />
-                    <span className="truncate">{i.title}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </section>
-        {rolesCard}
-        <AreaContext area={area} />
-      </aside>
-      </div>
+      <AreaFocusPanel key={id} area={area} />
+      {rolesCard}
 
       <div className="border-t border-line pt-6">
         {!removing ? (
@@ -242,7 +167,6 @@ export default function AreaPage() {
         )}
       </div>
 
-      <ItemSheet item={open} areas={areas} onClose={() => setOpen(null)} />
     </div>
   );
 }

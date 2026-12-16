@@ -27,16 +27,15 @@ test("the scorecard counts each area's actions by goal and role", async ({ page,
   await expect(faith).toContainText(`As ${role}: 2`);
 });
 
-test("idle goals can be kept, shrunk or dropped", async ({ page, context }, info) => {
-  const [kept, shrunk, dropped] = ["Learn Greek", "Memorize Psalm 23", "Write hymn"].map((t) => uid(t));
-  const { call, goal: k } = await makeGoal(context, kept, { start_date: longAgo() });
-  const [s] = await call<{ id: string }>("goals", { area_id: k.area_id, goal: shrunk, start_date: longAgo(), weekly_target: 4 });
-  const [d] = await call<{ id: string }>("goals", { area_id: k.area_id, goal: dropped, start_date: longAgo() });
-  const projectTitle = uid("Fix the fence");
-  const { project } = await makeProject(context, projectTitle, { start_date: longAgo() }, "Family");
+test("idle project goals can be kept, shrunk or dropped (which pauses the project)", async ({ page, context }, info) => {
+  const [kept, shrunk, dropped] = ["Learn Greek", "Memorize Psalm 23", "Fix the fence"].map((t) => uid(t));
+  const { call } = await makeProject(context, kept, { start_date: longAgo() });
+  const { goal: s } = await makeProject(context, shrunk, { start_date: longAgo() });
+  await call(`goals?id=eq.${s.id}`, { weekly_target: 4 }, "PATCH");
+  const { project } = await makeProject(context, dropped, { start_date: longAgo() }, "Family");
   // A goal that moved recently is not idle.
   const recent = uid("Pray daily");
-  const { goal: busy } = await makeGoal(context, recent, { start_date: longAgo() });
+  const { goal: busy } = await makeProject(context, recent, { start_date: longAgo() });
   const [item] = await call<{ id: string }>("items", { title: uid("Morning prayer"), area_id: busy.area_id, goal_id: busy.id });
   await finish(context, item.id);
 
@@ -63,23 +62,18 @@ test("idle goals can be kept, shrunk or dropped", async ({ page, context }, info
   const [after] = await call<{ weekly_target: number }>(`goals?id=eq.${s.id}&select=weekly_target`);
   expect(after.weekly_target).toBe(1);
 
-  // Drop can be undone from the toast.
+  // Drop pauses the project, and Undo brings it back.
   await idle.getByRole("listitem", { name: dropped }).getByRole("button", { name: "Drop" }).click();
+  await expect(page.getByText("Project paused")).toBeVisible();
   await expect(idle.getByRole("listitem", { name: dropped })).toHaveCount(0);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(idle.getByRole("listitem", { name: dropped })).toBeVisible();
   await idle.getByRole("listitem", { name: dropped }).getByRole("button", { name: "Drop" }).click();
-  await expect(idle.getByRole("listitem", { name: dropped })).toHaveCount(0);
-  await expect.poll(async () => (await call<{ status: string }>(`goals?id=eq.${d.id}&select=status`))[0].status).toBe("dropped");
-
-  // A project's goal pauses the project instead.
-  await idle.getByRole("listitem", { name: projectTitle }).getByRole("button", { name: "Drop" }).click();
-  await expect(page.getByText("Project paused")).toBeVisible();
   await expect.poll(async () => (await call<{ status: string }>(`projects?id=eq.${project.id}&select=status`))[0].status).toBe("paused");
 
   await page.reload();
   await expect(idle.getByRole("listitem", { name: kept })).toHaveCount(0);
-  await expect(idle.getByRole("listitem", { name: projectTitle })).toHaveCount(0);
+  await expect(idle.getByRole("listitem", { name: dropped })).toHaveCount(0);
 });
 
 test("the summary is a draft until it is accepted", async ({ page }) => {

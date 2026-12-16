@@ -47,7 +47,7 @@ test("filing a task to a project links it to the project's goal, which opens the
   await page.goto("/actions?show=nodate");
   await page.getByRole("button", { name: task, exact: true }).click();
   const card = taskPanel(page);
-  await expect(card.getByText("No goal linked")).toBeVisible();
+  await expect(card.getByRole("region", { name: "Goal" })).toHaveCount(0);
   await card.getByRole("button", { name: "Project", exact: true }).click();
   await card.getByRole("combobox", { name: "Project" }).selectOption({ label: projectTitle });
   // Picking the project links its goal straight away.

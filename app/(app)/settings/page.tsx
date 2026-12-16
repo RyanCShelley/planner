@@ -49,7 +49,7 @@ export default function SettingsPage() {
           <Segmented label="Settings section" value={tab} options={TABS} onChange={pick} className="w-max" full={false} />
         </div>
       </header>
-      {tab === "about" && <div className="space-y-10"><AboutMe /><Instructions /><ContextDocs /></div>}
+      {tab === "about" && <AboutMe><Instructions /><ContextDocs /></AboutMe>}
       {tab === "capture" && <CaptureSettings />}
       {tab === "teamwork" && <TeamworkSettings />}
       {tab === "claude" && <ClaudeSettings />}
@@ -79,9 +79,9 @@ function Instructions() {
 
   if (loading) return null;
   return (
-    <section aria-labelledby="instructions" className="space-y-3">
+    <section aria-labelledby="instructions" className="space-y-3 pt-4">
       <div className="max-w-xl">
-        <h2 id="instructions" className="text-lg font-semibold text-navy">Instructions for Helm</h2>
+        <h3 id="instructions" className="text-base font-semibold text-navy">Instructions for Helm</h3>
         <p className="text-[13px] leading-5 text-muted">
           Your standing rules, in your own words. Ask Helm, voice cleanup and area filing all read them first.
         </p>
@@ -106,6 +106,8 @@ function Instructions() {
 function ContextDocs() {
   const { docs, loading } = useHelmContext();
   const [adding, setAdding] = useState<{ title: string; body: string } | null>(null);
+  const [shown, setShown] = useState(false);
+  const open = shown || !!adding;
   const used = docs.filter((d) => d.enabled).reduce((n, d) => n + d.body.trim().length, 0);
 
   async function upload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -125,15 +127,18 @@ function ContextDocs() {
     const draft = adding;
     if (!draft || !draft.body.trim()) return;
     // Close only the draft that was saved: a new one opened while saving (Paste text) stays open.
-    if (await addContextDoc(draft.title.trim() || "Untitled", draft.body)) setAdding((current) => (current === draft ? null : current));
+    if (await addContextDoc(draft.title.trim() || "Untitled", draft.body)) {
+      setShown(true);
+      setAdding((current) => (current === draft ? null : current));
+    }
   }
 
   if (loading) return null;
   return (
-    <section aria-labelledby="context" className="space-y-3">
+    <section aria-labelledby="context" className="space-y-3 pt-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-xl">
-          <h2 id="context" className="text-lg font-semibold text-navy">Reference documents</h2>
+          <h3 id="context" className="text-base font-semibold text-navy">Reference documents</h3>
           <p className="text-[13px] leading-5 text-muted">
             Background Helm should know: your life plan, role descriptions, how a client relationship works. Helm reads it as reference, not as instructions.
           </p>
@@ -147,6 +152,12 @@ function ContextDocs() {
         </div>
       </div>
 
+      {docs.length > 0 && <button type="button" onClick={() => setShown((v) => !v)} aria-expanded={open}
+        className="text-xs font-medium text-primary hover:underline">
+        {open ? "Hide documents" : `Show ${docs.length} document${docs.length === 1 ? "" : "s"} (${docs.filter((d) => d.enabled).length} read by Helm)`}
+      </button>}
+
+      {open && <>
       <p className={`text-xs tabular-nums ${used > DOCS_BUDGET ? "font-medium text-danger" : "text-muted"}`}>
         Helm reads {Math.min(used, DOCS_BUDGET).toLocaleString()} of {DOCS_BUDGET.toLocaleString()} characters of context on each request.
         {used > DOCS_BUDGET && " The rest is cut off: switch off docs Helm doesn't need, or shorten them."}
@@ -172,6 +183,7 @@ function ContextDocs() {
       ) : (
         <div className="space-y-2">{docs.map((d) => <DocRow key={d.id} doc={d} />)}</div>
       )}
+      </>}
     </section>
   );
 }

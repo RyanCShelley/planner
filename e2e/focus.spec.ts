@@ -99,17 +99,3 @@ test("notes, new focus and past focuses", async ({ page }, info) => {
   await expect(focusPage(page, name)).toContainText("Plant the garden");
   await noErrors(page);
 });
-
-test("an area can hold context about itself", async ({ page }) => {
-  const name = await newArea(page);
-  await page.getByRole("button", { name: /Add context/ }).click();
-  await page.getByRole("textbox", { name: `About ${name}` }).click();
-  await page.keyboard.type("Who this covers and what good looks like");
-  const saved = page.waitForResponse((r) => r.url().includes("/rest/v1/areas") && r.request().method() === "PATCH" && r.ok());
-  await page.getByRole("region", { name: "Context" }).getByRole("button", { name: "Save" }).click();
-  await saved;
-  await expect(page.getByRole("article", { name: `About ${name}` })).toContainText("what good looks like");
-  await page.reload();
-  await expect(page.getByRole("article", { name: `About ${name}` })).toContainText("what good looks like");
-  await noErrors(page);
-});

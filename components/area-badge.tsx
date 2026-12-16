@@ -1,9 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import type { Area, AreaRole, Item } from "@/lib/types";
 import { AreaIcon } from "@/lib/icons";
-import { Segmented } from "./ui/segmented";
 
 /** The one visual identity for an area: its icon, its color and its name. Used on rows, headings and pickers. */
 export function AreaBadge({ area, size = "sm" }: { area: Area; size?: "sm" | "md" }) {
@@ -41,29 +39,4 @@ export function groupByArea(items: Item[], areas: Area[]): AreaGroup[] {
   return groups.filter((group) => group.items.length > 0);
 }
 
-export type GroupMode = "flat" | "area";
 
-/** Flat list or grouped by area, remembered per view on this device. */
-export function useGroupMode(view: string): [GroupMode, (mode: GroupMode) => void] {
-  const key = `helm:group:${view}`;
-  const [mode, setMode] = useState<GroupMode>("flat");
-  useEffect(() => {
-    try {
-      if (window.localStorage.getItem(key) === "area") setMode("area");
-    } catch {
-      // Storage can be unavailable (private mode); the flat list is the default.
-    }
-  }, [key]);
-  return [mode, (next) => {
-    setMode(next);
-    try {
-      window.localStorage.setItem(key, next);
-    } catch {
-      // Not remembered, but still applied for this visit.
-    }
-  }];
-}
-
-export function GroupToggle({ mode, onChange }: { mode: GroupMode; onChange: (mode: GroupMode) => void }) {
-  return <Segmented label="Group tasks" value={mode} onChange={onChange} options={[["flat", "List"], ["area", "By area"]] as const} />;
-}

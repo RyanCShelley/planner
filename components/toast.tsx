@@ -111,7 +111,6 @@ export function Toast() {
               <ProgressBar done={progress.done} total={progress.total} />
             </>
           )}
-          {progress === null && <p className="text-xs opacity-80">Not linked to a goal yet</p>}
         </div>
         <button
           className="min-h-11 shrink-0 px-3 font-semibold underline"

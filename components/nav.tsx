@@ -3,12 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useMemo, useState } from "react";
-import { BarChart3, NotebookPen, ListChecks, ChevronDown, ChevronRight, Compass, Flame, FolderKanban, MoreHorizontal, PartyPopper, Plus, Settings, ShipWheel, X, type LucideIcon } from "lucide-react";
-import { db, mutate, openCapture, useAreaRoles, useAreas, useItems } from "@/lib/data";
+import { BarChart3, NotebookPen, ListChecks, Compass, Flame, FolderKanban, MoreHorizontal, PartyPopper, Plus, Settings, ShipWheel, X, type LucideIcon } from "lucide-react";
+import { openCapture, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
-import { AreaIcon } from "@/lib/icons";
 import { HelmLockup } from "./brand/helm-logo";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -80,8 +79,6 @@ export function Sidebar() {
             );
           })}
         </nav>
-
-        <AreaLinks path={path} />
       </div>
     </aside>
   );
@@ -90,7 +87,6 @@ export function Sidebar() {
 /** Mobile: Helm, Tasks, a raised Capture button in the middle, Projects, More. */
 export function TabBar() {
   const path = usePathname();
-  const { areas } = useAreas();
   const counts = useCounts();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreItems = NAV.filter((n) => ["/review", "/areas", "/disciplines", "/celebrate", "/notebooks", "/settings"].includes(n.href));
@@ -139,27 +135,11 @@ export function TabBar() {
                   <Link key={n.href} href={n.href} onClick={() => setMoreOpen(false)} aria-current={active ? "page" : undefined}
                     className={`flex min-h-12 items-center gap-3 rounded-[var(--radius-control)] px-3 text-[15px] ${active ? "bg-primary-soft font-semibold text-primary-hover" : "font-medium text-navy hover:bg-surface-muted"}`}>
                     <Icon className={`size-5 ${active ? "text-primary" : "text-muted"}`} aria-hidden="true" />
-                    <span>{n.href === "/areas" ? "Life Plan & Areas" : n.label}</span>
+                    <span>{n.label}</span>
                   </Link>
                 );
               })}
             </div>
-            {areas.length > 0 && (
-              <div className="mt-3 border-t border-line pt-3">
-                <div className="mb-2 px-1 text-xs font-medium text-muted">Areas</div>
-                <div className="grid grid-cols-2 gap-2">
-                  {areas.map((a) => (
-                    <Link key={a.id} href={`/areas/${a.id}`} onClick={() => setMoreOpen(false)}
-                      className={`flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] border px-3 text-sm font-medium ${
-                        path === `/areas/${a.id}` ? "border-primary bg-primary-soft text-navy" : "border-line bg-white text-navy"
-                      }`}>
-                      <AreaIcon icon={a.icon} color={a.color} className="size-4 shrink-0" />
-                      <span className="truncate">{a.name}</span>
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -183,120 +163,6 @@ export function TabBar() {
         </div>
       </nav>
     </>
-  );
-}
-
-function AreaLinks({ path }: { path: string }) {
-  const { areas } = useAreas();
-  const { roles } = useAreaRoles();
-  const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
-  const [addingAreaId, setAddingAreaId] = useState<string | null>(null);
-  const [newRoleName, setNewRoleName] = useState("");
-
-  function toggle(id: string) {
-    setOpenIds((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
-  }
-
-  async function saveSubRole(e: React.FormEvent, areaId: string) {
-    e.preventDefault();
-    const name = newRoleName.trim();
-    if (!name) return;
-    setNewRoleName("");
-    setAddingAreaId(null);
-    setOpenIds((prev) => ({ ...prev, [areaId]: true }));
-    await mutate(db().from("area_roles").insert({ area_id: areaId, name }));
-  }
-
-  return (
-    <div className="mt-6 border-t border-line pt-4">
-      <div className="mb-2 flex items-center justify-between px-3">
-        <Link href="/areas" className="text-xs font-medium text-muted hover:text-navy">
-          Areas
-        </Link>
-        <Link
-          href="/areas"
-          title="Manage Areas"
-          aria-label="Manage areas"
-          className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface-muted hover:text-navy"
-        >
-          <Plus className="size-4" aria-hidden="true" />
-        </Link>
-      </div>
-      <div className="flex flex-col gap-0.5">
-        {areas.map((a) => {
-          const areaRoles = roles.filter((r) => r.area_id === a.id);
-          const isAdding = addingAreaId === a.id;
-          const isOpen = openIds[a.id] ?? areaRoles.length > 0;
-          return (
-            <div key={a.id}>
-              <DropTarget onDrop={(item) => void moveTask(item, { area_id: a.id }, `Moved to ${a.name}`)}>
-              <div className={`group flex h-9 items-center justify-between rounded-[var(--radius-control)] px-3 ${path === `/areas/${a.id}` ? "bg-primary-soft" : "hover:bg-surface-muted"}`}>
-                <Link
-                  href={`/areas/${a.id}`}
-                  className={`flex flex-1 items-center gap-2.5 text-sm font-medium ${
-                    path === `/areas/${a.id}` ? "text-primary-hover" : "text-navy"
-                  }`}
-                >
-                  <AreaIcon icon={a.icon} color={a.color} className="size-4 shrink-0" />
-                  {a.name}
-                </Link>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => {
-                      setAddingAreaId(isAdding ? null : a.id);
-                      setNewRoleName("");
-                      setOpenIds((prev) => ({ ...prev, [a.id]: true }));
-                    }}
-                    title={`Add role under ${a.name}`}
-                    className="grid size-6 place-items-center rounded text-muted opacity-0 hover:bg-white hover:text-navy focus-visible:opacity-100 group-hover:opacity-100"
-                  >
-                    <Plus className="size-3.5" aria-hidden="true" />
-                  </button>
-                  {areaRoles.length > 0 && (
-                    <button
-                      onClick={() => toggle(a.id)}
-                      aria-label={`Toggle ${a.name} roles`}
-                      className="grid size-6 place-items-center rounded text-muted hover:text-navy"
-                    >
-                      {isOpen ? <ChevronDown className="size-3.5" aria-hidden="true" /> : <ChevronRight className="size-3.5" aria-hidden="true" />}
-                    </button>
-                  )}
-                </div>
-              </div>
-              </DropTarget>
-
-              {(isOpen && areaRoles.length > 0) || isAdding ? (
-                <div className="mb-1 ml-5 mt-0.5 flex flex-col gap-0.5 border-l border-line pl-3">
-                  {isOpen &&
-                    areaRoles.map((r) => (
-                      <Link
-                        key={r.id}
-                        href={`/areas/${a.id}`}
-                        className="flex min-w-0 items-center gap-1.5 rounded py-1 text-[13px] text-muted transition hover:text-navy"
-                      >
-                        <AreaIcon icon={r.icon} color={a.color} className="size-3.5 shrink-0" />
-                        <span className="truncate">{r.name}</span>
-                      </Link>
-                    ))}
-                  {isAdding && (
-                    <form onSubmit={(e) => saveSubRole(e, a.id)} className="mt-1 flex items-center gap-1">
-                      <input
-                        value={newRoleName}
-                        onChange={(e) => setNewRoleName(e.target.value)}
-                        onKeyDown={(e) => e.key === "Escape" && setAddingAreaId(null)}
-                        placeholder="Role name…"
-                        autoFocus
-                        className="w-full rounded-md border border-line bg-white px-2 py-1 text-xs text-navy outline-none placeholder:text-muted focus:border-primary"
-                      />
-                    </form>
-                  )}
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }
 

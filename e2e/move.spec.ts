@@ -63,14 +63,10 @@ test.describe("Mac: drag and drop", () => {
     await noErrors(page);
   });
 
-  test("drag onto an area and onto Tasks in the sidebar", async ({ page }) => {
+  test("drag onto Tasks in the sidebar", async ({ page }) => {
     const title = uid("Plan the offsite");
     await addToInbox(page, title);
     const sidebar = page.locator("aside");
-
-    await inboxRow(page, title).dragTo(sidebar.getByRole("link", { name: "Faith", exact: true }));
-    await expect(page.getByRole("status").filter({ hasText: "Moved to Faith" })).toBeVisible();
-    await expect(inboxRow(page, title).getByText("Faith", { exact: true })).toBeVisible();
 
     await inboxRow(page, title).dragTo(sidebar.getByRole("link", { name: /^Tasks/ }));
     await expect(page.getByRole("status").filter({ hasText: "Moved to Today" })).toBeVisible();
