@@ -105,6 +105,10 @@ export type Project = {
   chunk_order?: ChunkOrder[];
   /** His answers to Helm's Break it down interview, fed to every later Helm call about the project. */
   brief?: BriefAnswer[];
+  /** What he said about the project before Helm asked anything (voice or typing). */
+  dump?: string | null;
+  /** Lead measures for the result (4DX): short lines he can count weekly. */
+  measures?: string[];
 };
 
 /** One part of a project (Break it down): its actions carry the same name in items.chunk. */
@@ -116,7 +120,38 @@ export type ChunkOrder = {
   done_when?: string;
   /** Names of earlier parts that must be done first. */
   waits_on?: string[];
+  /** v2 (2026-12-16): what kind of part, and the slots that make it actionable. */
+  kind?: PartKind;
+  // practice: when (cadence/days/times_per_week, at, cue), how long, when it counts, bad-day version, if-then
+  cadence?: Discipline["cadence"];
+  days?: number[];
+  times_per_week?: number;
+  /** "HH:MM", 24h. */
+  at?: string;
+  cue?: string;
+  minutes?: number;
+  /** Counts as a routine after this many days in a row. */
+  target_days?: number;
+  smallest?: string;
+  if_slips?: string;
+  // milestone
+  how_much?: string;
+  then_next?: string;
+  // rhythm (time with a person)
+  how_often?: string;
+  for_what?: string;
+  /** The first physical step, one sitting, this week. */
+  first_move?: string;
+  /** Slots Helm suggested rather than took from his words (shown in blue until he edits them). */
+  suggested?: string[];
+  /** Questions for slots still empty ("Needs your answer"). */
+  asks?: PartAsk[];
+  /** The Discipline made from this practice. */
+  discipline_id?: string;
 };
+
+export type PartKind = "practice" | "milestone" | "rhythm" | "open";
+export type PartAsk = { field: string; question: string; options: string[] };
 
 export type BriefAnswer = { q: string; a: string };
 
@@ -247,6 +282,10 @@ export type Discipline = {
   sort: number;
   archived_at: string | null;
   created_at: string;
+  /** Counts as a routine after this many days in a row (Break it down). */
+  target_days?: number | null;
+  /** The project it was made from (Break it down). */
+  project_id?: string | null;
 };
 export type DisciplineCheck = { id: string; discipline_id: string; day: string; status: "done" | "excused" };
 

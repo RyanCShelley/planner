@@ -9,7 +9,7 @@ import { RoleSelect } from "@/components/role-ui";
 import { AddProjectAction } from "@/components/add-project-action";
 import { ProjectActionGroups } from "@/components/project-actions";
 import { CoachShareDialog } from "@/components/coach-share";
-import { OrderStep, PartsStep, Stepper, firstStep, stepsDone, type Step } from "@/components/break-it-down";
+import { Measures, OrderStep, PartsStep, ResultHelp, Stepper, firstStep, stepsDone, type Step } from "@/components/break-it-down";
 import type { ChunkOrder, Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
 
@@ -179,8 +179,12 @@ export default function ProjectPage() {
               className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs text-[var(--navy)] outline-none" />
           )}
         </div>
+        <Measures project={project} editable={step === "result"} />
       </section>
 
+      {step === "result" && goal && (
+        <ResultHelp key={`help-${project.id}`} project={project} result={goal.goal} onUseResult={(text) => updateGoal({ goal: text })} />
+      )}
       {step === "result" && (
         <section aria-label="Next step" className={`${rpmCard} flex flex-wrap items-center justify-between gap-3`}>
           <p className="text-sm text-[var(--muted)]">
@@ -191,7 +195,7 @@ export default function ProjectPage() {
         </section>
       )}
       {step === "parts" && (
-        <PartsStep key={`parts-${project.id}`} project={project} items={projectItems} onNext={(saved) => { setJustSaved(saved); setStep("order"); }} />
+        <PartsStep key={`parts-${project.id}`} project={project} items={projectItems} result={goal?.goal ?? project.title} onNext={(saved) => { setJustSaved(saved); setStep("order"); }} />
       )}
       {step === "order" && (
         <OrderStep key={`order-${project.id}`} project={justSaved ? { ...project, chunk_order: justSaved } : project}
