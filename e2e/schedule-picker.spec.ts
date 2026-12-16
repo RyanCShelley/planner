@@ -16,7 +16,7 @@ async function openPicker(page: import("@playwright/test").Page, title: string, 
   await expect(page.getByRole("listbox", { name: "Schedule" })).toBeVisible();
 }
 
-test("This week plans a task for the week, says so on the row, and leaves the Inbox", async ({ page, context }, info) => {
+test("This week plans a task for the week and says so on the row", async ({ page, context }, info) => {
   const mobile = info.project.name === "iphone";
   const call = await rest(context);
   const title = uid("Renew passport");
@@ -33,7 +33,8 @@ test("This week plans a task for the week, says so on the row, and leaves the In
 
   await page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: /^This week/ }).click();
   if (mobile) await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("button", { name: title, exact: true })).toHaveCount(0);
+  // Tasks (2026-12-16) lists every open task under All active, so the saved plan is checked instead.
+  await expect.poll(async () => (await call<{ due_window: string | null }>(`items?title=eq.${encodeURIComponent(title)}&select=due_window`))[0].due_window).toBe("week");
 
   const [row] = await call<{ due_date: string; due_window: string | null }>(`items?title=eq.${encodeURIComponent(title)}&select=due_date,due_window`);
   expect(row).toEqual({ due_date: shiftDays(mondayOf(t), 6), due_window: "week" });
@@ -60,7 +61,7 @@ test("typing a date and time schedules it, and Someday parks a task", async ({ p
   await page.screenshot({ path: `test-results/screens/${info.project.name}-schedule-typed.png` });
   await input.press("Enter");
   if (mobile) await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("button", { name: timed, exact: true })).toHaveCount(0);
+  await expect.poll(async () => (await call<{ due_time: string | null }>(`items?title=eq.${encodeURIComponent(timed)}&select=due_time`))[0].due_time).toBe("15:00:00");
   const [row] = await call<{ due_date: string; due_time: string }>(`items?title=eq.${encodeURIComponent(timed)}&select=due_date,due_time`);
   expect(row).toEqual({ due_date: shiftDays(localToday(), 1), due_time: "15:00:00" });
 

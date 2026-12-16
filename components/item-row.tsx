@@ -35,9 +35,13 @@ type RowProps = {
   ranks?: Map<string, number>;
   /** Under a project and part heading (Tasks): the row leaves out the goal and part it would repeat. */
   inGroup?: boolean;
+  /** Tasks page: "☆ Top 3" pins the task into Today's three (shown on hover on a Mac, always on a phone). */
+  onTop3?: (item: Item) => void;
+  /** Tasks page: the task's batch or project, shown as a small dotted label where no heading names it. */
+  tagOf?: (item: Item) => { label: string; color: string } | null;
 };
 
-export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", scheduleIcon: ScheduleIcon, showDate = true, activeId, hideArea, goal: goalIn, role, ranks, inGroup }: RowProps) {
+export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel = "Today", scheduleIcon: ScheduleIcon, showDate = true, activeId, hideArea, goal: goalIn, role, ranks, inGroup, onTop3, tagOf }: RowProps) {
   const goal = inGroup ? undefined : goalIn;
   const rank = ranks?.get(item.id);
   const [busy, setBusy] = useState<"complete" | "schedule" | null>(null);
@@ -48,7 +52,8 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
   const goalArea = goal && areas.find((candidate) => candidate.id === goal.area_id);
   const overdue = !item.done_at && item.due_date && item.due_date < today();
   const chunk = inGroup ? null : item.chunk;
-  const hasMetadata = !!(chunk || item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must || item.attachment_count);
+  const tag = tagOf?.(item) ?? null;
+  const hasMetadata = !!(tag || chunk || item.done_at || item.due_time || (showDate && item.due_date) || item.est_min || item.repeat !== "never" || item.must || item.attachment_count);
 
   async function act(kind: "complete" | "schedule", action: () => Promise<unknown>) {
     if (busy) return;
@@ -117,6 +122,12 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
             {hasMetadata && (
               <span id={metadataId} className="flex min-w-0 items-center gap-2 whitespace-nowrap">
                 {item.must && <span className="sr-only">Must do</span>}
+                {tag && (
+                  <span className="inline-flex min-w-0 max-w-36 items-center gap-1 text-muted">
+                    <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: tag.color }} />
+                    <span className="truncate">{tag.label}</span>
+                  </span>
+                )}
                 {chunk && (
                   <span title={`Chunk: ${chunk}`} className="min-w-0 max-w-28 truncate rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-navy">
                     <span className="sr-only">Chunk: </span>{chunk}
@@ -145,6 +156,12 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
           className={`min-h-11 shrink-0 rounded-lg text-xs font-semibold text-button hover:bg-bg disabled:opacity-50 ${ScheduleIcon ? "grid w-9 place-items-center md:w-auto md:px-2" : "px-2"}`}>
           {ScheduleIcon && <ScheduleIcon className="size-[18px] md:hidden" aria-hidden="true" />}
           <span className={ScheduleIcon ? "hidden md:inline" : ""}>{scheduleLabel}</span>
+        </button>
+      )}
+      {onTop3 && movable && !rank && (
+        <button type="button" onClick={() => onTop3(item)} aria-label={`Pin ${item.title} to Today's top 3`} title="Pin to Today's top 3"
+          className="shrink-0 whitespace-nowrap rounded-full border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-muted hover:border-primary hover:text-primary focus-visible:opacity-100 md:border-transparent md:bg-transparent md:opacity-0 md:group-hover:opacity-100 md:hover:bg-primary-soft">
+          <span aria-hidden="true">☆ </span>Top 3
         </button>
       )}
       {movable && <SchedulePopover item={item} />}
@@ -347,9 +364,11 @@ function ScheduleSheet({ item, onClose }: { item: Item; onClose: () => void }) {
   );
 }
 
-export function ItemList({ items, empty, grouped, ...row }: {
+export function ItemList({ items, empty, grouped, flat, ...row }: {
   items: Item[];
   empty?: string;
+  /** No box around the rows: a light rule between them (Tasks page groups). */
+  flat?: boolean;
   /** Show area headings (icon, color, name) with an Unassigned group last. */
   grouped?: boolean;
 } & Omit<RowProps, "item" | "hideArea" | "goal">) {
@@ -374,7 +393,7 @@ export function ItemList({ items, empty, grouped, ...row }: {
     </div>
   );
   return (
-    <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+    <ul className={flat ? "divide-y divide-surface-muted" : "divide-y divide-line rounded-xl border border-line bg-surface"}>
       {items.map((item) => <ItemRow key={item.id} item={item} goal={goalOf(item)} role={roleOf(item)} {...row} />)}
     </ul>
   );

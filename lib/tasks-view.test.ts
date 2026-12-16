@@ -57,3 +57,77 @@ test("groups by project, parts in the approved order, loose tasks last", () => {
   assert.equal(groups[0].count, 4);
   assert.equal(groups[1].parts[0].items[0].id, "plan jan", "a goal's task joins its project");
 });
+
+// --- Batches (2026-12-16) ---
+import { filterCount, groupForList, homeOf, inWhen, showsTopThree, suggestBatch, summaryCounts, viewTasks, whenFromShow, DEFAULT_VIEW } from "./tasks-view.ts";
+
+const B = [
+  { id: "home", name: "Home & Errands", subtitle: null, color: "#009E91", sort_order: 1 },
+  { id: "family", name: "Family", subtitle: "Husband · Father", color: "#8063BC", sort_order: 2 },
+];
+const P = [project("book", "Book: AI Model Drift")];
+
+test("a task's home: project (own or its goal's) wins, then batch, else Unbatched", () => {
+  const goals = [{ id: "g", project_id: "book" }];
+  assert.equal(homeOf(item("a", { project_id: "book", batch_id: "home" }), goals, P, B), "p:book");
+  assert.equal(homeOf(item("b", { goal_id: "g" }), goals, P, B), "p:book");
+  assert.equal(homeOf(item("c", { batch_id: "home" }), goals, P, B), "b:home");
+  assert.equal(homeOf(item("d", { batch_id: "deleted" }), goals, P, B), "unbatched");
+  assert.equal(homeOf(item("e"), goals, P, B), "unbatched");
+});
+
+test("When: Today includes overdue, This week runs to Sunday, Unbatched ignores dates", () => {
+  const late = item("late", { due_date: "2026-12-11" });
+  const sun = item("sun", { due_date: "2026-12-20" });
+  const next = item("next", { due_date: "2026-12-22" });
+  const none = item("none");
+  const pick = (w: Parameters<typeof inWhen>[1], home = "b:x") => [late, sun, next, none].filter((i) => inWhen(i, w, TODAY, MON, home)).map((i) => i.id);
+  assert.deepEqual(pick("today"), ["late"]);
+  assert.deepEqual(pick("week"), ["late", "sun"]);
+  assert.deepEqual(pick("all"), ["late", "sun", "next", "none"]);
+  assert.deepEqual(pick("unbatched", "unbatched"), ["late", "sun", "next", "none"]);
+  assert.deepEqual(pick("unbatched", "b:x"), []);
+});
+
+test("old ?show= links map onto When", () => {
+  assert.equal(whenFromShow("overdue"), "today");
+  assert.equal(whenFromShow("next7"), "week");
+  assert.equal(whenFromShow("nodate"), "all");
+  assert.equal(whenFromShow("bogus"), null);
+});
+
+test("view: batch filter, Today's three only, search; Top 3 shows only on an unnarrowed Today", () => {
+  const items = [item("Lights on the house", { due_date: TODAY, batch_id: "home" }), item("Hockey game", { due_date: TODAY, batch_id: "family" }),
+    item("Outline chapter", { due_date: TODAY, project_id: "book" }), item("Done", { due_date: TODAY, done_at: "x" })];
+  const c = { today: TODAY, monday: MON, goals: [], projects: P, batches: B, picked: new Set(["Hockey game"]) };
+  assert.deepEqual(viewTasks(items, DEFAULT_VIEW, c).map((i) => i.id), ["Lights on the house", "Hockey game", "Outline chapter"]);
+  assert.deepEqual(viewTasks(items, { ...DEFAULT_VIEW, group: "b:home" }, c).map((i) => i.id), ["Lights on the house"]);
+  assert.deepEqual(viewTasks(items, { ...DEFAULT_VIEW, three: true }, c).map((i) => i.id), ["Hockey game"]);
+  assert.deepEqual(viewTasks(items, { ...DEFAULT_VIEW, q: "CHAPTER" }, c).map((i) => i.id), ["Outline chapter"]);
+  assert.equal(showsTopThree(DEFAULT_VIEW), true);
+  assert.equal(showsTopThree({ ...DEFAULT_VIEW, when: "all", three: true }), true);
+  assert.equal(showsTopThree({ ...DEFAULT_VIEW, group: "b:home" }), false);
+  assert.equal(showsTopThree({ ...DEFAULT_VIEW, when: "week" }), false);
+  assert.equal(filterCount(DEFAULT_VIEW), 1);
+  assert.equal(filterCount({ when: "all", group: "", three: false, q: "x" }), 0);
+  assert.deepEqual(summaryCounts(items, c), { today: 3, three: 1, unbatched: 0, all: 3 });
+});
+
+test("groups: batches in his order, projects A–Z, Unbatched last; Today's three first floats picks", () => {
+  const items = [item("loose"), item("fam", { batch_id: "family" }), item("h2", { batch_id: "home", due_date: "2026-12-18" }),
+    item("h1", { batch_id: "home", due_date: "2026-12-17" }), item("ch", { project_id: "book" })];
+  const c = { today: TODAY, monday: MON, goals: [], projects: P, batches: B, picked: new Set<string>(), areas: [], ranks: new Map([["h2", 1]]) };
+  const g = groupForList(items, "group", c);
+  assert.deepEqual(g.map((x) => x.name), ["Home & Errands", "Family", "Book: AI Model Drift", "Unbatched"]);
+  assert.deepEqual(g[0].parts[0].items.map((i) => i.id), ["h1", "h2"]);
+  assert.deepEqual(groupForList(items, "three", c)[0].parts[0].items.map((i) => i.id), ["h2", "h1"]);
+  assert.equal(groupForList(items, "due", c)[0].name, "Home & Errands");
+});
+
+test("the typing hint learns from where tasks already sit", () => {
+  const items = [item("Replace furnace filter", { batch_id: "home" }), item("Date night with wife", { batch_id: "family" })];
+  assert.equal(suggestBatch("Order furnace filters", items, B), "home");
+  assert.equal(suggestBatch("Plan date night", items, B), "family");
+  assert.equal(suggestBatch("Family photos", items, B), "family");
+  assert.equal(suggestBatch("xyz", items, B), null);
+});

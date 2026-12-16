@@ -59,33 +59,37 @@ test("tasks by project and part; roles moving toward or away", async ({ page, co
     await page.goto("/tasks");
     await expect(page).toHaveURL(/\/actions$/);
     await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
-    await expect(page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^Today/ })).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^This week/ }).click();
+    const mobile = info.project.name === "iphone";
+    // Tasks with batches (2026-12-16): Today by default; This week and All active from the When filter.
+    if (mobile) await expect(page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^Today\s*\d/ })).toHaveAttribute("aria-pressed", "true");
+    else await expect(page.getByRole("button", { name: /tasks \(Today\)/ })).toBeVisible();
+    await page.goto("/actions?show=week");
     const cabinGroup = page.getByRole("region", { name: cabinTitle });
     await expect(cabinGroup.getByRole("heading", { name: "Part 2 · Demo the kitchen" })).toBeVisible();
     await expect(cabinGroup.getByRole("heading", { name: "Part 3 · Plumbing rough-in" })).toBeVisible();
     await expect(cabinGroup.getByText("Measure the kitchen")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Not in a project" }).getByText("Renew car registration")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Unbatched" }).getByText("Renew car registration")).toBeVisible();
     await expect(page.getByText("Sign up for the Feb 10K")).toHaveCount(0);
-    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^Overdue 1/ }).click();
-    await expect(page.getByText("Rent a dumpster for the weekend")).toBeVisible();
-    await expect(page.getByText("Price PEX vs copper")).toHaveCount(0);
-    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^Next 7 days/ }).click();
-    await expect(page.getByText("Sign up for the Feb 10K")).toHaveCount(0);
-    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^All/ }).click();
+    await page.goto("/actions?show=all");
     await expect(page.getByText("Sign up for the Feb 10K")).toBeVisible();
-    await page.getByLabel("Filter by role").selectOption({ label: "Husband" });
-    await expect(page.getByText("Sign up for the Feb 10K")).toHaveCount(0);
-    await page.getByLabel("Filter by role").selectOption({ label: "All roles" });
-    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^This week/ }).click();
+    if (!mobile) {
+      // Role / Area groups by area instead of batch or project.
+      await page.getByRole("button", { name: /Sort by/ }).click();
+      await page.getByRole("menuitemradio", { name: "Role / Area" }).click();
+      await expect(page.getByRole("region", { name: "Fortitude" }).getByText("Sign up for the Feb 10K")).toBeVisible();
+      await page.getByRole("button", { name: /Sort by/ }).click();
+      await page.getByRole("menuitemradio", { name: "Batch / Project A–Z" }).click();
+    }
+    await page.goto("/actions?show=week");
     await page.getByText("Get two quotes for cabinet removal").click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await shot(page, info.project.name, "tasks");
     await page.keyboard.press("Escape");
-    // Today is grouped the same way and includes what's overdue, as in Teamwork.
-    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^Today/ }).click();
-    await expect(page.getByRole("region", { name: cabinTitle }).getByText("Get two quotes for cabinet removal")).toBeVisible();
-    await expect(page.getByRole("region", { name: cabinTitle }).getByText("Rent a dumpster for the weekend")).toBeVisible();
+    // Today includes what's overdue, as in Teamwork (grouped on a Mac; one list under the top 3 on iPhone).
+    await page.goto("/actions?show=today");
+    const todayList = mobile ? page : page.getByRole("region", { name: cabinTitle });
+    await expect(todayList.getByText("Get two quotes for cabinet removal")).toBeVisible();
+    await expect(todayList.getByText("Rent a dumpster for the weekend")).toBeVisible();
 
     // Roles: core four radar, then roles, with the headline lines.
     await page.goto("/projects");

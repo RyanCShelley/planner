@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { addTaskOnTasksPage } from "./helpers";
 
 // Moving tasks: drag and drop on a Mac (the Week board's days, Tasks and areas in the sidebar), the row menu as
 // the keyboard alternative, and swipe to schedule or delete on iPhone. Every move and delete offers Undo.
@@ -15,7 +16,14 @@ async function addToInbox(page: Page, title: string) {
   await expect(inboxRow(page, title)).toBeVisible();
 }
 
-// "Inbox" here is Tasks > No date, where an undated capture lands.
+/** A task for today, on Tasks > Today: moving it to another day takes it out of the view. */
+async function addForToday(page: Page, title: string) {
+  await page.goto("/actions?show=today");
+  await addTaskOnTasksPage(page, title);
+  await expect(inboxRow(page, title)).toBeVisible();
+}
+
+// "Inbox" here is Tasks > All active, where an undated capture lands.
 const inboxRow = (page: Page, title: string) =>
   page.locator("[data-task-row]").filter({ has: page.getByRole("button", { name: title, exact: true }) });
 const localToday = (page: Page) => page.evaluate(() => {
@@ -73,7 +81,7 @@ test.describe("Mac: drag and drop", () => {
 
   test("the row menu moves and deletes by keyboard, with Undo", async ({ page }) => {
     const title = uid("Renew passport");
-    await addToInbox(page, title);
+    await addForToday(page, title);
     const menuButton = page.getByRole("button", { name: `Move ${title}` });
     await menuButton.focus();
     await page.keyboard.press("Enter");
@@ -87,7 +95,7 @@ test.describe("Mac: drag and drop", () => {
     await expect(inboxRow(page, title)).toHaveCount(0);
 
     // Show it under All, where the menu offers No date and Delete.
-    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^All/ }).click();
+    await page.goto("/actions?show=all");
     await page.getByRole("button", { name: `Move ${title}` }).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Task deleted" })).toBeVisible();
@@ -123,7 +131,7 @@ test.describe("iPhone: swipe", () => {
 
   test("swipe right to schedule; a short swipe snaps back and opens nothing", async ({ page }) => {
     const title = uid("Pick up dry cleaning");
-    await addToInbox(page, title);
+    await addForToday(page, title);
     const row = inboxRow(page, title);
 
     await swipe(page, row, 40);

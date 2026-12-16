@@ -13,6 +13,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#F5F7FA",
+  colorScheme: "light", // <meta name="color-scheme" content="light">: native controls stay light in OS dark mode
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

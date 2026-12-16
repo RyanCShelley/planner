@@ -5,7 +5,7 @@ import { useId, useRef, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
 import { makeDiscipline } from "@/lib/disciplines";
-import { completeItem, convertItemToNote, db, goalHref, mutate, pickForDay, undoItemCompletion, unpick, useAreaRoles, useBlocks, useDayPicks, useGoals, useProjects, useTeamworkConnection } from "@/lib/data";
+import { completeItem, convertItemToNote, db, goalHref, mutate, pickForDay, undoItemCompletion, unpick, useAreaRoles, useBatches, useBlocks, useDayPicks, useGoals, useProjects, useTeamworkConnection } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
 import { fmtLen, PARTS } from "@/lib/blocks";
 import { SchedulePicker } from "./schedule-picker";
@@ -16,7 +16,7 @@ import { AttachButton, AttachmentList, useAttachUpload } from "./attachments";
 import { removeItemFiles, useAttachments } from "@/lib/attachments";
 import { AreaIcon } from "@/lib/icons";
 import { SendToTeamwork } from "./send-to-teamwork";
-import { CalendarDays, Ellipsis, Flag, Flame, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Send, Shapes, Target, Timer, Trash2, UserRound, X } from "lucide-react";
+import { CalendarDays, Ellipsis, Layers, Flag, Flame, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Send, Shapes, Target, Timer, Trash2, UserRound, X } from "lucide-react";
 
 const field = "min-h-10 min-w-0 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 py-1.5 text-sm outline-none focus:border-primary";
 const label = "mb-1 block text-xs font-medium text-muted";
@@ -29,7 +29,7 @@ export function ItemSheet({ item, areas, onClose }: {
   return item ? <TaskEditor key={item.id} item={item} areas={areas} onClose={onClose} /> : null;
 }
 
-type Panel = "plan" | "duration" | "repeat" | "area" | "role" | "project" | "slot" | "teamwork" | "more" | null;
+type Panel = "plan" | "duration" | "repeat" | "area" | "role" | "project" | "batch" | "slot" | "teamwork" | "more" | null;
 
 const chip = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-xs font-medium transition-colors";
 const chipOff = "border-line bg-white text-muted hover:text-navy hover:border-line-strong";
@@ -60,6 +60,7 @@ function TaskEditor({ item, areas, onClose }: {
   const { projects } = useProjects();
   const { goals } = useGoals();
   const { roles } = useAreaRoles();
+  const { batches } = useBatches();
   const day = today();
   const picks = useDayPicks(day);
   const picked = picks.some((p) => p.id === d.id);
@@ -86,13 +87,16 @@ function TaskEditor({ item, areas, onClose }: {
   const project = projects.find((candidate) => candidate.id === d.project_id);
   const areaRoles = roles.filter((r) => r.area_id === d.area_id);
   const role = roles.find((r) => r.id === d.role_id);
+  const batch = d.project_id ? undefined : batches.find((b) => b.id === d.batch_id);
 
   async function persist() {
     const { notes, area_id, goal_id, project_id, role_id, due_date, due_time, repeat, repeat_days, must, block_id, est_min } = d;
     const due_window = d.due_window ?? null;
     const someday = !!d.someday;
+    // A batch is for tasks outside a project; filing it to a project takes it out of its batch.
+    const batch_id = project_id ? null : d.batch_id ?? null;
     return mutate(db().from("items").update({
-      title, notes, area_id, goal_id, project_id, role_id, due_date, due_time, due_window, someday, repeat,
+      title, notes, area_id, goal_id, project_id, role_id, batch_id, due_date, due_time, due_window, someday, repeat,
       repeat_days: repeat === "days" ? repeat_days : null,
       must, block_id, est_min: est_min ?? null,
     }).eq("id", d.id));
@@ -267,6 +271,17 @@ function TaskEditor({ item, areas, onClose }: {
               </label>
             </div>
           )}
+          {panel === "batch" && (
+            <div role="group" aria-label="Batch" className={panelBox + " flex flex-wrap gap-1.5"}>
+              {batches.map((b) => (
+                <button key={b.id} type="button" aria-pressed={d.batch_id === b.id} onClick={() => { set("batch_id", b.id); setPanel(null); }}
+                  className={`${chip} ${d.batch_id === b.id ? chipOn : chipOff}`}>
+                  <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: b.color }} />{b.name}
+                </button>
+              ))}
+              <button type="button" aria-pressed={!d.batch_id} onClick={() => { set("batch_id", null); setPanel(null); }} className={`${chip} ${!d.batch_id ? chipOn : chipOff}`}>No batch</button>
+            </div>
+          )}
           {panel === "teamwork" && canSend && (
             <div className={panelBox}>
               <SendToTeamwork item={{ ...d, title }} onSent={onClose} onCancel={() => setPanel(null)} />
@@ -317,6 +332,12 @@ function TaskEditor({ item, areas, onClose }: {
                 <ChipButton on={!!role} active={panel === "role"} onClick={() => toggle("role")} label={role ? `Role: ${role.name}` : "Role"}>
                   {role ? <AreaIcon icon={role.icon} color={area?.color} className="size-3.5" /> : <UserRound className="size-3.5" aria-hidden="true" />}
                   <span className="max-w-24 truncate">{role ? role.name : "Role"}</span>
+                </ChipButton>
+              )}
+              {!project && batches.length > 0 && (
+                <ChipButton on={!!batch} active={panel === "batch"} onClick={() => toggle("batch")} label={batch ? `Batch: ${batch.name}` : "Batch"}>
+                  {batch ? <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: batch.color }} /> : <Layers className="size-3.5" aria-hidden="true" />}
+                  <span className="max-w-24 truncate">{batch ? batch.name : "Batch"}</span>
                 </ChipButton>
               )}
               <ChipButton on={!!project} active={panel === "project"} onClick={() => toggle("project")} label={project ? `Project: ${project.title}` : "Project"}>
