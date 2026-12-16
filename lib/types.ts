@@ -19,6 +19,8 @@ export type Item = {
   role_id: string | null;
   /** The chunk label Helm grouped this project action under, for batching related ones. */
   chunk?: string | null;
+  /** The day-to-day batch (Home & Errands, Family…) a task outside a project sits in (0050). */
+  batch_id?: string | null;
   /** Work (goes to Teamwork) or personal; set while batching (0046). */
   work?: boolean;
   /** The milestone (of its goal) this action moves forward, or null. */
@@ -50,6 +52,18 @@ export type Item = {
   /** How many files are attached (kept by the database). */
   attachment_count?: number;
   done_at: string | null;
+  created_at: string;
+};
+
+/** A day-to-day grouping of loose personal tasks on the Tasks page (not a project). */
+export type TaskBatch = {
+  id: string;
+  name: string;
+  subtitle: string | null;
+  /** #RRGGBB */
+  color: string;
+  sort_order: number;
+  is_default: boolean;
   created_at: string;
 };
 

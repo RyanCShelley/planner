@@ -1,0 +1,155 @@
+import { expect, test, type Page } from "@playwright/test";
+import { localToday, rest, shiftDays } from "./helpers";
+
+// Tasks page redesign (Ryan, 2026-12-16, docs/helm-redesign): batches for loose personal tasks, projects for longer
+// work, Today's top 3 pinned on top of Today with no duplicates below, Help me batch, and light-mode controls.
+test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ page, context }, info) => {
+  const call = await rest(context);
+  const t = localToday();
+  const mobile = info.project.name === "iphone";
+  const suffix = `${info.project.name}-${Date.now() % 100000}`;
+  await call("items?done_at=is.null", { someday: true }, "PATCH"); // other specs' open tasks out of the way
+  await call("items?picked_for=not.is.null", { picked_for: null, pick_rank: null }, "PATCH");
+  await call("rpc/seed_task_batches", {});
+  const batches = await call<{ id: string; name: string }>("task_batches?select=id,name&order=sort_order");
+  const batch = (name: string) => batches.find((b) => b.name === name)!.id;
+  const [growth] = await call<{ id: string }>("areas?name=eq.Fortitude&select=id");
+  const [book] = await call<{ id: string }>("projects", { title: `Book: AI Model Drift ${suffix}`, area_id: growth.id });
+  const add = (title: string, f: Record<string, unknown> = {}) => call<{ id: string }>("items", { title, ...f });
+  const lights = `Lights on the house ${suffix}`;
+  const boys = `Put money in boys account ${suffix}`;
+  const hockey = `Hockey game with the Cates ${suffix}`;
+  const outline = `Outline chapter 1 ${suffix}`;
+  const church = `Look into Church Trac ${suffix}`;
+  const filters = `Order furnace air filters ${suffix}`;
+  await add(lights, { batch_id: batch("Home & Errands"), due_date: shiftDays(t, -2) });
+  const [boysRow] = await add(boys, { batch_id: batch("Money & Admin"), due_date: t });
+  await add(hockey, { batch_id: batch("Family"), due_date: t });
+  await add(outline, { project_id: book.id, due_date: shiftDays(t, -1) });
+  const [churchRow] = await add(church, { due_date: t });
+  const [filtersRow] = await add(filters);
+
+  try {
+    await page.goto("/actions");
+    const top = page.getByRole("region", { name: "Today's top 3" });
+    await expect(top).toBeVisible();
+    await expect(top.getByText("0 of 3")).toBeVisible();
+
+    // Pin one into Today's top 3: it leaves the list below (no duplicates).
+    const pinButton = page.getByRole("button", { name: `Pin ${boys} to Today's top 3` });
+    if (!mobile) await page.getByText(boys, { exact: true }).hover();
+    await pinButton.click();
+    await expect(top.getByText(boys, { exact: true })).toBeVisible();
+    await expect(top.getByText("1 of 3")).toBeVisible();
+    await expect(page.getByText(boys, { exact: true })).toHaveCount(1);
+
+    if (mobile) {
+      // iPhone: 2x2 summary, the top 3, then "Also today" with each task's batch.
+      const show = page.getByRole("group", { name: "Show" });
+      await expect(show.getByRole("button", { name: /Today\s*5/ })).toHaveAttribute("aria-pressed", "true");
+      await expect(show.getByRole("button", { name: /Unbatched\s*2/ })).toBeVisible();
+      await expect(page.getByText("Also today", { exact: true })).toBeVisible();
+      await expect(page.getByText(lights, { exact: true })).toBeVisible();
+      await shot(page, info.project.name, "1-today");
+      await show.getByRole("button", { name: /Unbatched/ }).click();
+      await expect(page.getByText(filters, { exact: true })).toBeVisible();
+      await expect(top).toHaveCount(0);
+    } else {
+      // Mac: groups by batch, then project, then Unbatched with Auto-batch.
+      await expect(page.getByRole("region", { name: "Home & Errands" }).getByText(lights, { exact: true })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Family" }).getByText(hockey, { exact: true })).toBeVisible();
+      await expect(page.getByRole("region", { name: `Book: AI Model Drift ${suffix}` }).getByText(outline, { exact: true })).toBeVisible();
+      const loose = page.getByRole("region", { name: "Unbatched" });
+      await expect(loose.getByText(church, { exact: true })).toBeVisible();
+      await expect(loose.getByRole("button", { name: "Auto-batch these 1" })).toBeVisible();
+      await expect(page.getByText("You're viewing 5 filtered results")).toBeVisible();
+      await page.getByText(hockey, { exact: true }).hover();
+      await shot(page, info.project.name, "1-today");
+
+      // Filter to one batch: the top 3 steps aside while narrowed.
+      await page.getByRole("button", { name: /^Filter/ }).click();
+      const filter = page.getByRole("dialog", { name: "Filter tasks" });
+      await filter.getByRole("combobox").selectOption({ label: "Family" });
+      await shot(page, info.project.name, "2-filter");
+      await expect(page.getByRole("button", { name: "Filter (2 on)" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByText(hockey, { exact: true })).toBeVisible();
+      await expect(page.getByText(lights, { exact: true })).toHaveCount(0);
+      await expect(top).toHaveCount(0);
+      await page.getByRole("button", { name: "Clear filter" }).click();
+      await expect(page.getByText(filters, { exact: true })).toBeVisible();
+
+      // Sort popover is styled, not a native select.
+      await page.getByRole("button", { name: /Sort by/ }).click();
+      await page.getByRole("menuitemradio", { name: "Due date" }).click();
+      await expect(page.getByRole("button", { name: /Sort by: Due date/ })).toBeVisible();
+    }
+
+    // Help me batch: Helm suggests, he changes one, Apply all saves them.
+    await page.route("**/api/ai/batch-assign", (route) => route.fulfill({ json: { suggestions: [
+      { taskId: churchRow.id, suggestedBatchId: batch("Money & Admin"), reason: "Church admin" },
+      { taskId: filtersRow.id, suggestedBatchId: batch("Home & Errands"), reason: "Household supply" },
+    ] } }));
+    await page.getByRole("button", { name: /Help me batch|^Batch/ }).first().click();
+    const drawer = page.getByRole("dialog", { name: "Help me batch" });
+    await expect(drawer.getByText("Household supply")).toBeVisible();
+    await drawer.getByRole("combobox", { name: `Batch for ${church}` }).selectOption({ label: "Family (Husband · Father)" });
+    await shot(page, info.project.name, "3-help-me-batch");
+    await drawer.getByRole("button", { name: "Apply all (2)" }).click();
+    await expect(drawer).toHaveCount(0);
+    await expect.poll(async () => (await call<{ batch_id: string }>(`items?id=eq.${churchRow.id}&select=batch_id`))[0].batch_id).toBe(batch("Family"));
+    await expect.poll(async () => (await call<{ batch_id: string }>(`items?id=eq.${filtersRow.id}&select=batch_id`))[0].batch_id).toBe(batch("Home & Errands"));
+
+    // Add task: Helm hints the batch from where similar tasks sit.
+    await page.getByRole("button", { name: "Add task" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add task" });
+    const newTitle = `Replace furnace filters ${suffix}`;
+    await dialog.getByLabel("Task title").fill(newTitle);
+    await expect(dialog.getByText("Helm suggests:")).toBeVisible();
+    await dialog.getByRole("button", { name: "Use" }).click();
+    await expect(dialog.getByRole("combobox")).toHaveValue(batch("Home & Errands"));
+    // A specific date plus a reminder time (the push reminder fires at date + time).
+    await dialog.getByRole("group", { name: "When" }).getByRole("button", { name: "Pick date" }).click();
+    const later = new Date(Date.now() + 3 * 86400000).toLocaleDateString("en-CA");
+    await dialog.getByLabel("Due date").fill(later);
+    await dialog.getByLabel("Remind me at").fill("09:30");
+    await shot(page, info.project.name, "4-add-task");
+    await dialog.getByRole("button", { name: "Add task" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(async () => (await call<{ batch_id: string }>(`items?title=eq.${encodeURIComponent(newTitle)}&select=batch_id`))[0]?.batch_id).toBe(batch("Home & Errands"));
+    const added = (await call<{ due_date: string; due_time: string }>(`items?title=eq.${encodeURIComponent(newTitle)}&select=due_date,due_time`))[0];
+    expect(added).toEqual({ due_date: later, due_time: "09:30:00" });
+
+    // The top 3 slot unpins.
+    if (mobile) await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^Today\s*\d/ }).click();
+    else await page.goto("/actions?show=today");
+    await page.getByRole("button", { name: `Unpin ${boys} from Today's top 3` }).click();
+    await expect(page.getByRole("region", { name: "Today's top 3" }).getByText("0 of 3")).toBeVisible();
+    await expect(page.getByText(boys, { exact: true })).toHaveCount(1);
+    void boysRow;
+  } finally {
+    await call(`items?title=like.*${suffix}*`, {}, "DELETE");
+    await call(`projects?id=eq.${book.id}`, {}, "DELETE");
+  }
+});
+
+// Light mode everywhere: a Mac or iPhone in dark mode still gets light native controls.
+test("native controls stay light when the OS is in dark mode", async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/actions");
+  if (info.project.name === "iphone") await page.getByRole("button", { name: "Add task" }).click();
+  else await page.getByRole("button", { name: /^Filter/ }).click();
+  const select = page.getByRole("combobox").first();
+  await expect(select).toBeVisible();
+  const style = await select.evaluate((el) => { const s = getComputedStyle(el); return [s.colorScheme, s.backgroundColor, s.color]; });
+  expect(style[0]).toBe("light");
+  expect(style[1]).toBe("rgb(255, 255, 255)");
+  expect(style[2]).toBe("rgb(11, 36, 54)");
+  expect(await page.locator('meta[name="color-scheme"]').getAttribute("content")).toBe("light");
+  await shot(page, info.project.name, "5-dark-os");
+});
+
+async function shot(page: Page, project: string, name: string) {
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `test-results/screens/tasks-${project}-${name}.png`, fullPage: true });
+}

@@ -6,7 +6,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
 import { NEEDS, needInfo, type Need, type Size } from "@/lib/celebrate";
 import { saveUserSettings, useUserSettings } from "@/lib/data";
-import { addReset, archiveReset, RESET_KINDS, updateReset, useResets, type Reset, type ResetKind } from "@/lib/resets";
+import { addReset, archiveReset, openResets, RESET_KINDS, updateReset, useResets, type Reset, type ResetKind } from "@/lib/resets";
 import { addCelebration, archiveCelebration, openCelebration, updateCelebration, useCelebrations, useWins, type Celebration, type Win } from "@/lib/celebrations";
 
 const SIZES: Size[] = ["S", "M", "L"];
@@ -192,12 +192,15 @@ function MinutesPick({ value, onChange, label }: { value: number; onChange: (m: 
   );
 }
 
-/** "What do I need?" resets: private, not wins. Edited here, used from the header button. */
+/** "What do I need?" resets: private, not wins. Edited and opened here (the header button was removed, Dec 16). */
 function Resets() {
   const { resets, loading } = useResets();
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">Restorative, not anesthetic. Open these any time from <b>What do I need?</b> at the top. Using one is private: nothing is logged.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted">Restorative, not anesthetic. Using one is private: nothing is logged.</p>
+        <Button variant="secondary" onClick={openResets}>What do I need?</Button>
+      </div>
       <div className="grid gap-3.5 md:grid-cols-2">
         {RESET_KINDS.map((k) => <ResetCard key={k.key} kind={k.key} items={resets.filter((r) => r.kind === k.key)} loading={loading} />)}
       </div>

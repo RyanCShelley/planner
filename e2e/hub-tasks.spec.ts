@@ -49,27 +49,27 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await expect(page.getByRole("textbox", { name: "Focus for the Day" })).toHaveValue(focusText);
     await shot(page, info.project.name, "helm");
 
-    // Tasks: Today by default, grouped by project and part, overdue included; no calendar on the page.
+    // Tasks (2026-12-16, batches): Past Due lands on Today (overdue included), grouped by project and part on a
+    // Mac; on iPhone the same tasks sit in one list under Today's top 3. No calendar on the page.
     await stats.getByRole("link", { name: /Past Due/ }).click();
     await expect(page).toHaveURL(/\/actions$/);
-    const show = page.getByRole("group", { name: "Show" });
-    await expect(show.getByRole("button", { name: /^Overdue/ })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
-    await expect(page.getByText("Order filters", { exact: true })).toHaveCount(0);
-    await page.getByRole("button", { name: "Clear filter" }).click();
-    await expect(show.getByRole("button", { name: /^Today/ })).toHaveAttribute("aria-pressed", "true");
-    const group = page.getByRole("region", { name: `Kitchen ${suffix}` });
-    await expect(group.getByRole("heading", { name: "Part 2 · Demo" })).toBeVisible();
-    await expect(group.getByText("Get two counter quotes", { exact: true })).toBeVisible();
-    await expect(group.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Not in a project" }).getByText("Order filters", { exact: true })).toBeVisible();
-    await expect(page.getByText(/viewing 3 tasks \(2 due today, 1 overdue\)/)).toBeVisible();
+    await expect(page.getByText("Order filters", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Today's top 3" })).toBeVisible();
+    if (!mobile) {
+      const group = page.getByRole("region", { name: `Kitchen ${suffix}` });
+      await expect(group.getByRole("heading", { name: "Part 2 · Demo" })).toBeVisible();
+      await expect(group.getByText("Get two counter quotes", { exact: true })).toBeVisible();
+      await expect(group.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Unbatched" }).getByText("Order filters", { exact: true })).toBeVisible();
+      await expect(page.getByText("You're viewing 3 filtered results")).toBeVisible();
+    }
+    await expect(page.getByText("Call the plumber", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("region", { name: /calendar/i })).toHaveCount(0);
     await shot(page, info.project.name, "tasks");
-    await show.getByRole("button", { name: /^Tomorrow/ }).click();
-    await expect(page.getByText("Call the plumber", { exact: true })).toBeVisible();
-    await expect(page.getByText("Order filters", { exact: true })).toHaveCount(0);
-    await show.getByRole("button", { name: /^No date/ }).click();
+    await page.goto("/actions?show=week");
+    if (new Date(`${t}T12:00:00`).getDay() !== 0) await expect(page.getByText("Call the plumber", { exact: true })).toBeVisible();
+    await page.goto("/actions?show=all");
     await expect(page.getByText("Look into Roth conversion", { exact: true })).toBeVisible();
 
     // Capture asks when; Tomorrow puts it on tomorrow.
@@ -81,8 +81,9 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await shot(page, info.project.name, "capture");
     await capture.getByRole("button", { name: /^Save · Tomorrow/ }).click();
     await expect(capture).toHaveCount(0);
-    await show.getByRole("button", { name: /^Tomorrow/ }).click();
     await expect(page.getByText("Text Sarah the paint colors", { exact: true })).toBeVisible();
+    const [sarah] = await call<{ due_date: string }>(`items?title=eq.${encodeURIComponent("Text Sarah the paint colors")}&select=due_date`);
+    expect(sarah.due_date).toBe(day(1));
 
     // Week view: Mon to Sun, a task dragged onto a day (Mac).
     await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Week" }).click();

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
-import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, Note, Notebook, StartStep, AboutSection, HelmContext, Project, ScheduleRule, UserSettings, TeamworkConnection, PlannedTeamwork } from "./types";
+import type { Area, AreaFocus, CalendarHide, AreaRole, Block, Capture, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, WeekFreeze, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, Note, Notebook, StartStep, AboutSection, HelmContext, Project, ScheduleRule, UserSettings, TeamworkConnection, PlannedTeamwork, TaskBatch } from "./types";
 
 export const db = () => createClient();
 
@@ -500,3 +500,33 @@ export function usePlannedTeamwork() {
   const { rows } = useTable<PlannedTeamwork>("planned_teamwork", () => db().from("planned_teamwork").select("*"));
   return rows ?? [];
 }
+
+// --- Task batches (Tasks page, 0050) ---------------------------------------------------------------------
+
+/** His batches in order; the four defaults are made the first time none are found. */
+export function useBatches() {
+  const { rows, reload } = useTable<TaskBatch>("task_batches", () => db().from("task_batches").select("*").order("sort_order").order("created_at"));
+  const [seeded, setSeeded] = useState(false);
+  useEffect(() => {
+    if (rows && rows.length === 0 && !seeded) {
+      setSeeded(true);
+      void db().rpc("seed_task_batches").then(() => changed());
+    }
+  }, [rows, seeded]);
+  return { batches: rows ?? [], loading: rows === null, reload };
+}
+
+/** Add a batch (no id) or change one. */
+export async function saveBatch(batch: Partial<Omit<TaskBatch, "created_at" | "is_default">> & { id?: string }) {
+  const { id, ...patch } = batch;
+  return id
+    ? mutate(db().from("task_batches").update(patch).eq("id", id))
+    : mutate(db().from("task_batches").insert(patch));
+}
+
+/** Remove a batch; its tasks become unbatched (the database sets batch_id to null). */
+export const deleteBatch = (id: string) => mutate(db().from("task_batches").delete().eq("id", id));
+
+/** Put tasks into a batch (or none). */
+export const setBatch = (ids: string[], batchId: string | null) =>
+  mutate(db().from("items").update({ batch_id: batchId }).in("id", ids));

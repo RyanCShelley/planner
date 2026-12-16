@@ -16,7 +16,10 @@ test("quick capture adds an item and Inbox triage files it to an Area", async ({
   await page.getByRole("dialog", { name: "Task", exact: true }).getByRole("button", { name: /^Plan/ }).click();
   await page.getByRole("listbox", { name: "Schedule" }).getByRole("option", { name: /^Today/ }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("button", { name: title, exact: true })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Task", exact: true })).toHaveCount(0);
+  // Tasks (2026-12-16) has no "No date" view any more: the planned task now shows under Today.
+  await page.goto("/actions?show=today");
+  await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
   await noErrors(page);
 });
 
@@ -92,11 +95,15 @@ test("tap an Inbox task to edit, then check it off and find it in completed hist
 
   await complete.check();
   await expect(complete).toHaveCount(0);
-  await page.getByText("Recently completed", { exact: true }).click();
+  // Mac: the Completed tab; iPhone: the folded history under the list.
+  const mac = info.project.name === "mac";
+  if (mac) await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Completed" }).click();
+  else await page.getByText("Recently completed", { exact: true }).click();
   await expect(task).toBeVisible();
   await expect(page.getByRole("checkbox", { name: `Reopen ${title}`, exact: true })).toBeChecked();
   // Reopen from history (the Undo toast can expire while history loads on a slow runner).
   await page.getByRole("checkbox", { name: `Reopen ${title}`, exact: true }).click();
+  if (mac) await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Active" }).click();
   await expect(complete).toBeVisible();
   await expect(complete).not.toBeChecked();
   await noErrors(page);
