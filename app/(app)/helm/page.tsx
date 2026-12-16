@@ -5,7 +5,7 @@
 // 2. Start the day (left) and the Life Plan card (right), equal height on the Mac, stacked on iPhone.
 // 3. The Discipline Track, full width.
 // 4. The Daily Review (End the day), anchored at the bottom.
-// Today's three lives on the task card and in Tasks (the #1-#3 marks); the End the day flow still picks tomorrow's first.
+// Today's top 3 lives on the task card and in Tasks (the #1-#3 marks); the End the day flow still picks tomorrow's first.
 
 import { useEffect, useMemo, useState } from "react";
 import { TodaySummary } from "@/components/today-summary";

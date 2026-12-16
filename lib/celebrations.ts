@@ -61,7 +61,7 @@ export const archiveCelebration = (id: string) =>
 export const OPEN_CELEBRATION = "helm:open-celebration";
 export const openCelebration = (win: Win) => window.dispatchEvent(new CustomEvent(OPEN_CELEBRATION, { detail: win }));
 
-/** Wins still waiting for a celebration (Today's three never asks for one). */
+/** Wins still waiting for a celebration (Today's top 3 never asks for one). */
 export function useUnpicked(wins: Win[]) {
   return useMemo(() => wins.filter((w) => w.kind !== "three" && !w.celebrated_at), [wins]);
 }

@@ -42,7 +42,7 @@ export type Item = {
   /** The action (same project) that has to be done first. */
   waits_on?: string | null;
   est_min?: number | null;
-  /** The day this task was picked as one of Today's three, and its place (1-3). */
+  /** The day this task was picked as one of Today's top 3, and its place (1-3). */
   picked_for?: string | null;
   pick_rank?: number | null;
   /** Parked on purpose in Someday / Maybe; only counts while the task has no day or block. */

@@ -96,7 +96,7 @@ test("old ?show= links map onto When", () => {
   assert.equal(whenFromShow("bogus"), null);
 });
 
-test("view: batch filter, Today's three only, search; Top 3 shows only on an unnarrowed Today", () => {
+test("view: batch filter, Today's top 3 only, search; Top 3 shows only on an unnarrowed Today", () => {
   const items = [item("Lights on the house", { due_date: TODAY, batch_id: "home" }), item("Hockey game", { due_date: TODAY, batch_id: "family" }),
     item("Outline chapter", { due_date: TODAY, project_id: "book" }), item("Done", { due_date: TODAY, done_at: "x" })];
   const c = { today: TODAY, monday: MON, goals: [], projects: P, batches: B, picked: new Set(["Hockey game"]) };
@@ -113,7 +113,7 @@ test("view: batch filter, Today's three only, search; Top 3 shows only on an unn
   assert.deepEqual(summaryCounts(items, c), { today: 3, three: 1, unbatched: 0, all: 3 });
 });
 
-test("groups: batches in his order, projects A–Z, Unbatched last; Today's three first floats picks", () => {
+test("groups: batches in his order, projects A–Z, Unbatched last; Today's top 3 first floats picks", () => {
   const items = [item("loose"), item("fam", { batch_id: "family" }), item("h2", { batch_id: "home", due_date: "2026-12-18" }),
     item("h1", { batch_id: "home", due_date: "2026-12-17" }), item("ch", { project_id: "book" })];
   const c = { today: TODAY, monday: MON, goals: [], projects: P, batches: B, picked: new Set<string>(), areas: [], ranks: new Map([["h2", 1]]) };

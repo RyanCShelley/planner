@@ -1,19 +1,21 @@
 "use client";
 
 // Plan the week, the second half of the Weekly Review: Capture > Batch > Teamwork commitments > Plan the days.
-// Batch only groups (paper-style headings in items.chunk, Work or Personal in items.work); days come after
+// Batch only groups (the Tasks page batches, Work or Personal in items.work); days come after
 // (components/week-board.tsx). No time slots (Ryan, 2026-12-15). Teamwork is read only here.
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Mic, Plus, Sparkles } from "lucide-react";
 import { fmtHours } from "@/lib/fmt";
-import { HELM_BUSY, HelmWheel } from "@/components/ui/helm-working";
+import { HelmWheel } from "@/components/ui/helm-working";
+import { BatchAssistantDrawer } from "@/components/batch-assistant-drawer";
+import { BATCH_COLORS } from "@/components/task-groups";
 import { addTasks } from "@/lib/auto-area";
-import { db, mutate, openCapture, useTeamworkConnection } from "@/lib/data";
-import { aiBatch, teamworkWeek, type TeamworkTask } from "@/lib/integrations";
-import { isInbox, notify } from "@/lib/task-moves";
-import type { Item } from "@/lib/types";
+import { db, mutate, openCapture, saveBatch, setBatch, useBatches, useTeamworkConnection } from "@/lib/data";
+import { teamworkWeek, type TeamworkTask } from "@/lib/integrations";
+import { isInbox } from "@/lib/task-moves";
+import type { Item, TaskBatch } from "@/lib/types";
 
 const twEst = (t: TeamworkTask) => t.est_min ?? 60;
 const card = "rounded-2xl border border-[var(--line)] bg-white p-4";
@@ -87,53 +89,39 @@ export function CaptureStep({ inbox }: { inbox: Item[] }) {
 }
 
 // --- 7. Batch ---------------------------------------------------------------------------------------------
+// The same batches as the Tasks page (task_batches, PR 95): one place to group, so Sunday's grouping shows in Tasks.
 export function BatchStep({ items }: { items: Item[] }) {
+  const { batches } = useBatches();
   const inbox = useMemo(() => items.filter(isInbox), [items]);
-  const [extra, setExtra] = useState<string[]>([]);
-  const [newHeading, setNewHeading] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [newBatch, setNewBatch] = useState("");
+  const [helping, setHelping] = useState(false);
   const [over, setOver] = useState<string | null>(null);
-  const headings = useMemo(() => {
-    const used = [...new Set(inbox.map((i) => i.chunk?.trim()).filter((h): h is string => !!h))];
-    return [...used, ...extra.filter((h) => !used.includes(h))];
-  }, [inbox, extra]);
-  const loose = inbox.filter((i) => !i.chunk?.trim());
+  const loose = inbox.filter((i) => !i.batch_id);
 
-  const moveTo = (id: string, heading: string | null) => void mutate(db().from("items").update({ chunk: heading }).eq("id", id));
+  const moveTo = (id: string, batchId: string | null) => void setBatch([id], batchId);
 
-  async function group() {
-    if (!loose.length) return;
-    setBusy(true);
-    try {
-      const picks = await aiBatch(loose.map((i) => i.id), headings);
-      const before = loose.map((i) => ({ id: i.id, chunk: i.chunk ?? null, work: !!i.work }));
-      for (const p of picks) await mutate(db().from("items").update({ chunk: p.heading, work: p.work }).eq("id", p.id));
-      const nWork = picks.filter((p) => p.work).length;
-      notify({
-        message: `Helm grouped ${picks.length} under ${new Set(picks.map((p) => p.heading)).size} headings, ${nWork} marked work`,
-        undo: () => void Promise.all(before.map((b) => mutate(db().from("items").update({ chunk: b.chunk, work: b.work }).eq("id", b.id)))),
-      });
-    } catch { /* error shown */ }
-    setBusy(false);
-  }
-
-  const column = (heading: string | null, list: Item[]) => {
-    const key = heading ?? "";
+  const column = (batch: TaskBatch | null, list: Item[]) => {
+    const key = batch?.id ?? "";
+    const name = batch?.name ?? "Not grouped yet";
     return (
-      <section key={key || "loose"} aria-label={heading ?? "Not grouped yet"}
+      <section key={key || "loose"} aria-label={name}
         onDragOver={(e) => { e.preventDefault(); setOver(key); }} onDragLeave={() => setOver(null)}
-        onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData("text/helm-item"); if (id) moveTo(id, heading); }}
+        onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData("text/helm-item"); if (id) moveTo(id, batch?.id ?? null); }}
         className={`w-full shrink-0 rounded-2xl border bg-white p-3 sm:w-56 ${over === key ? "border-dashed border-[var(--primary)] bg-[var(--primary-soft)]" : "border-[var(--line)]"}`}>
-        <h3 className="mb-1 flex items-center justify-between text-sm font-bold text-[var(--navy)]">{heading ?? "Not grouped yet"}
+        <h3 className="mb-1 flex items-center justify-between gap-2 text-sm font-bold text-[var(--navy)]">
+          <span className="flex min-w-0 items-center gap-1.5">
+            {batch && <span className="size-2 shrink-0 rounded-full" style={{ background: batch.color }} aria-hidden="true" />}
+            <span className="truncate">{name}</span>
+          </span>
           <span className="rounded bg-[var(--surface-muted)] px-1.5 text-[11px] font-semibold text-[var(--muted)]">{list.length}</span></h3>
         {list.map((i) => (
           <div key={i.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/helm-item", i.id)}
             className="mt-1.5 rounded-lg border border-[var(--line)] bg-white px-2.5 py-2 text-[13px] sm:cursor-grab">
             <div className="flex items-start gap-2"><span className="min-w-0 flex-1">{i.title}</span><WorkTag item={i} /></div>
-            <select value={i.chunk ?? ""} onChange={(e) => moveTo(i.id, e.target.value || null)} aria-label={`Heading for ${i.title}`}
+            <select value={i.batch_id ?? ""} onChange={(e) => moveTo(i.id, e.target.value || null)} aria-label={`Batch for ${i.title}`}
               className="mt-1 w-full bg-transparent text-xs text-[var(--muted)] sm:hidden">
               <option value="">Not grouped</option>
-              {headings.map((h) => <option key={h} value={h}>{h}</option>)}
+              {batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </div>
         ))}
@@ -142,28 +130,34 @@ export function BatchStep({ items }: { items: Item[] }) {
     );
   };
 
+  async function addBatch(name: string) {
+    const sort = Math.max(0, ...batches.map((b) => b.sort_order)) + 1;
+    await saveBatch({ name, color: BATCH_COLORS[batches.length % BATCH_COLORS.length], sort_order: sort });
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold text-[var(--navy)]">Batch</h2>
-          <p className={sub}>Group like with like, the way you do on paper. No dates here. Mark each Work or Personal.</p>
+          <p className={sub}>Group like with like, the way you do on paper. These are the same batches as on Tasks. No dates here. Mark each Work or Personal.</p>
         </div>
-        <button type="button" onClick={() => void group()} disabled={busy || !loose.length}
-          className={`inline-flex h-10 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-white ${busy ? HELM_BUSY : "disabled:opacity-40"}`}>
-          {busy ? <><HelmWheel /> Grouping…</> : <><Sparkles className="size-4" aria-hidden="true" />Group with Helm</>}
+        <button type="button" onClick={() => setHelping(true)} disabled={!loose.length || !batches.length}
+          className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-white disabled:opacity-40">
+          <Sparkles className="size-4" aria-hidden="true" />Help me batch
         </button>
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
         {column(null, loose)}
-        {headings.map((h) => column(h, inbox.filter((i) => i.chunk?.trim() === h)))}
-        <form onSubmit={(e) => { e.preventDefault(); const h = newHeading.trim().slice(0, 40); if (h) setExtra((x) => [...x, h]); setNewHeading(""); }}
+        {batches.map((b) => column(b, inbox.filter((i) => i.batch_id === b.id)))}
+        <form onSubmit={(e) => { e.preventDefault(); const n = newBatch.trim().slice(0, 40); if (n) void addBatch(n); setNewBatch(""); }}
           className="flex w-full items-center gap-1.5 rounded-2xl border border-dashed border-[var(--line)] p-3 sm:w-56">
           <Plus className="size-4 text-[var(--primary)]" aria-hidden="true" />
-          <input value={newHeading} onChange={(e) => setNewHeading(e.target.value)} aria-label="Add a heading" placeholder="Add a heading"
+          <input value={newBatch} onChange={(e) => setNewBatch(e.target.value)} aria-label="Add a batch" placeholder="Add a batch"
             className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[var(--primary)] md:text-sm" />
         </form>
       </div>
+      {helping && <BatchAssistantDrawer unbatched={loose} batches={batches} onClose={() => setHelping(false)} />}
     </div>
   );
 }

@@ -103,7 +103,7 @@ export function useItems(f: ItemFilter = {}) {
   return { items, loading: rows === null, reload };
 }
 
-/** Today's three for a day: the picked tasks, done or not, in their order. */
+/** Today's top 3 for a day: the picked tasks, done or not, in their order. */
 export function useDayPicks(day: string) {
   const { rows } = useTable<Item>("items", () => db().from("items").select("*").eq("picked_for", day).order("pick_rank"), [day]);
   const hidden = usePendingDeletes();
@@ -116,7 +116,7 @@ export const MAX_PICKS = 3;
 export async function pickForDay(item: Item, day: string, picks: Item[]) {
   const taken = new Set(picks.filter((p) => p.id !== item.id).map((p) => p.pick_rank));
   const rank = [1, 2, 3].find((n) => !taken.has(n));
-  if (!rank) return showError(`Today's three already has ${MAX_PICKS}. Remove one first.`), false;
+  if (!rank) return showError(`Today's top 3 already has ${MAX_PICKS}. Remove one first.`), false;
   const move = item.due_date === day ? {} : { due_date: day, block_id: null };
   return mutate(db().from("items").update({ picked_for: day, pick_rank: rank, ...move }).eq("id", item.id));
 }

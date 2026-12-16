@@ -35,7 +35,7 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await expect(page.getByRole("region", { name: "Start the day" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Your Life Plan" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Daily Review" }).getByRole("button", { name: /Daily Review/ })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Today's three" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Today's top 3" })).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Not scheduled yet" })).toHaveCount(0);
     // Focus for the Day is kept on today's check-in.
     const focus = page.getByRole("textbox", { name: "Focus for the Day" });

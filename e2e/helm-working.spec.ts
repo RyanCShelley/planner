@@ -17,30 +17,29 @@ async function groupingWaiting(page: Page, context: BrowserContext) {
   const call = await rest(context);
   await call("items", [{ title: uid("Renew passport") }, { title: uid("Call the bank") }]);
   await page.goto("/review?step=7");
-  await page.getByRole("button", { name: "Group with Helm" }).click();
-  const busy = page.getByRole("button", { name: "Grouping…" });
-  await expect(busy).toBeDisabled();
-  await expect(busy.locator("[data-helm-working]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Help me batch" }).click();
+  const busy = page.getByRole("dialog", { name: "Help me batch" }).getByText(/Helm is batching/);
+  await expect(busy).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Help me batch" }).locator("[data-helm-working]")).toHaveCount(1);
   return busy;
 }
 
-test("Batch turns the wheel inside the button while Helm groups", async ({ page, context }, info) => {
-  const ai = hold((route) => route.fulfill({ json: { items: [] } }));
-  await page.route("**/api/ai/batch", ai.handler);
+test("Help me batch turns the wheel while Helm groups", async ({ page, context }, info) => {
+  const ai = hold((route) => route.fulfill({ json: { suggestions: [] } }));
+  await page.route("**/api/ai/batch-assign", ai.handler);
   const busy = await groupingWaiting(page, context);
   expect(await wheelAnimation(page)).toBe("helm-wheel");
   await page.screenshot({ path: `test-results/screens/${info.project.name}-helm-working.png` });
   ai.release();
   await expect(busy).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Group with Helm" })).toBeVisible();
 });
 
 test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
   test("the wheel holds still", async ({ page, context }) => {
-    const ai = hold((route) => route.fulfill({ json: { items: [] } }));
-    await page.route("**/api/ai/batch", ai.handler);
+    const ai = hold((route) => route.fulfill({ json: { suggestions: [] } }));
+    await page.route("**/api/ai/batch-assign", ai.handler);
     const busy = await groupingWaiting(page, context);
     expect(await wheelAnimation(page)).toBe("none");
     ai.release();

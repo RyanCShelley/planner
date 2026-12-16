@@ -6,6 +6,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useAreas, useGoals, useItems, useLifePlanDocs, useMilestones, useProjects } from "@/lib/data";
 import { addTasks } from "@/lib/auto-area";
 import { addDays, today } from "@/lib/dates";
+import { shortRange } from "@/lib/fmt";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import { BatchStep, CaptureStep, TeamworkStep, useTeamworkWeek } from "@/components/plan-week";
 import { WeekBoard } from "@/components/week-board";
@@ -176,7 +177,7 @@ export default function ReviewPage() {
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
         <div>
           <h1 className="text-[26px] font-semibold tracking-tight text-[var(--navy)]">Weekly Review</h1>
-          <p className="text-xs text-[var(--muted)]">Week of {nextMon} (Mon–Sun)</p>
+          <p className="text-xs text-[var(--muted)]">Looking back on {shortRange(addDays(t, -6), t)} · Planning {shortRange(nextMon, addDays(nextMon, 6))}</p>
         </div>
         <div className="flex items-center gap-2">
           {pausedMsg && <span className="text-xs font-medium text-[var(--primary)]">✓ {pausedMsg}</span>}
@@ -189,8 +190,8 @@ export default function ReviewPage() {
         </div>
       </header>
 
-      <div className={`grid gap-6 ${planning ? "lg:grid-cols-[52px_1fr]" : "lg:grid-cols-[240px_1fr]"}`}>
-        <nav className="flex gap-1.5 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
+      <div className={`grid gap-6 ${planning ? "" : "lg:grid-cols-[240px_1fr]"}`}>
+        <nav aria-label="Review steps" className={`flex gap-1.5 overflow-x-auto pb-2 ${planning ? "" : "lg:flex-col lg:overflow-visible lg:pb-0"}`}>
           {STEPS.map((label, idx) => {
             const n = idx + 1;
             const active = step === n;
@@ -198,7 +199,7 @@ export default function ReviewPage() {
             const group = n === 1 ? "Look back" : n === PLAN_FROM ? "Plan the week" : null;
             return (
               <Fragment key={label}>
-              {group && <span className={`shrink-0 self-center px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)] lg:self-start ${n > 1 ? "lg:mt-3" : ""} ${planning ? "lg:sr-only" : ""}`}>{group}</span>}
+              {group && <span className={`shrink-0 self-center px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)] ${planning ? "" : "lg:self-start"} ${n > 1 && !planning ? "lg:mt-3" : ""}`}>{group}</span>}
               <button
                 onClick={() => setStep(n)}
                 title={label}
@@ -215,7 +216,7 @@ export default function ReviewPage() {
                 >
                   {n}
                 </span>
-                <span className={planning ? "lg:sr-only" : ""}>{label}</span>
+                <span>{label}</span>
               </button>
               </Fragment>
             );

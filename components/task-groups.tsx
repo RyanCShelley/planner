@@ -44,7 +44,7 @@ export function TopThree({ picks, tagOf, onOpen, compact = false }: {
           return (
             <li key={item.id} className="flex items-start gap-2.5 rounded-[var(--radius-card)] border border-[#D4E4F7] bg-white px-3 py-2.5 md:items-center">
               <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-bold text-white md:mt-0">
-                <span className="sr-only">Today&apos;s three, number </span>{n + 1}
+                <span className="sr-only">Today&apos;s top 3, number </span>{n + 1}
               </span>
               <input type="checkbox" checked={false} onChange={() => void completeItem(item.id)} aria-label={`Mark ${item.title} complete`}
                 className="mt-0.5 size-[19px] shrink-0 cursor-pointer appearance-none rounded-full border-[1.5px] border-line-strong bg-white hover:border-primary hover:bg-primary-soft md:mt-0" />

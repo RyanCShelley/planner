@@ -30,8 +30,8 @@ export type CalendarEvent = {
   can_edit?: boolean;
 };
 
-/** Read events, plus change the person's own events (move, rename, delete). */
-export const GOOGLE_SCOPES = "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events";
+/** Read only: Helm shows meetings and never changes Google Calendar (since PR 91). */
+export const GOOGLE_SCOPES = "https://www.googleapis.com/auth/calendar.readonly";
 
 /** Google sign-in again with calendar access; comes back to the page it started on. */
 export async function connectGoogleCalendar() {
@@ -53,52 +53,6 @@ export async function fetchCalendarEvents(start: string, end: string): Promise<{
   });
   if (!res.ok) return { connected: false, events: [] };
   return res.json();
-}
-
-/** "needs_write" = Helm must be allowed to edit Google Calendar first (sign in to Google again). */
-export type CalendarWriteResult = "ok" | "needs_write" | "failed";
-
-async function calendarWrite(path: string, body: unknown): Promise<CalendarWriteResult> {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (res.ok) return "ok";
-  const detail = await res.json().then((j: { detail?: string }) => j.detail ?? "", () => "");
-  if (res.status === 403 && detail === "calendar_write_needed") return "needs_write";
-  showError(detail || "Google Calendar didn't accept the change.");
-  return "failed";
-}
-
-/** Delete one of my own solo events from Google Calendar. */
-export const deleteCalendarEvent = (id: string) => calendarWrite("/api/calendar/event/delete", { id });
-
-/** Move (and rename) the Google event a slot took over, so Google matches the slot. */
-export const moveCalendarEvent = (id: string, date: string, startTime: string, lengthMin: number, title?: string) =>
-  calendarWrite("/api/calendar/event/move", { id, date, start_time: startTime.slice(0, 5), length_min: lengthMin, title });
-
-let slotHintShown = false;
-
-/**
- * Put a slot on Google Calendar as busy (or move or remove it there) so it matches the slot. Quiet when Google
- * isn't connected; asks once per visit for edit access when it's missing. `gcalEventId` is for a slot that
- * was just deleted.
- */
-export async function syncSlot(blockId: string, gcalEventId?: string | null) {
-  const res = await fetch("/api/calendar/slot-sync", {
-    method: "POST",
-    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-    body: JSON.stringify({ block_id: blockId, gcal_event_id: gcalEventId ?? null }),
-  }).catch(() => null);
-  if (!res || res.ok || res.status === 404) return;
-  const detail = await res.json().then((j: { detail?: string }) => j.detail ?? "", () => "");
-  if (res.status === 403 && detail === "calendar_write_needed") {
-    if (!slotHintShown) showError("Slots aren't on Google Calendar yet. Open one of your own events and choose Allow editing.");
-    slotHintShown = true;
-    return;
-  }
-  showError(detail || "Couldn't put the slot on Google Calendar.");
 }
 
 export async function askHelm(question: string): Promise<string> {

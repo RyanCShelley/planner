@@ -31,14 +31,14 @@ const menuIn = (page: Page, need: string) =>
 
 const shot = (page: Page, project: string, name: string) => page.screenshot({ path: `test-results/screens/celebrate/${project}-${name}.png` });
 
-test("finishing Today's three plays the short moment, once", async ({ page, context }, info) => {
+test("finishing Today's top 3 plays the short moment, once", async ({ page, context }, info) => {
   const call = await drain(context);
   const today = localToday();
   const titles = ["Finish proposal", "Gym: lower body", "Plan date night"].map((t) => uid(t));
   for (const [i, title] of titles.entries()) {
     await call("items", { title, due_date: today, picked_for: today, pick_rank: i + 1, ...(i < 2 ? { done_at: new Date().toISOString() } : {}) });
   }
-  // Today's three left the hub (2026-12-16); the moment plays wherever the last pick is ticked off.
+  // Today's top 3 left the hub (2026-12-16); the moment plays wherever the last pick is ticked off.
   await page.goto("/actions?show=today");
   await page.getByRole("checkbox", { name: `Mark ${titles[2]} complete` }).click();
   const moment = page.locator('[data-celebration="three"]');

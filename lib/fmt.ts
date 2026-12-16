@@ -21,3 +21,11 @@ export function fmtTotalMin(items: Item[]) {
   if (h) return `${h}h`;
   return `${m}m`;
 }
+
+/** "Dec 10 to 16", or "Dec 28 to Jan 3" across a month. */
+export function shortRange(fromIso: string, toIso: string) {
+  const d = (iso: string) => { const [y, m, dd] = iso.split("-").map(Number); return new Date(y, m - 1, dd); };
+  const a = d(fromIso), b = d(toIso);
+  const month = (x: Date) => x.toLocaleDateString("en-US", { month: "short" });
+  return `${month(a)} ${a.getDate()} to ${month(a) === month(b) ? "" : `${month(b)} `}${b.getDate()}`;
+}

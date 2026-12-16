@@ -26,7 +26,7 @@ import type { Item, TaskBatch } from "@/lib/types";
 type Tab = "active" | "completed" | "week";
 type Saved = "today" | "week" | "unbatched" | "three" | "all";
 
-const SAVED: [Saved, string][] = [["today", "Today"], ["week", "This week"], ["unbatched", "Unbatched"], ["three", "Today's three"], ["all", "All active"]];
+const SAVED: [Saved, string][] = [["today", "Today"], ["week", "This week"], ["unbatched", "Unbatched"], ["three", "Today's top 3"], ["all", "All active"]];
 const savedOf = (v: TaskView): Saved => (v.three ? "three" : v.when);
 const viewOf = (s: Saved): TaskView => (s === "three" ? { ...DEFAULT_VIEW, when: "all", three: true } : { ...DEFAULT_VIEW, when: s });
 const NAVY = "#0B2436";
@@ -137,7 +137,7 @@ export default function TasksPage() {
   // ---- iPhone -------------------------------------------------------------------------------------------
   if (!desktop) {
     const cards: [Saved, string, number, string][] = [
-      ["today", "Today", counts.today, "text-primary"], ["three", "Today's three", counts.three, "text-primary"],
+      ["today", "Today", counts.today, "text-primary"], ["three", "Today's top 3", counts.three, "text-primary"],
       ["unbatched", "Unbatched", counts.unbatched, "text-success"], ["all", "All tasks", counts.all, "text-navy"],
     ];
     const flat = [...rest].sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
@@ -307,7 +307,7 @@ function FilterButton({ view, onView, batches, projects }: { view: TaskView; onV
           </label>
           <label className="flex items-center gap-2 text-[13px] font-medium text-navy">
             <input type="checkbox" checked={view.three} onChange={(e) => onView({ ...view, three: e.target.checked })} className="size-4 accent-[var(--primary)]" />
-            Today&apos;s three only
+            Today&apos;s top 3 only
           </label>
         </div>
       )}

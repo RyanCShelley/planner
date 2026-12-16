@@ -21,7 +21,7 @@ export const needInfo = (n: Need) => NEEDS.find((x) => x.key === n)!;
 /** Streak lengths that earn a celebration (days, or weeks for "times a week" disciplines). */
 export const STREAK_MARKS = [7, 30, 100] as const;
 
-/** The menu size a win offers. Today's three gets the animation only. */
+/** The menu size a win offers. Today's top 3 gets the animation only. */
 export function sizeFor(kind: WinKind): Size | null {
   switch (kind) {
     case "three": return null;

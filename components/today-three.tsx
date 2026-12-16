@@ -1,6 +1,6 @@
 "use client";
 
-// B6: Today's three, pinned at the top of Today, and when the daily prompts arrive. (End the day: start-end-day.tsx.)
+// B6: Today's top 3, pinned at the top of Today, and when the daily prompts arrive. (End the day: start-end-day.tsx.)
 import { Pin } from "lucide-react";
 import { db, MAX_PICKS, mutate, pickForDay, saveUserSettings, unpick, useGoals, useUserSettings } from "@/lib/data";
 import { notify, useTaskDrop, type DropAt } from "@/lib/task-moves";
@@ -30,14 +30,14 @@ export function TodayThree({ day, picks, candidates, areas, onOpen, activeId }: 
       className="space-y-2 rounded-[var(--radius-card)] border border-primary/30 bg-primary-soft/40 p-3 transition-colors [body[data-task-drag]_&]:border-dashed [body[data-task-drag]_&]:border-primary data-[drop-over]:!border-solid data-[drop-over]:!bg-primary-soft data-[drop-over]:ring-4 data-[drop-over]:ring-primary/20">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="today-three-heading" className="flex items-center gap-1.5 text-[15px] font-semibold text-navy">
-          <Pin className="size-4 text-primary" aria-hidden="true" />Today&apos;s three
+          <Pin className="size-4 text-primary" aria-hidden="true" />Today&apos;s top 3
         </h2>
         <span className="text-xs text-muted [body[data-task-drag]_&]:hidden">{picks.length ? `${done} of ${picks.length} done` : touch ? "Hold a task and drag it here" : "Drag tasks here, up to three"}</span>
         <span className="hidden text-xs font-medium text-primary [body[data-task-drag]_&]:inline">{full ? "Full: drop on one to swap it" : `Drop to add · ${MAX_PICKS - picks.length} ${MAX_PICKS - picks.length === 1 ? "spot" : "spots"} left`}</span>
       </div>
       {picks.length > 0 && <ItemList items={picks} areas={areas} onOpen={onOpen} activeId={activeId} showDate={false} />}
       {picks.length < MAX_PICKS && options.length > 0 && (
-        <select value="" aria-label="Add to Today's three" onChange={(e) => {
+        <select value="" aria-label="Add to Today's top 3" onChange={(e) => {
           const item = options.find((o) => o.id === e.target.value);
           if (item) void pickForDay(item, day, picks);
         }} className="h-9 w-full rounded-[var(--radius-control)] border border-line bg-white px-2.5 text-sm text-navy outline-none focus:border-primary">
@@ -54,7 +54,7 @@ export function TodayThree({ day, picks, candidates, areas, onOpen, activeId }: 
 const rowId = (at: DropAt) => at.target instanceof Element ? at.target.closest("[data-task-row]")?.getAttribute("data-task-row") : null;
 
 /**
- * A task dropped on Today's three joins it while there is room. When the three are full, dropping it on
+ * A task dropped on Today's top 3 joins it while there is room. When the three are full, dropping it on
  * one of them swaps that one back out to the list. A pick dropped on another pick swaps their places.
  */
 async function dropIntoThree(item: Item, at: DropAt, day: string, picks: Item[]) {
@@ -66,13 +66,13 @@ async function dropIntoThree(item: Item, at: DropAt, day: string, picks: Item[])
     // Reorder: swap two picks (a slot is freed first, since each place holds one task).
     if (!target || !mine.pick_rank || !target.pick_rank) return;
     const swap = async (a: Item, b: Item) => (await clear(a.id)) && (await pickAt(b.id, a.pick_rank!)) && pickAt(a.id, b.pick_rank!);
-    if (await swap(mine, target)) notify({ message: "Reordered Today's three", undo: () => void swap({ ...mine, pick_rank: target.pick_rank }, { ...target, pick_rank: mine.pick_rank }) });
+    if (await swap(mine, target)) notify({ message: "Reordered Today's top 3", undo: () => void swap({ ...mine, pick_rank: target.pick_rank }, { ...target, pick_rank: mine.pick_rank }) });
     return;
   }
   const before = { due_date: item.due_date, block_id: item.block_id };
   const move = item.due_date === day ? {} : { due_date: day, block_id: null };
   if (picks.length < MAX_PICKS) {
-    if (await pickForDay(item, day, picks)) notify({ message: "Added to Today's three", undo: () => void mutate(db().from("items").update({ picked_for: null, pick_rank: null, ...before }).eq("id", item.id)) });
+    if (await pickForDay(item, day, picks)) notify({ message: "Added to Today's top 3", undo: () => void mutate(db().from("items").update({ picked_for: null, pick_rank: null, ...before }).eq("id", item.id)) });
     return;
   }
   if (target?.pick_rank) {
@@ -83,15 +83,15 @@ async function dropIntoThree(item: Item, at: DropAt, day: string, picks: Item[])
     });
     return;
   }
-  notify({ message: "Today's three is full. Drop the task on one of them to swap it." });
+  notify({ message: "Today's top 3 is full. Drop the task on one of them to swap it." });
 }
 
-/** A pick dragged back to the list leaves Today's three (it stays on today). */
+/** A pick dragged back to the list leaves Today's top 3 (it stays on today). */
 export async function dropOutOfThree(item: Item) {
   const rank = item.pick_rank;
   const day = item.picked_for;
   if (!rank || !day) return;
-  if (await unpick(item)) notify({ message: "Removed from Today's three", undo: () => void mutate(db().from("items").update({ picked_for: day, pick_rank: rank }).eq("id", item.id)) });
+  if (await unpick(item)) notify({ message: "Removed from Today's top 3", undo: () => void mutate(db().from("items").update({ picked_for: day, pick_rank: rank }).eq("id", item.id)) });
 }
 
 /** When the morning (pick up to three) and End the day notifications arrive; both are weekdays only. */
