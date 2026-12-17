@@ -6,7 +6,7 @@
 // search, sort, filter, Help me batch, Add task. The Week board (plan the days) stays one tab away.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpDown, Check, ChevronDown, Filter, Plus, Search, Sparkles, X } from "lucide-react";
+import { ArrowUpDown, CalendarDays, Check, ChevronDown, Filter, Plus, Search, Sparkles, X } from "lucide-react";
 import { AddTaskDialog, type AddWhen } from "@/components/add-task-dialog";
 import { BatchAssistantDrawer } from "@/components/batch-assistant-drawer";
 import { CompletedTasks, ItemList } from "@/components/item-row";
@@ -15,19 +15,20 @@ import { BatchEditor, NewBatchButton, TaskGroupList, TopThree, type Tag } from "
 import { Segmented } from "@/components/ui/segmented";
 import { WeekBoard } from "@/components/week-board";
 import { pickForDay, useAreas, useBatches, useCompletedItems, useDayPicks, useGoals, useItems, useProjects } from "@/lib/data";
-import { today, weekStart } from "@/lib/dates";
+import { addDays, dayLabel, today, weekStart } from "@/lib/dates";
 import {
-  DEFAULT_VIEW, SORTS, WHENS, filterCount, groupForList, homeOf, isListed, showsTopThree, summaryCounts, viewTasks, whenFromShow,
+  DEFAULT_VIEW, SORTS, WHENS, countsByDay, filterCount, groupForList, homeOf, isListed, showsTopThree, summaryCounts, viewTasks, whenFromShow,
   type TaskSort, type TaskView, type TaskWhen,
 } from "@/lib/tasks-view";
 import { useMediaQuery } from "@/lib/use-media-query";
 import type { Item, TaskBatch } from "@/lib/types";
 
 type Tab = "active" | "completed" | "week";
-type Saved = "today" | "week" | "unbatched" | "three" | "all";
+type Saved = "today" | "week" | "unbatched" | "three" | "all" | "day";
 
 const SAVED: [Saved, string][] = [["today", "Today"], ["week", "This week"], ["unbatched", "Unbatched"], ["three", "Today's top 3"], ["all", "All active"]];
 const savedOf = (v: TaskView): Saved => (v.three ? "three" : v.when);
+const dayView = (day: string): TaskView => ({ ...DEFAULT_VIEW, when: "day", day });
 const viewOf = (s: Saved): TaskView => (s === "three" ? { ...DEFAULT_VIEW, when: "all", three: true } : { ...DEFAULT_VIEW, when: s });
 const NAVY = "#0B2436";
 
@@ -36,6 +37,7 @@ const EMPTY: Record<TaskWhen, string> = {
   week: "Nothing due this week.",
   unbatched: "Every loose task is in a batch.",
   all: "No open tasks.",
+  day: "Nothing due that day.",
 };
 
 const toolbarButton = "inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-[13px] font-semibold text-navy hover:bg-surface-muted";
@@ -75,7 +77,10 @@ export default function TasksPage() {
     if (params.get("close") === "1") { window.location.replace("/helm?close=1"); return; }
     const when = whenFromShow(params.get("show")) ?? (window.sessionStorage.getItem("helm:tasks:when") as TaskWhen | null);
     const three = !params.get("show") && window.sessionStorage.getItem("helm:tasks:three") === "1";
-    if (when && WHENS.some(([w]) => w === when)) {
+    const day = window.sessionStorage.getItem("helm:tasks:day") ?? "";
+    if (!params.get("show") && when === "day" && day > today()) setView(dayView(day));
+    else if (params.get("show") === "tomorrow") setView(dayView(addDays(today(), 1)));
+    else if (when && WHENS.some(([w]) => w === when)) {
       setView({ ...DEFAULT_VIEW, when, three });
       window.sessionStorage.setItem("helm:tasks:when", when);
       window.sessionStorage.setItem("helm:tasks:three", three ? "1" : "0");
@@ -88,6 +93,7 @@ export default function TasksPage() {
     setView(next);
     window.sessionStorage.setItem("helm:tasks:when", next.when);
     window.sessionStorage.setItem("helm:tasks:three", next.three ? "1" : "0");
+    window.sessionStorage.setItem("helm:tasks:day", next.day);
   };
   const chooseTab = (next: Tab) => { setTab(next); window.sessionStorage.setItem("helm:tasks:tab", next === "week" ? "week" : "list"); };
 
@@ -107,6 +113,7 @@ export default function TasksPage() {
   const groups = useMemo(() => groupForList(rest, sort, { ...ctx, areas, ranks }), [rest, sort, ctx, areas, ranks]);
   const unbatched = useMemo(() => items.filter((i) => isListed(i) && homeOf(i, goals, projects, batches) === "unbatched"), [items, goals, projects, batches]);
   const counts = useMemo(() => summaryCounts(items, ctx), [items, ctx]);
+  const byDay = useMemo(() => countsByDay(items), [items]);
 
   const tagOf = (i: Item): Tag | null => {
     const home = homeOf(i, goals, projects, batches);
@@ -116,15 +123,15 @@ export default function TasksPage() {
   };
   const pin = (i: Item) => void pickForDay(i, t, picks.filter((p) => !p.done_at));
   const results = (pinTop && !view.three ? top.length : 0) + rest.length;
-  const savedLabel = SAVED.find(([s]) => s === savedOf(view))![1];
-  const addWhen: AddWhen = view.when === "today" ? "today" : view.when === "week" ? "week" : "none";
+  const savedLabel = view.when === "day" ? dayLabel(view.day) : SAVED.find(([s]) => s === savedOf(view))![1];
+  const addWhen: AddWhen = view.when === "today" ? "today" : view.when === "week" ? "week" : view.when === "day" ? "date" : "none";
   const addBatch = view.group.startsWith("b:") ? view.group.slice(2) : "";
   const nextSort = Math.max(0, ...batches.map((b) => b.sort_order)) + 1;
 
   const dialogs = (<>
     <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
     {drawer && <BatchAssistantDrawer unbatched={unbatched} batches={batches} onClose={() => setDrawer(false)} />}
-    {adding && <AddTaskDialog batches={batches} items={items} initialBatch={addBatch} initialWhen={addWhen} onClose={() => setAdding(false)} />}
+    {adding && <AddTaskDialog batches={batches} items={items} initialBatch={addBatch} initialWhen={addWhen} initialDate={view.when === "day" ? view.day : undefined} onClose={() => setAdding(false)} />}
     {editing && <BatchEditor batch={editing} nextSort={nextSort} onClose={() => setEditing(null)} />}
   </>);
 
@@ -162,6 +169,7 @@ export default function TasksPage() {
               </button>
             ))}
           </div>
+          <DayStrip t={t} view={view} counts={byDay} onPick={(d) => changeView(dayView(d))} />
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-muted">{savedLabel}</h2>
             <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary">
@@ -176,7 +184,7 @@ export default function TasksPage() {
               <ItemList items={flat} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} ranks={ranks} onTop3={pin} tagOf={(i) => tagOf(i) ?? { label: "Unbatched", color: "var(--muted)" }} />
             </>)}
           </>) : list}
-          <CompletedTasks key={view.when === "today" ? "today" : "recent"} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} day={view.when === "today" ? t : undefined} />
+          {view.when !== "day" && <CompletedTasks key={view.when === "today" ? "today" : "recent"} areas={areas} onOpen={setOpenItem} activeId={openItem?.id} day={view.when === "today" ? t : undefined} />}
         </>)}
         {dialogs}
       </div>
@@ -288,6 +296,15 @@ function FilterButton({ view, onView, batches, projects }: { view: TaskView; onV
                 </button>
               ))}
             </div>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              <button type="button" aria-pressed={view.when === "day" && view.day === addDays(today(), 1)} onClick={() => onView({ ...view, when: "day", day: addDays(today(), 1) })}
+                className={`h-8 rounded-[var(--radius-control)] border text-xs font-semibold ${view.when === "day" && view.day === addDays(today(), 1) ? "border-primary bg-primary-soft text-primary" : "border-line bg-white text-muted hover:text-navy"}`}>
+                Tomorrow
+              </button>
+              <input type="date" aria-label="Pick a day" value={view.when === "day" ? view.day : ""} min={today()}
+                onChange={(e) => e.target.value && onView({ ...view, when: "day", day: e.target.value })}
+                className={`h-8 rounded-[var(--radius-control)] border bg-white px-2 text-xs font-semibold text-navy ${view.when === "day" ? "border-primary" : "border-line"}`} />
+            </div>
           </div>
           <label className="block">
             <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted">Batch or project</span>
@@ -350,5 +367,30 @@ function CompletedTab({ areas, q, onQ, onOpen, activeId }: {
       {loading ? <p role="status" className="px-1 text-sm text-muted">Loading completed tasks…</p>
         : <ItemList items={shown} areas={areas} onOpen={onOpen} activeId={activeId} empty="No completed tasks to show." />}
     </>
+  );
+}
+
+/** iPhone: look past today. Tomorrow and the next days as chips with counts, plus any day from the calendar. */
+function DayStrip({ t, view, counts, onPick }: { t: string; view: TaskView; counts: Map<string, number>; onPick: (day: string) => void }) {
+  const days = Array.from({ length: 6 }, (_, n) => addDays(t, n + 1));
+  const short = (d: string) => (d === days[0] ? "Tomorrow" : new Date(`${d}T12:00`).toLocaleDateString("en-US", { weekday: "short", day: "numeric" }));
+  const picked = view.when === "day" ? view.day : "";
+  const offStrip = !!picked && !days.includes(picked);
+  const chip = (on: boolean) => `inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold ${on ? "border-primary bg-primary-soft text-primary" : "border-line bg-white text-navy"}`;
+  return (
+    <div role="group" aria-label="Day" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+      {days.map((d) => (
+        <button key={d} type="button" aria-pressed={picked === d} onClick={() => onPick(d)} className={chip(picked === d)}>
+          {short(d)}
+          {(counts.get(d) ?? 0) > 0 && <span className="text-xs font-bold tabular-nums text-muted">{counts.get(d)}</span>}
+        </button>
+      ))}
+      <label className={`${chip(offStrip)} relative`}>
+        <CalendarDays className="size-4" aria-hidden="true" />
+        {offStrip ? dayLabel(picked) : "Pick a day"}
+        <input type="date" aria-label="Pick a day" min={t} value={picked} onChange={(e) => e.target.value && onPick(e.target.value)}
+          className="absolute inset-0 opacity-0" />
+      </label>
+    </div>
   );
 }

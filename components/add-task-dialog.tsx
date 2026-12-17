@@ -13,15 +13,15 @@ import type { Item, TaskBatch } from "@/lib/types";
 
 export type AddWhen = "today" | "week" | "date" | "none";
 
-export function AddTaskDialog({ batches, items, initialBatch, initialWhen, onClose }: {
-  batches: TaskBatch[]; items: Item[]; initialBatch: string; initialWhen: AddWhen; onClose: () => void;
+export function AddTaskDialog({ batches, items, initialBatch, initialWhen, initialDate, onClose }: {
+  batches: TaskBatch[]; items: Item[]; initialBatch: string; initialWhen: AddWhen; initialDate?: string; onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [title, setTitle] = useState("");
   const [batchId, setBatchId] = useState(initialBatch);
   const [touched, setTouched] = useState(!!initialBatch);
   const [when, setWhen] = useState<AddWhen>(initialWhen);
-  const [date, setDate] = useState(today());
+  const [date, setDate] = useState(initialDate || today());
   const [remind, setRemind] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {

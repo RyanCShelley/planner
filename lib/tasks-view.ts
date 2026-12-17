@@ -90,7 +90,7 @@ export function groupTasks(items: Item[], projects: Project[], goals: Pick<Goal,
 // Loose personal tasks sit in day-to-day batches (Home & Errands, Family…); longer work sits in projects.
 // One "When" filter (Today, This week, Unbatched, All active), an optional batch/project, and Today's top 3.
 
-export type TaskWhen = "today" | "week" | "unbatched" | "all";
+export type TaskWhen = "today" | "week" | "unbatched" | "all" | "day";
 export type TaskSort = "group" | "due" | "three" | "area";
 
 export const WHENS: [TaskWhen, string][] = [["today", "Today"], ["week", "This week"], ["unbatched", "Unbatched"], ["all", "All active"]];
@@ -119,15 +119,24 @@ export function homeOf(i: Item, goals: GoalLink[], projects: Pick<Project, "id">
 }
 
 /** Due today or earlier (Today), or by this Sunday (This week); overdue shows in both, as in Teamwork. */
-export function inWhen(i: Item, when: TaskWhen, today: string, monday: string, home: string) {
+/** "day" = one picked day (Tomorrow, Fri…): only tasks due exactly then. Today also holds what's overdue. */
+export function inWhen(i: Item, when: TaskWhen, today: string, monday: string, home: string, day = "") {
   if (when === "all") return true;
   if (when === "unbatched") return home === "unbatched";
   if (!i.due_date) return false;
+  if (when === "day") return i.due_date === day;
   return when === "today" ? i.due_date <= today : i.due_date <= plus(monday, 6);
 }
 
-export type TaskView = { when: TaskWhen; group: string; three: boolean; q: string };
-export const DEFAULT_VIEW: TaskView = { when: "today", group: "", three: false, q: "" };
+export type TaskView = { when: TaskWhen; group: string; three: boolean; q: string; day: string };
+export const DEFAULT_VIEW: TaskView = { when: "today", group: "", three: false, q: "", day: "" };
+
+/** Open tasks due on each date (the iPhone day strip's counts). */
+export function countsByDay(items: Item[]) {
+  const m = new Map<string, number>();
+  for (const i of items) if (isListed(i) && i.due_date) m.set(i.due_date, (m.get(i.due_date) ?? 0) + 1);
+  return m;
+}
 
 /** How many filters are on (the Filter button's badge). All active, no group and no Three count as off. */
 export const filterCount = (v: TaskView) => Number(v.when !== "all") + Number(!!v.group) + Number(v.three);
@@ -139,7 +148,7 @@ export function viewTasks(items: Item[], v: TaskView, c: ViewCtx): Item[] {
   const q = v.q.trim().toLowerCase();
   return items.filter(isListed).filter((i) => {
     const home = homeOf(i, c.goals, c.projects, c.batches);
-    if (!inWhen(i, v.when, c.today, c.monday, home)) return false;
+    if (!inWhen(i, v.when, c.today, c.monday, home, v.day)) return false;
     if (v.group && home !== v.group) return false;
     if (v.three && !c.picked.has(i.id)) return false;
     return !q || i.title.toLowerCase().includes(q);
