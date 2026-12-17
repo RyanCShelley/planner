@@ -1429,18 +1429,20 @@ def parse_deck(raw: str, value_names: list[str]) -> dict:
 
 BATCH_ASSIGN_MAX = 60
 BATCH_ASSIGN_SYSTEM = (
-    "You help a person group their loose personal to-dos into batches: groups of tasks that share a context, "
-    "workstream or sitting, so they get done together. Tasks and the person's existing batches are numbered.\n"
-    "- Use an existing batch ONLY when the task genuinely belongs there (lights on the house -> a home batch; a "
-    "hockey game with friends -> a family batch). Never force a task into a broad batch that doesn't fit.\n"
-    "- When two or more tasks form a natural cluster or a distinct focus that no existing batch fits, propose a new "
-    "batch name (2-4 words, at most 40 characters, e.g. 'GameID Development', 'AI Development'). Use the exact same "
-    "name for every task in that cluster. A single task may get a new batch only when it clearly starts a lasting "
-    "focus (e.g. church software -> 'Spiritual Development').\n"
-    "- Leave a one-off that fits nowhere unbatched.\n"
-    "Give a reason of at most 8 words. Answer with JSON only: "
-    '{"items": [{"t": 1, "b": 2, "why": "..."}, {"t": 2, "new": "GameID Development", "why": "..."}, '
-    '{"t": 3, "why": "One-off"}]}, one entry for every task number.'
+    "You help a person batch their loose personal to-dos: put tasks that share a context, workstream or sitting "
+    "together so they get done in one go. Work in two steps.\n"
+    "STEP 1, cluster first, ignoring the existing batches: group the tasks by what they really share (the same "
+    "project or product, the same place, the same people, the same kind of errand). Name each cluster for that "
+    "shared thing in 2-4 words, at most 40 characters (e.g. 'GameID Development', 'AI Development', 'Church & "
+    "Ministry'). A task that shares nothing with the others and starts no lasting focus is LOOSE.\n"
+    "STEP 2, match: give a cluster an existing batch number ONLY if that batch plainly is this cluster (a house "
+    "chore -> a home batch; a game with friends -> a family batch). Broad batches like 'Personal Growth' or "
+    "'Money & Admin' are NOT a home for tech projects, side businesses, church work or study just because nothing "
+    "else is closer: keep the cluster's own name and set batch to null. Prefer a new cluster over a loose fit.\n"
+    "Every task number appears exactly once, in one cluster or in loose. Reasons: at most 8 words.\n"
+    'Answer with JSON only: {"groups": [{"name": "GameID Development", "batch": null, "why": "Same GameID app", '
+    '"tasks": [2, 3]}, {"name": "Home & Errands", "batch": 1, "why": "House chore", "tasks": [1]}], '
+    '"loose": [{"t": 8, "why": "One-off errand"}]}'
 )
 # Short numbers instead of UUIDs: 60 tasks x 2 UUIDs ran past the answer budget, the JSON got cut off and
 # Help me batch failed with "Helm couldn't batch these" (Dec 17). A cut-off answer still keeps its whole entries.
@@ -1451,18 +1453,35 @@ class BatchAssignAsk(BaseModel):
     ids: Annotated[list[UUID], Field(min_length=1, max_length=BATCH_ASSIGN_MAX)]
 
 
+def _batch_rows(raw: str) -> list[dict]:
+    """Per-task rows {t, b|new, why} from the clustered answer ({groups, loose}) or the flat one ({items}).
+    A cut-off answer keeps every complete {...} piece (whole clusters and loose entries)."""
+    data = _json(raw)
+    if isinstance(data, dict):
+        groups, loose, items = data.get("groups"), data.get("loose"), data.get("items")
+    else:
+        groups, loose, items = [], [], []
+        for m in _BATCH_ROW.findall(raw or ""):
+            try:
+                piece = json.loads(m)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(piece, dict):
+                (groups if "tasks" in piece else items).append(piece)
+    rows: list[dict] = []
+    for g in groups if isinstance(groups, list) else []:
+        if not isinstance(g, dict) or not isinstance(g.get("tasks"), list):
+            continue
+        for t in g["tasks"]:
+            rows.append({"t": t, "b": g.get("batch"), "new": None if g.get("batch") is not None else g.get("name"), "why": g.get("why")})
+    for r in (loose if isinstance(loose, list) else []) + (items if isinstance(items, list) else []):
+        rows.append(r if isinstance(r, dict) else {"t": r})
+    return rows
+
+
 def parse_batch_assign(raw: str, task_ids: list[str], batch_ids: list[str], batch_names: list[str] | None = None) -> list[dict]:
     """The model's numbered picks mapped back to ids. Each known task once: an existing batch (suggestedBatchId),
     a proposed new one (suggestedNewBatch, reusing an existing batch when the name matches one), or neither."""
-    data = _json(raw)
-    rows = data.get("items", []) if isinstance(data, dict) else None
-    if not isinstance(rows, list):  # cut off or chatty: keep every complete {...} entry
-        rows = []
-        for m in _BATCH_ROW.findall(raw or ""):
-            try:
-                rows.append(json.loads(m))
-            except json.JSONDecodeError:
-                pass
     existing = {n.strip().lower(): i for n, i in zip(batch_names or [], batch_ids)}
     def pick(v, ids: list[str]):
         try:
@@ -1471,7 +1490,7 @@ def parse_batch_assign(raw: str, task_ids: list[str], batch_ids: list[str], batc
             return None
         return ids[n - 1] if 1 <= n <= len(ids) else None
     out, seen, names = [], set(), {}
-    for r in rows:
+    for r in _batch_rows(raw):
         if not isinstance(r, dict):
             continue
         tid = pick(r.get("t"), task_ids)
@@ -1504,7 +1523,8 @@ def ai_batch_assign(payload: BatchAssignAsk, token: str = Depends(ai_token)) -> 
         return {"suggestions": []}
     batch_lines = "\n".join(f"{n}. {x['name']}" + (f" ({x['subtitle']})" if x.get("subtitle") else "") for n, x in enumerate(batches, 1))
     task_lines = "\n".join(f"{n}. {_clean(i['title'], 200)}" for n, i in enumerate(items, 1))
-    raw = _call_llm("triage", system=with_guidance(BATCH_ASSIGN_SYSTEM, guidance),
+    # Grouping by real shared context is a judgment call; the small triage model kept filing into the presets.
+    raw = _call_llm("chunk", system=with_guidance(BATCH_ASSIGN_SYSTEM, guidance),
                     user_content=f"Batches:\n{batch_lines}\n\nTasks:\n{task_lines}", max_tokens=3000, timeout=50)
     out = parse_batch_assign(raw, [i["id"] for i in items], [x["id"] for x in batches], [x["name"] for x in batches])
     if not out:

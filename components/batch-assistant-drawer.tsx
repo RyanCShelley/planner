@@ -7,7 +7,7 @@
 // or applies all. New batches are created once, deduped by name against his existing batches.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Sparkles, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Sparkles, X } from "lucide-react";
 import { ensureBatch, setBatch, showError } from "@/lib/data";
 import { authHeaders } from "@/lib/integrations";
 import { BATCH_COLORS } from "./task-groups";
@@ -19,7 +19,18 @@ type Suggestion = { taskId: string; suggestedBatchId: string | null; suggestedNe
 type Pick = string;
 const MAX = 60; // BATCH_ASSIGN_MAX in api/index.py
 const UNBATCHED = "u";
-const NEW_COLOR = "#7A8A99";
+const LOOSE = "#526575";
+const NEW_COLORS = ["#2474C6", "#8063BC", "#E0A800", "#009E91", "#526575"];
+
+/** A darker shade of a batch color for text on its own tint (amber text on a light tint is unreadable). */
+function ink(hex: string) {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const d = (v: number) => Math.round(v * 0.62).toString(16).padStart(2, "0");
+  return `#${d(n >> 16)}${d((n >> 8) & 255)}${d(n & 255)}`;
+}
+const tint = (hex: string, a = "1A") => (/^#[0-9a-f]{6}$/i.test(hex) ? `${hex}${a}` : "#EEF2F6");
 
 async function suggest(ids: string[]): Promise<Suggestion[]> {
   const res = await fetch("/api/ai/batch-assign", {
@@ -44,6 +55,7 @@ export function BatchAssistantDrawer({ unbatched, batches, onClose }: { unbatche
   const [choice, setChoice] = useState<Record<string, Pick>>({});
   const [proposed, setProposed] = useState<string[]>([]); // new batch names Helm proposed
   const [saving, setSaving] = useState(false);
+  const [folded, setFolded] = useState<Set<Pick>>(new Set());
   // New batches made in this drawer, so a second Accept for the same cluster reuses it before the list reloads.
   const made = useRef(new Map<string, string>());
   // The tasks to batch are the ones loose when the drawer opened; each leaves the list once it is batched.
@@ -74,16 +86,19 @@ export function BatchAssistantDrawer({ unbatched, batches, onClose }: { unbatche
   useEffect(() => { void ask(); }, []);
 
   const pickFor = (i: Item): Pick => choice[i.id] ?? UNBATCHED;
-  // Groups follow each task's current pick, so changing a dropdown moves the task live.
+  // Proposed new batches take the mock's colors in order (Ocean, Indigo, Sunlight, Teal, Slate), kept on create.
+  const newColor = useMemo(() => new Map(proposed.map((n, k) => [n, NEW_COLORS[k % NEW_COLORS.length]])), [proposed]);
+  // Groups follow each task's current pick, so changing a dropdown moves the task live. Like his mock: Helm's
+  // new clusters first, then existing batches, then what Helm left loose.
   const groups = useMemo<Group[]>(() => {
-    const out: Group[] = [];
-    for (const b of batches) out.push({ key: `b:${b.id}`, name: b.name, subtitle: b.subtitle ?? "", color: b.color, isNew: false, items: [] });
-    for (const n of proposed) out.push({ key: `n:${n}`, name: n, subtitle: "", color: NEW_COLOR, isNew: true, items: [] });
-    const un: Group = { key: UNBATCHED, name: "Unbatched", subtitle: "Helm left these loose", color: "var(--muted)", isNew: false, items: [] };
-    for (const i of left) (out.find((g) => g.key === pickFor(i)) ?? un).items.push(i);
-    return [...out.filter((g) => g.items.length), ...(un.items.length ? [un] : [])];
+    const fresh: Group[] = proposed.map((n) => ({ key: `n:${n}`, name: n, subtitle: "", color: newColor.get(n)!, isNew: true, items: [] }));
+    const old: Group[] = batches.map((b) => ({ key: `b:${b.id}`, name: b.name, subtitle: b.subtitle ?? "", color: b.color, isNew: false, items: [] }));
+    const un: Group = { key: UNBATCHED, name: "Unbatched", subtitle: "", color: LOOSE, isNew: false, items: [] };
+    const all = [...fresh, ...old];
+    for (const i of left) (all.find((g) => g.key === pickFor(i)) ?? un).items.push(i);
+    return [...all.filter((g) => g.items.length), ...(un.items.length ? [un] : [])];
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batches, proposed, left.map((i) => i.id + pickFor(i)).join()]);
+  }, [batches, proposed, newColor, left.map((i) => i.id + pickFor(i)).join()]);
 
   const ready = left.filter((i) => pickFor(i) !== UNBATCHED);
 
@@ -92,7 +107,7 @@ export function BatchAssistantDrawer({ unbatched, batches, onClose }: { unbatche
     const name = pick.slice(2);
     const key = name.trim().toLowerCase();
     if (made.current.has(key)) return made.current.get(key)!;
-    const id = await ensureBatch(name, batches, BATCH_COLORS);
+    const id = await ensureBatch(name, batches, BATCH_COLORS, newColor.get(name));
     if (id) made.current.set(key, id);
     return id;
   }
@@ -118,15 +133,16 @@ export function BatchAssistantDrawer({ unbatched, batches, onClose }: { unbatche
 
   const options = (
     <>
-      {batches.length > 0 && <optgroup label="Your batches">
+      {proposed.length > 0 && <optgroup label="Proposed new batches">
+        {proposed.map((n) => <option key={n} value={`n:${n}`}>+ New: {n}</option>)}
+      </optgroup>}
+      {batches.length > 0 && <optgroup label="Existing batches">
         {batches.map((b) => <option key={b.id} value={`b:${b.id}`}>{b.name}{b.subtitle ? ` (${b.subtitle})` : ""}</option>)}
       </optgroup>}
-      {proposed.length > 0 && <optgroup label="New from Helm">
-        {proposed.map((n) => <option key={n} value={`n:${n}`}>+ New batch: {n}</option>)}
-      </optgroup>}
-      <option value={UNBATCHED}>Unbatched</option>
+      <option value={UNBATCHED}>Leave unbatched</option>
     </>
   );
+  const fold = (k: Pick) => setFolded((f) => { const n = new Set(f); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
   return (
     <dialog ref={ref} aria-label="Help me batch" onCancel={onClose} onClick={(e) => e.target === e.currentTarget && onClose()}
@@ -149,45 +165,58 @@ export function BatchAssistantDrawer({ unbatched, batches, onClose }: { unbatche
             <p role="status" className="rounded-[var(--radius-card)] bg-primary-soft px-3.5 py-2.5 text-xs">
               {state === "working" ? <span className="font-semibold text-primary"><HelmWorkingLabel label={`Helm is grouping ${left.length} ${left.length === 1 ? "task" : "tasks"}…`} /></span>
                 : state === "failed" ? <span className="text-danger">{error} <button type="button" onClick={() => void ask()} className="font-semibold underline">Try again</button></span>
-                : <><b className="text-primary">Helm grouped {left.length} loose {left.length === 1 ? "task" : "tasks"}.</b> Nothing is saved until you accept.{proposed.length > 0 && ` ${proposed.length} new ${proposed.length === 1 ? "batch is" : "batches are"} only created when you accept.`}</>}
+                : <><b className="text-primary">Helm grouped {left.length} loose {left.length === 1 ? "task" : "tasks"}</b> into existing batches, <b>{proposed.length} new {proposed.length === 1 ? "cluster" : "clusters"}</b>, and unbatched.</>}
             </p>
-            {state !== "working" && groups.map((g) => (
-              <section key={g.key} aria-label={g.name} className="space-y-1">
-                <div className="flex items-center gap-2 border-b border-line pb-1.5">
-                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: g.color }} aria-hidden="true" />
-                  <h3 className="min-w-0 truncate text-sm font-bold">{g.name}</h3>
-                  {g.isNew && <span className="rounded-full bg-primary-soft px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-primary">New</span>}
-                  {g.subtitle && <span className="truncate text-[11px] text-muted">{g.subtitle}</span>}
-                  <span className="rounded-full bg-surface-muted px-1.5 text-[11px] font-semibold text-muted">{g.items.length}</span>
-                  {g.key !== UNBATCHED && (
+            {state !== "working" && groups.map((g) => {
+              const loose = g.key === UNBATCHED;
+              const open = !folded.has(g.key);
+              return (
+              <section key={g.key} aria-label={g.name} className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-white" style={{ borderLeft: `4px solid ${g.color}` }}>
+                <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5" style={{ background: tint(g.color) }}>
+                  <button type="button" onClick={() => fold(g.key)} aria-expanded={open} className="flex min-w-0 items-center gap-2 text-left">
+                    {open ? <ChevronDown className="size-3.5 shrink-0" style={{ color: ink(g.color) }} aria-hidden="true" /> : <ChevronRight className="size-3.5 shrink-0" style={{ color: ink(g.color) }} aria-hidden="true" />}
+                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: g.color }} aria-hidden="true" />
+                    <h3 className="truncate text-[13px] font-bold">{g.name}{g.subtitle ? ` (${g.subtitle})` : ""}</h3>
+                    {g.isNew && <span className="rounded bg-white px-1.5 py-0.5 text-[11px] font-bold" style={{ color: ink(g.color) }}>New</span>}
+                    <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold" style={{ color: ink(g.color) }}>{g.items.length}</span>
+                  </button>
+                  {loose ? <span className="shrink-0 text-[11px] font-medium text-muted">Left loose</span> : (
                     <button type="button" disabled={saving} onClick={() => void apply(g.items)} aria-label={`Accept group ${g.name}`}
-                      className="ml-auto shrink-0 rounded-[var(--radius-control)] bg-primary-soft px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-primary hover:text-white disabled:opacity-50">
+                      className="shrink-0 rounded-[var(--radius-control)] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 disabled:opacity-50" style={{ background: ink(g.color) }}>
                       Accept group
                     </button>
                   )}
                 </div>
-                <ul className="divide-y divide-surface-muted">
-                  {g.items.map((i) => (
-                    <li key={i.id} className="flex items-start gap-2 py-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="break-words text-[13px] font-medium">{i.title}</p>
-                        {reasons[i.id] && <p className="text-[11px] text-muted">{reasons[i.id]}</p>}
-                      </div>
-                      <select value={pickFor(i)} onChange={(e) => setChoice((c) => ({ ...c, [i.id]: e.target.value }))} aria-label={`Batch for ${i.title}`}
-                        className="h-7 w-32 shrink-0 rounded-[var(--radius-control)] border border-line bg-white px-1.5 text-[11px] font-semibold text-navy">
-                        {options}
-                      </select>
-                      {g.key !== UNBATCHED && (
-                        <button type="button" disabled={saving} onClick={() => void apply([i])} aria-label={`Accept batch for ${i.title}`}
-                          className="h-7 shrink-0 rounded-[var(--radius-control)] px-2 text-[11px] font-bold text-primary hover:bg-primary-soft disabled:opacity-50">
-                          Accept
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                {open && (
+                  <ul className="divide-y divide-surface-muted">
+                    {g.items.map((i) => (
+                      <li key={i.id} className="space-y-2 p-3.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="break-words text-sm font-semibold leading-snug">{i.title}</p>
+                            {reasons[i.id] && <p className="mt-0.5 text-xs text-muted">{reasons[i.id]}</p>}
+                          </div>
+                          {!loose && (
+                            <button type="button" disabled={saving} onClick={() => void apply([i])} aria-label={`Accept batch for ${i.title}`}
+                              className="shrink-0 rounded-[var(--radius-control)] px-2.5 py-1 text-[11px] font-bold hover:opacity-85 disabled:opacity-50" style={{ background: tint(g.color, "1F"), color: ink(g.color) }}>
+                              Accept
+                            </button>
+                          )}
+                        </div>
+                        <label className="flex items-center gap-2 text-xs">
+                          <span className="shrink-0 text-muted">Move to</span>
+                          <select value={pickFor(i)} onChange={(e) => setChoice((c) => ({ ...c, [i.id]: e.target.value }))} aria-label={`Batch for ${i.title}`}
+                            className="h-8 min-w-0 flex-1 rounded-[var(--radius-control)] border border-line bg-white px-2 text-xs font-semibold text-navy">
+                            {options}
+                          </select>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
-            ))}
+              );
+            })}
           </>)}
         </div>
         {left.length > 0 && (
@@ -196,6 +225,7 @@ export function BatchAssistantDrawer({ unbatched, batches, onClose }: { unbatche
               className={`h-10 w-full rounded-[var(--radius-control)] bg-primary text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50 ${saving ? HELM_BUSY : ""}`}>
               Apply all ({ready.length})
             </button>
+            <p className="mt-1.5 text-center text-[11px] text-muted">New batches are only saved when you accept a group or apply.</p>
           </footer>
         )}
       </div>
