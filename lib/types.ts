@@ -37,6 +37,12 @@ export type Item = {
   must: boolean;
   /** On the project's Maybe shelf: kept, but out of the plan's order. */
   maybe?: boolean;
+  /** Captured as an idea on a project, not yet called Must or Maybe (0053); off every task list. */
+  idea?: boolean;
+  /** His words before the idea was sharpened into an action. */
+  idea_from?: string | null;
+  /** The action's details from Sharpen (0053). */
+  spec?: ActionSpec;
   /** Place within its chunk in the project's order of operations (1, 2, ...); null until sequenced. */
   seq?: number | null;
   /** The action (same project) that has to be done first. */
@@ -165,6 +171,30 @@ export type ChunkOrder = {
 };
 
 export type PartKind = "practice" | "milestone" | "rhythm" | "open";
+
+/** What kind of action an idea became: done once, done again and again, finished in pieces, or time with a person. */
+export type ActionKind = "once" | "practice" | "milestone" | "rhythm";
+
+/**
+ * A sharpened action's details, beyond what Item already holds (repeat/repeat_days = how often, est_min = how
+ * long). Empty fields with an ask are questions for him ("Needs your answer"), never guesses.
+ */
+export type ActionSpec = {
+  kind?: ActionKind;
+  /** "HH:MM": the time of day it happens; becomes the task's due_time once it has a date. */
+  at?: string;
+  cue?: string;
+  target_days?: number;
+  smallest?: string;
+  if_slips?: string;
+  done_when?: string;
+  then_next?: string;
+  how_often?: string;
+  for_what?: string;
+  first_move?: string;
+  discipline_id?: string;
+  asks?: PartAsk[];
+};
 export type PartAsk = { field: string; question: string; options: string[] };
 
 export type BriefAnswer = { q: string; a: string };

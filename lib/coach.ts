@@ -36,7 +36,7 @@ export async function loadOwnReport(projectId: string): Promise<ReportProject | 
   const [{ data: p }, { data: goals }, { data: items }, { data: done }] = await Promise.all([
     db.from("projects").select("id,title,purpose,status,start_date,finish_date,created_at,areas(name)").eq("id", projectId).maybeSingle(),
     db.from("goals").select("id,goal,start_date,weekly_target").eq("project_id", projectId).limit(1),
-    db.from("items").select("id,title,chunk,milestone_id,due_date,due_window,done_at").eq("project_id", projectId).order("created_at"),
+    db.from("items").select("id,title,chunk,milestone_id,due_date,due_window,done_at").eq("project_id", projectId).eq("idea", false).order("created_at"),
     db.from("item_completions").select("completed_at,items(title)").eq("project_id", projectId).gte("completed_at", since).order("completed_at"),
   ]);
   if (!p) return null;

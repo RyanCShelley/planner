@@ -51,7 +51,7 @@ export default function RolePage() {
                 {st.parts > 0 ? (
                   <p className="mt-1 text-[13px] text-muted">{st.partsDone} of {st.parts} parts done{st.current ? ` · now on ${st.current.replace(/^Part \d+ of \d+ · /, "")}` : ""}</p>
                 ) : (
-                  <p className="mt-1 text-[13px] text-muted">Not broken down yet · <Link href={`/projects/${st.project.id}`} className="font-semibold text-primary hover:underline">Break it down</Link></p>
+                  <p className="mt-1 text-[13px] text-muted">Not grouped into parts yet · <Link href={`/projects/${st.project.id}`} className="font-semibold text-primary hover:underline">Plan it</Link></p>
                 )}
                 {st.next && <p className="text-[13px] text-muted">Next action: <span className="text-navy">{st.next.title}</span></p>}
               </div>

@@ -60,7 +60,7 @@ test("a task saved with an area is left alone", async ({ page, context }) => {
   const { project } = await makeProject(context, uid("Garage"), {}, "Family");
 
   await page.goto(`/projects/${project.id}`);
-  await projectStep(page, "Actions");
+  await projectStep(page, "Schedule");
   const title = uid("Sweep the floor");
   const box = page.getByLabel(/Add an action/i).first();
   await box.fill(title);
