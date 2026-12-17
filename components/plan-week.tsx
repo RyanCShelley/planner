@@ -167,7 +167,7 @@ function NotConnected() {
   return (
     <div className={card}>
       <p className="text-sm text-[var(--navy)]">Connect Teamwork to see your commitments here and send work tasks there.</p>
-      <Link href="/settings#teamwork" className="mt-2 inline-flex text-sm font-semibold text-[var(--primary)]">Settings › Teamwork</Link>
+      <Link href="/settings#teamwork" className="mt-2 inline-flex text-sm font-semibold text-[var(--primary)]">Settings › Connections</Link>
     </div>
   );
 }
