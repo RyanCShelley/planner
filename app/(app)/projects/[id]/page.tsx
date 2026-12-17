@@ -7,6 +7,7 @@ import { db, mutate, useAreas, useGoals, useItems, useMilestones, useProjects } 
 import { EditText } from "@/components/plan-ui";
 import { RoleSelect } from "@/components/role-ui";
 import { CoachShareDialog } from "@/components/coach-share";
+import { PlanView } from "@/components/plan-view";
 import { GroupStep, IdeasStep, ScheduleStep, SharpenStep, Stepper, firstStep, isMust, stepsDone, type Step } from "@/components/project-plan";
 import { today } from "@/lib/dates";
 import type { Project } from "@/lib/types";
@@ -34,6 +35,8 @@ export default function ProjectPage() {
   const [details, setDetails] = useState(false);
   // Which plan step is open; null until the project loads, then the first step not done yet.
   const [step, setStep] = useState<Step | null>(null);
+  // "plan" = My plan (what, when, how); "steps" = the six steps. Null until the project loads.
+  const [view, setView] = useState<"plan" | "steps" | null>(null);
   const goTo = (s: Step) => {
     // "By when" is the date on the Result card: jump to it rather than open a panel.
     if (s === "when") return document.getElementById("project-by-when")?.focus();
@@ -63,7 +66,10 @@ export default function ProjectPage() {
   const done = project ? stepsDone(resultSet, project, projectItems) : null;
   const ready = !!project && !!goal && loadedId === project.id && !itemsLoading;
   useEffect(() => {
-    if (ready && done && step === null) setStep(firstStep(done));
+    if (!ready || !done || step !== null) return;
+    setStep(firstStep(done));
+    // Once every Must has a date, the project opens on My plan.
+    setView(done.schedule ? "plan" : "steps");
   }, [ready, done, step]);
 
   if (!project) {
@@ -162,8 +168,21 @@ export default function ProjectPage() {
         className="block w-full resize-none overflow-hidden bg-transparent text-[24px] font-semibold leading-tight tracking-tight text-[var(--navy)] outline-none md:text-[28px]"
       />
 
-      {step && done && <Stepper step={step} done={done} onStep={goTo} />}
+      {view === "plan" && goal && (
+        <PlanView project={project} result={goal.goal} items={projectItems} onEdit={() => { setStep("schedule"); setView("steps"); }} />
+      )}
 
+      {view === "steps" && step && done && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Stepper step={step} done={done} onStep={goTo} />
+          {done.schedule && (
+            <button type="button" onClick={() => setView("plan")}
+              className="min-h-9 rounded-lg bg-[var(--primary)] px-3 text-xs font-semibold text-white">See my plan →</button>
+          )}
+        </div>
+      )}
+
+      {view === "steps" && (<>
       {/* 1 + 2: Result and By when. Always on top: every step works toward it. */}
       <section aria-labelledby="rpm-result" className={rpmCard}>
         <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -215,6 +234,7 @@ export default function ProjectPage() {
       {step === "sharpen" && <SharpenStep key={`sharpen-${project.id}`} project={project} items={projectItems} onNext={() => goTo("group")} />}
       {step === "group" && <GroupStep key={`group-${project.id}`} project={project} items={projectItems} onNext={() => goTo("schedule")} />}
       {step === "schedule" && <ScheduleStep key={`schedule-${project.id}`} project={project} items={projectItems} milestones={milestones.filter((m) => m.goal_id === goal?.id)} result={goal?.goal ?? project.title} />}
+      </>)}
 
       <div className="border-t border-[var(--line)] pt-4 text-xs">
         {!deleting ? (

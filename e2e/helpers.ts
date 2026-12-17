@@ -56,6 +56,11 @@ export async function makeProject(context: BrowserContext, title: string, fields
 
 /** On a project page, open the Break it down step (Result, Parts, Order, Actions). */
 export async function projectStep(page: Page, step: "Result" | "Ideas" | "Sharpen" | "Group & order" | "Schedule") {
+  // A fully scheduled project opens on My plan; Edit plan goes back to the steps.
+  const nav = page.getByRole("navigation", { name: "Plan steps" });
+  const edit = page.getByRole("button", { name: "✎ Edit plan" });
+  await expect(nav.or(edit)).toBeVisible();
+  if (await edit.isVisible()) await edit.click();
   await page.getByRole("navigation", { name: "Plan steps" }).getByRole("button", { name: step, exact: true }).click();
 }
 
