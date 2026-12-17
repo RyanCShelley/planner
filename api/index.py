@@ -1429,10 +1429,18 @@ def parse_deck(raw: str, value_names: list[str]) -> dict:
 
 BATCH_ASSIGN_MAX = 60
 BATCH_ASSIGN_SYSTEM = (
-    "You sort a person's loose personal to-dos into the batches they already use (day-to-day groupings such as "
-    "Home & Errands, Family, Money & Admin, Personal Growth). Tasks and batches are numbered; use ONLY the batch "
-    "numbers given. Pick the batch where the task would naturally be done alongside the others. Give a reason of "
-    'at most 8 words. Answer with JSON only: {"items": [{"t": 1, "b": 2, "why": "..."}]}, one entry for every task number.'
+    "You help a person group their loose personal to-dos into batches: groups of tasks that share a context, "
+    "workstream or sitting, so they get done together. Tasks and the person's existing batches are numbered.\n"
+    "- Use an existing batch ONLY when the task genuinely belongs there (lights on the house -> a home batch; a "
+    "hockey game with friends -> a family batch). Never force a task into a broad batch that doesn't fit.\n"
+    "- When two or more tasks form a natural cluster or a distinct focus that no existing batch fits, propose a new "
+    "batch name (2-4 words, at most 40 characters, e.g. 'GameID Development', 'AI Development'). Use the exact same "
+    "name for every task in that cluster. A single task may get a new batch only when it clearly starts a lasting "
+    "focus (e.g. church software -> 'Spiritual Development').\n"
+    "- Leave a one-off that fits nowhere unbatched.\n"
+    "Give a reason of at most 8 words. Answer with JSON only: "
+    '{"items": [{"t": 1, "b": 2, "why": "..."}, {"t": 2, "new": "GameID Development", "why": "..."}, '
+    '{"t": 3, "why": "One-off"}]}, one entry for every task number.'
 )
 # Short numbers instead of UUIDs: 60 tasks x 2 UUIDs ran past the answer budget, the JSON got cut off and
 # Help me batch failed with "Helm couldn't batch these" (Dec 17). A cut-off answer still keeps its whole entries.
@@ -1443,8 +1451,9 @@ class BatchAssignAsk(BaseModel):
     ids: Annotated[list[UUID], Field(min_length=1, max_length=BATCH_ASSIGN_MAX)]
 
 
-def parse_batch_assign(raw: str, task_ids: list[str], batch_ids: list[str]) -> list[dict]:
-    """The model's numbered picks mapped back to ids: known tasks once each, real batches only."""
+def parse_batch_assign(raw: str, task_ids: list[str], batch_ids: list[str], batch_names: list[str] | None = None) -> list[dict]:
+    """The model's numbered picks mapped back to ids. Each known task once: an existing batch (suggestedBatchId),
+    a proposed new one (suggestedNewBatch, reusing an existing batch when the name matches one), or neither."""
     data = _json(raw)
     rows = data.get("items", []) if isinstance(data, dict) else None
     if not isinstance(rows, list):  # cut off or chatty: keep every complete {...} entry
@@ -1454,20 +1463,30 @@ def parse_batch_assign(raw: str, task_ids: list[str], batch_ids: list[str]) -> l
                 rows.append(json.loads(m))
             except json.JSONDecodeError:
                 pass
+    existing = {n.strip().lower(): i for n, i in zip(batch_names or [], batch_ids)}
     def pick(v, ids: list[str]):
         try:
             n = int(str(v).strip().lstrip("#"))
         except (TypeError, ValueError):
             return None
         return ids[n - 1] if 1 <= n <= len(ids) else None
-    out, seen = [], set()
+    out, seen, names = [], set(), {}
     for r in rows:
         if not isinstance(r, dict):
             continue
-        tid, bid = pick(r.get("t"), task_ids), pick(r.get("b"), batch_ids)
-        if tid and bid and tid not in seen:
-            seen.add(tid)
-            out.append({"taskId": tid, "suggestedBatchId": bid, "reason": _clean(r.get("why"), 80)})
+        tid = pick(r.get("t"), task_ids)
+        if not tid or tid in seen:
+            continue
+        seen.add(tid)
+        row = {"taskId": tid, "suggestedBatchId": None, "suggestedNewBatch": None, "reason": _clean(r.get("why"), 80)}
+        new = _clean(r.get("new"), 40)
+        if r.get("b") is not None and (bid := pick(r.get("b"), batch_ids)):
+            row["suggestedBatchId"] = bid
+        elif new and new.lower() in existing:
+            row["suggestedBatchId"] = existing[new.lower()]
+        elif new:
+            row["suggestedNewBatch"] = names.setdefault(new.lower(), new)  # one spelling per cluster
+        out.append(row)
     return out
 
 
@@ -1487,7 +1506,7 @@ def ai_batch_assign(payload: BatchAssignAsk, token: str = Depends(ai_token)) -> 
     task_lines = "\n".join(f"{n}. {_clean(i['title'], 200)}" for n, i in enumerate(items, 1))
     raw = _call_llm("triage", system=with_guidance(BATCH_ASSIGN_SYSTEM, guidance),
                     user_content=f"Batches:\n{batch_lines}\n\nTasks:\n{task_lines}", max_tokens=3000, timeout=50)
-    out = parse_batch_assign(raw, [i["id"] for i in items], [x["id"] for x in batches])
+    out = parse_batch_assign(raw, [i["id"] for i in items], [x["id"] for x in batches], [x["name"] for x in batches])
     if not out:
         logger.warning("Batch-assign answer unusable: %s", raw[:300])
         raise HTTPException(502, "Helm couldn't batch these. Try again.")

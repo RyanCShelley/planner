@@ -28,6 +28,14 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
   await add(outline, { project_id: book.id, due_date: shiftDays(t, -1) });
   const [churchRow] = await add(church, { due_date: t });
   const [filtersRow] = await add(filters);
+  const deer = `Deer recognition model ${suffix}`;
+  const gameid = `GameID updates ${suffix}`;
+  const oneoff = `Return library book ${suffix}`;
+  const [deerRow] = await add(deer);
+  const [gameRow] = await add(gameid);
+  const [oneoffRow] = await add(oneoff);
+  // Its own tag, not the run suffix: the Add task hint scores words shared with batch names.
+  const newBatch = `GameID Development q${Math.random().toString(36).slice(2, 8)}`;
 
   try {
     await page.goto("/actions");
@@ -47,7 +55,7 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
       // iPhone: 2x2 summary, the top 3, then "Also today" with each task's batch.
       const show = page.getByRole("group", { name: "Show" });
       await expect(show.getByRole("button", { name: /Today\s*5/ })).toHaveAttribute("aria-pressed", "true");
-      await expect(show.getByRole("button", { name: /Unbatched\s*2/ })).toBeVisible();
+      await expect(show.getByRole("button", { name: /Unbatched\s*5/ })).toBeVisible();
       await expect(page.getByText("Also today", { exact: true })).toBeVisible();
       await expect(page.getByText(lights, { exact: true })).toBeVisible();
       await shot(page, info.project.name, "1-today");
@@ -85,20 +93,45 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
       await expect(page.getByRole("button", { name: /Sort by: Due date/ })).toBeVisible();
     }
 
-    // Help me batch: Helm suggests, he changes one, Apply all saves them.
+    // Help me batch: Helm groups by shared context. Existing batch only when it fits, a NEW batch for a cluster
+    // (GameID), a one-off left unbatched. The drawer shows groups under batch headers; nothing saves until Accept.
     await page.route("**/api/ai/batch-assign", (route) => route.fulfill({ json: { suggestions: [
-      { taskId: churchRow.id, suggestedBatchId: batch("Money & Admin"), reason: "Church admin" },
-      { taskId: filtersRow.id, suggestedBatchId: batch("Home & Errands"), reason: "Household supply" },
+      { taskId: churchRow.id, suggestedBatchId: batch("Money & Admin"), suggestedNewBatch: null, reason: "Church admin" },
+      { taskId: filtersRow.id, suggestedBatchId: batch("Home & Errands"), suggestedNewBatch: null, reason: "Household supply" },
+      { taskId: deerRow.id, suggestedBatchId: null, suggestedNewBatch: newBatch, reason: "GameID app work" },
+      { taskId: gameRow.id, suggestedBatchId: null, suggestedNewBatch: newBatch, reason: "GameID app work" },
+      { taskId: oneoffRow.id, suggestedBatchId: null, suggestedNewBatch: null, reason: "One-off errand" },
     ] } }));
     await page.getByRole("button", { name: /Help me batch|^Batch/ }).first().click();
     const drawer = page.getByRole("dialog", { name: "Help me batch" });
-    await expect(drawer.getByText("Household supply")).toBeVisible();
+    const cluster = drawer.getByRole("region", { name: newBatch });
+    await expect(cluster.getByText("New", { exact: true })).toBeVisible();
+    await expect(cluster.getByText(deer, { exact: true })).toBeVisible();
+    await expect(cluster.getByText(gameid, { exact: true })).toBeVisible();
+    await expect(drawer.getByRole("region", { name: "Unbatched" }).getByText(oneoff, { exact: true })).toBeVisible();
+    // Advisory: no batch row exists yet.
+    expect(await call(`task_batches?name=eq.${encodeURIComponent(newBatch)}&select=id`)).toHaveLength(0);
+    // Changing a pick moves the task to that group live.
     await drawer.getByRole("combobox", { name: `Batch for ${church}` }).selectOption({ label: "Family (Husband · Father)" });
+    await expect(drawer.getByRole("region", { name: "Family" }).getByText(church, { exact: true })).toBeVisible();
     await shot(page, info.project.name, "3-help-me-batch");
+    // Accept the new group: the batch is created once and both tasks join it.
+    await cluster.getByRole("button", { name: `Accept group ${newBatch}` }).click();
+    await expect.poll(async () => (await call(`task_batches?name=eq.${encodeURIComponent(newBatch)}&select=id`)).length).toBe(1);
+    const [made] = await call<{ id: string }>(`task_batches?name=eq.${encodeURIComponent(newBatch)}&select=id`);
+    await expect.poll(async () => (await call<{ batch_id: string }>(`items?id=in.(${deerRow.id},${gameRow.id})&select=batch_id`)).map((r) => r.batch_id)).toEqual([made.id, made.id]);
     await drawer.getByRole("button", { name: "Apply all (2)" }).click();
     await expect(drawer).toHaveCount(0);
     await expect.poll(async () => (await call<{ batch_id: string }>(`items?id=eq.${churchRow.id}&select=batch_id`))[0].batch_id).toBe(batch("Family"));
     await expect.poll(async () => (await call<{ batch_id: string }>(`items?id=eq.${filtersRow.id}&select=batch_id`))[0].batch_id).toBe(batch("Home & Errands"));
+    expect((await call<{ batch_id: string | null }>(`items?id=eq.${oneoffRow.id}&select=batch_id`))[0].batch_id).toBeNull();
+    // The new batch shows on the Tasks page under its own header.
+    if (!mobile) {
+      await page.goto("/actions?show=all");
+      await expect(page.getByRole("region", { name: newBatch })).toBeVisible();
+    }
+    // Out of the way of the Add task hint below (it matches on shared words, and these share the run suffix).
+    await call(`items?id=in.(${deerRow.id},${gameRow.id},${oneoffRow.id})`, {}, "DELETE");
 
     // Add task: Helm hints the batch from where similar tasks sit.
     await page.getByRole("button", { name: "Add task" }).click();
@@ -130,6 +163,7 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
   } finally {
     await call(`items?title=like.*${suffix}*`, {}, "DELETE");
     await call(`projects?id=eq.${book.id}`, {}, "DELETE");
+    await call(`task_batches?name=eq.${encodeURIComponent(newBatch)}`, {}, "DELETE");
   }
 });
 
