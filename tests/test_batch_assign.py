@@ -1,34 +1,51 @@
 from api.index import parse_batch_assign
 
-TASKS = ["t1", "t2", "t3"]
+TASKS = ["t1", "t2", "t3", "t4"]
 BATCHES = ["b-home", "b-money"]
+NAMES = ["Home & Errands", "Money & Admin"]
 
 
-def test_maps_numbers_back_to_ids_once_each():
+def run(raw):
+    return parse_batch_assign(raw, TASKS, BATCHES, NAMES)
+
+
+def test_existing_new_and_unbatched():
     raw = '''```json
 {"items": [
   {"t": 1, "b": 1, "why": "Household supply"},
   {"t": 1, "b": 2, "why": "dup"},
-  {"t": "2", "b": "2", "why": "  Personal   finance "}
+  {"t": "2", "new": "GameID Development", "why": "  Same   app "},
+  {"t": 3, "new": "gameid development", "why": "Same app"},
+  {"t": 4, "why": "One-off"}
 ]}
 ```'''
-    assert parse_batch_assign(raw, TASKS, BATCHES) == [
-        {"taskId": "t1", "suggestedBatchId": "b-home", "reason": "Household supply"},
-        {"taskId": "t2", "suggestedBatchId": "b-money", "reason": "Personal finance"},
+    assert run(raw) == [
+        {"taskId": "t1", "suggestedBatchId": "b-home", "suggestedNewBatch": None, "reason": "Household supply"},
+        {"taskId": "t2", "suggestedBatchId": None, "suggestedNewBatch": "GameID Development", "reason": "Same app"},
+        {"taskId": "t3", "suggestedBatchId": None, "suggestedNewBatch": "GameID Development", "reason": "Same app"},
+        {"taskId": "t4", "suggestedBatchId": None, "suggestedNewBatch": None, "reason": "One-off"},
     ]
 
 
-def test_drops_out_of_range_and_made_up_batches():
-    raw = '{"items": [{"t": 9, "b": 1}, {"t": 3, "b": "Hobbies"}, {"t": 0, "b": 1}, "junk"]}'
-    assert parse_batch_assign(raw, TASKS, BATCHES) == []
+def test_new_name_matching_an_existing_batch_uses_it():
+    assert run('{"items": [{"t": 1, "new": "home & errands"}]}')[0]["suggestedBatchId"] == "b-home"
+
+
+def test_new_names_are_capped_at_40():
+    out = run('{"items": [{"t": 1, "new": "' + "x" * 60 + '"}]}')
+    assert len(out[0]["suggestedNewBatch"]) == 40
+
+
+def test_out_of_range_tasks_dropped_bad_batch_left_unbatched():
+    out = run('{"items": [{"t": 9, "b": 1}, {"t": 0, "b": 1}, {"t": 3, "b": "Hobbies"}, "junk"]}')
+    assert out == [{"taskId": "t3", "suggestedBatchId": None, "suggestedNewBatch": None, "reason": ""}]
 
 
 def test_cut_off_answer_keeps_whole_entries():
-    # The Dec 17 failure: the answer ran out mid-JSON. Whole entries still count.
-    raw = '{"items": [{"t": 1, "b": 1, "why": "Home"}, {"t": 2, "b": 2, "why": "Money"}, {"t": 3, "b": 1, "wh'
-    assert [s["taskId"] for s in parse_batch_assign(raw, TASKS, BATCHES)] == ["t1", "t2"]
+    raw = '{"items": [{"t": 1, "b": 1, "why": "Home"}, {"t": 2, "new": "AI Development", "why": "AI"}, {"t": 3, "b": 1, "wh'
+    assert [s["taskId"] for s in run(raw)] == ["t1", "t2"]
 
 
 def test_unusable_answer_suggests_nothing():
-    assert parse_batch_assign("sorry", TASKS, BATCHES) == []
-    assert parse_batch_assign('["b-home"]', TASKS, BATCHES) == []
+    assert run("sorry") == []
+    assert run('["b-home"]') == []

@@ -18,7 +18,7 @@ async function groupingWaiting(page: Page, context: BrowserContext) {
   await call("items", [{ title: uid("Renew passport") }, { title: uid("Call the bank") }]);
   await page.goto("/review?step=7");
   await page.getByRole("button", { name: "Help me batch" }).click();
-  const busy = page.getByRole("dialog", { name: "Help me batch" }).getByText(/Helm is batching/);
+  const busy = page.getByRole("dialog", { name: "Help me batch" }).getByText(/Helm is grouping/);
   await expect(busy).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Help me batch" }).locator("[data-helm-working]")).toHaveCount(1);
   return busy;
