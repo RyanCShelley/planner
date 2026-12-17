@@ -63,7 +63,8 @@ export function useAreaRoles() {
   return { roles: rows ?? [], loading: rows === null, reload };
 }
 
-export type ItemFilter = { inbox?: boolean; areaId?: string; goalId?: string; open?: boolean };
+/** `ideas`: include project ideas not yet called Must or Maybe (only the project page wants them). */
+export type ItemFilter = { inbox?: boolean; areaId?: string; goalId?: string; open?: boolean; ideas?: boolean };
 
 export function useBlocks(from: string, to: string) {
   const { rows, reload } = useTable<Block>(
@@ -80,12 +81,13 @@ export function useItems(f: ItemFilter = {}) {
     () => {
       let q = db().from("items").select("*").order("created_at", { ascending: true });
       if (f.open !== false) q = q.is("done_at", null);
+      if (!f.ideas) q = q.eq("idea", false);
       if (f.inbox) q = q.is("due_date", null).is("block_id", null).eq("someday", false).is("project_id", null);
       if (f.areaId) q = q.eq("area_id", f.areaId);
       if (f.goalId) q = q.eq("goal_id", f.goalId);
       return q;
     },
-    [f.inbox, f.areaId, f.goalId, f.open],
+    [f.inbox, f.areaId, f.goalId, f.open, f.ideas],
   );
   const hidden = usePendingDeletes();
   const items = useMemo(() => (rows ?? []).filter((item) => !hidden.has(item.id)), [rows, hidden]);

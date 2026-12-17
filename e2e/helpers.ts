@@ -55,8 +55,8 @@ export async function makeProject(context: BrowserContext, title: string, fields
 }
 
 /** On a project page, open the Break it down step (Result, Parts, Order, Actions). */
-export async function projectStep(page: Page, step: "Result" | "Parts" | "Order" | "Actions") {
-  await page.getByRole("navigation", { name: "Break it down" }).getByRole("button", { name: new RegExp(`${step}$`) }).click();
+export async function projectStep(page: Page, step: "Result" | "Ideas" | "Sharpen" | "Group & order" | "Schedule") {
+  await page.getByRole("navigation", { name: "Plan steps" }).getByRole("button", { name: step, exact: true }).click();
 }
 
 /** Tasks page (2026-12-16): + Add task opens a small dialog; Enter saves (When follows the view, e.g. Today). */

@@ -3,14 +3,13 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { db, mutate, useAreas, useGoals, useItems, useProjects } from "@/lib/data";
+import { db, mutate, useAreas, useGoals, useItems, useMilestones, useProjects } from "@/lib/data";
 import { EditText } from "@/components/plan-ui";
 import { RoleSelect } from "@/components/role-ui";
-import { AddProjectAction } from "@/components/add-project-action";
-import { ProjectActionGroups } from "@/components/project-actions";
 import { CoachShareDialog } from "@/components/coach-share";
-import { Measures, OrderStep, PartsStep, ResultHelp, Stepper, firstStep, stepsDone, type Step } from "@/components/break-it-down";
-import type { ChunkOrder, Project } from "@/lib/types";
+import { GroupStep, IdeasStep, ScheduleStep, SharpenStep, Stepper, firstStep, isMust, stepsDone, type Step } from "@/components/project-plan";
+import { today } from "@/lib/dates";
+import type { Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
 
 export default function ProjectPage() {
@@ -19,7 +18,8 @@ export default function ProjectPage() {
   const { areas } = useAreas();
   const { projects, loading } = useProjects();
   const { goals } = useGoals();
-  const { items: allItems } = useItems({ open: false });
+  const { items: allItems, loading: itemsLoading } = useItems({ open: false, ideas: true });
+  const { milestones } = useMilestones();
 
   const project = projects.find((x) => x.id === id);
   // Every project has exactly one goal (made with the project); it is what the Goal box edits.
@@ -32,11 +32,13 @@ export default function ProjectPage() {
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const [details, setDetails] = useState(false);
-  // Which Break it down step is open; null until the project loads, then the first step not done yet.
+  // Which plan step is open; null until the project loads, then the first step not done yet.
   const [step, setStep] = useState<Step | null>(null);
-  // Parts just saved in step 2, used by step 3 until the project reloads with them.
-  const [justSaved, setJustSaved] = useState<ChunkOrder[] | null>(null);
-  const goTo = (s: Step) => { setJustSaved(null); setStep(s); };
+  const goTo = (s: Step) => {
+    // "By when" is the date on the Result card: jump to it rather than open a panel.
+    if (s === "when") return document.getElementById("project-by-when")?.focus();
+    setStep(s);
+  };
 
   useEffect(() => {
     if (!project) return;
@@ -51,13 +53,15 @@ export default function ProjectPage() {
   });
 
   const projectItems = useMemo(() => allItems.filter((i) => i.project_id === id), [allItems, id]);
-  const doneCount = projectItems.filter((i) => i.done_at).length;
-  const totalCount = projectItems.length;
+  // Progress counts the Musts: ideas aren't decided and Maybes aren't needed for the result.
+  const musts = projectItems.filter(isMust);
+  const doneCount = musts.filter((i) => i.done_at).length;
+  const totalCount = musts.length;
   const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
   // The result counts as written once it says more than the project title it starts as.
   const resultSet = !!goal && !!goal.goal.trim() && goal.goal.trim() !== project?.title.trim();
   const done = project ? stepsDone(resultSet, project, projectItems) : null;
-  const ready = !!project && !!goal && loadedId === project.id;
+  const ready = !!project && !!goal && loadedId === project.id && !itemsLoading;
   useEffect(() => {
     if (ready && done && step === null) setStep(firstStep(done));
   }, [ready, done, step]);
@@ -114,19 +118,12 @@ export default function ProjectPage() {
             Details {details ? "▴" : "▾"}
           </button>
           <div className={`${details ? "flex" : "hidden"} w-full flex-wrap items-center gap-2 md:flex md:w-auto`}>
+            <span className="text-[var(--muted)]">Started</span>
             <input
               type="date"
               aria-label="Start date"
               value={project.start_date ?? ""}
               onChange={(e) => update({ start_date: e.target.value || null })}
-              className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-[var(--navy)] outline-none"
-            />
-            <span className="text-[var(--muted)]">→</span>
-            <input
-              type="date"
-              aria-label="Finish date"
-              value={project.finish_date ?? ""}
-              onChange={(e) => update({ finish_date: e.target.value || null })}
               className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-[var(--navy)] outline-none"
             />
             <select
@@ -167,12 +164,12 @@ export default function ProjectPage() {
 
       {step && done && <Stepper step={step} done={done} onStep={goTo} />}
 
-      {/* R: Result (define done). The project's goal, with progress. Always on top: every step works toward it. */}
+      {/* 1 + 2: Result and By when. Always on top: every step works toward it. */}
       <section aria-labelledby="rpm-result" className={rpmCard}>
         <div className="mb-2 flex flex-wrap items-center gap-2">
-          <span className={rpmDot}>R</span>
+          <span className={rpmDot}>1</span>
           <h2 id="rpm-result" className={rpmLabel}>Result</h2>
-          <span className="text-xs text-[var(--muted)]">· Define done: what is true when this is finished?</span>
+          <span className="text-xs text-[var(--muted)]">· What does it look like when you&apos;ve got it?</span>
         </div>
         {goal && (
           <EditText
@@ -180,61 +177,44 @@ export default function ProjectPage() {
             value={goal.goal}
             onSave={(v) => v.trim() && v.trim() !== goal.goal && void updateGoal({ goal: v.trim() })}
             label="Project goal"
-            placeholder="What is true when this is done?"
+            placeholder="What does it look like when you've got it?"
             wrap
             className="w-full bg-transparent text-lg font-semibold leading-7 tracking-tight text-[var(--navy)] outline-none md:text-xl"
           />
         )}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className={rpmDot}>2</span>
+          <label htmlFor="project-by-when" className={rpmLabel}>By when</label>
+          <input id="project-by-when" type="date" value={project.finish_date ?? ""} onChange={(e) => update({ finish_date: e.target.value || null })}
+            className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-sm font-semibold text-[var(--navy)] outline-none focus:border-[var(--primary)]" />
+          {weeksLeft(project.finish_date) && <span className="rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--navy)]">{weeksLeft(project.finish_date)}</span>}
+          {!project.finish_date && <span className="text-xs text-[var(--muted)]">When do you believe you&apos;ll reach it?</span>}
+        </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <div className="h-2 min-w-40 flex-1 overflow-hidden rounded-full bg-[var(--primary-soft)]">
             <div className="h-full rounded-full bg-[var(--primary)] transition-all duration-300" style={{ width: `${pct}%` }} />
           </div>
-          <span className="text-xs font-semibold text-[var(--primary)]">{doneCount} of {totalCount} actions done ({pct}%)</span>
+          <span className="text-xs font-semibold text-[var(--primary)]">{doneCount} of {totalCount} musts done ({pct}%)</span>
           {goal && (
             <RoleSelect areaId={project.area_id} value={goal.role_id} onChange={(role_id) => void updateGoal({ role_id })}
               className="rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs text-[var(--navy)] outline-none" />
           )}
         </div>
-        <Measures project={project} editable={step === "result"} />
       </section>
 
-      {step === "result" && goal && (
-        <ResultHelp key={`help-${project.id}`} project={project} result={goal.goal} onUseResult={(text) => updateGoal({ goal: text })} />
-      )}
       {step === "result" && (
         <section aria-label="Next step" className={`${rpmCard} flex flex-wrap items-center justify-between gap-3`}>
           <p className="text-sm text-[var(--muted)]">
-            {resultSet ? "Result written. Next, break it into the main pieces it takes to get there." : "Write the result above in one line: what is true when this project is done?"}
+            {resultSet ? "Result written. Set a by-when date above, then capture ideas for how to get there." : "Write the result above: what does it look like when you've got it?"}
           </p>
-          <button type="button" onClick={() => goTo("parts")} disabled={!resultSet}
-            className="min-h-9 rounded-lg bg-[var(--primary)] px-3 text-xs font-semibold text-white disabled:opacity-40">Next: break it into parts →</button>
+          <button type="button" onClick={() => goTo("ideas")} disabled={!resultSet}
+            className="min-h-9 rounded-lg bg-[var(--primary)] px-3 text-xs font-semibold text-white disabled:opacity-40">Next: capture ideas →</button>
         </section>
       )}
-      {step === "parts" && (
-        <PartsStep key={`parts-${project.id}`} project={project} items={projectItems} result={goal?.goal ?? project.title} onNext={(saved) => { setJustSaved(saved); setStep("order"); }} />
-      )}
-      {step === "order" && (
-        <OrderStep key={`order-${project.id}`} project={justSaved ? { ...project, chunk_order: justSaved } : project}
-          items={projectItems} onNext={() => goTo("actions")} onBack={() => goTo("parts")} />
-      )}
-      {step === "actions" && (
-        <section aria-labelledby="rpm-plan" className={rpmCard}>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className={rpmDot}>4</span>
-              <h2 id="rpm-plan" className={rpmLabel}>Plan the actions ({totalCount})</h2>
-              <span className="text-xs text-[var(--muted)]">· Parts in order</span>
-            </div>
-            <button type="button" onClick={() => goTo("order")} className="min-h-8 text-xs font-semibold text-[var(--primary)]">Edit parts or order</button>
-          </div>
-          {projectItems.length === 0 && !(project.chunk_order ?? []).length ? (
-            <p className="text-xs text-[var(--muted)]">No actions yet. Add one below, or break the result into parts first.</p>
-          ) : (
-            <ProjectActionGroups project={project} items={projectItems} milestones={[]} />
-          )}
-          <AddProjectAction project={project} />
-        </section>
-      )}
+      {step === "ideas" && <IdeasStep key={`ideas-${project.id}`} project={project} items={projectItems} onNext={() => goTo("sharpen")} />}
+      {step === "sharpen" && <SharpenStep key={`sharpen-${project.id}`} project={project} items={projectItems} onNext={() => goTo("group")} />}
+      {step === "group" && <GroupStep key={`group-${project.id}`} project={project} items={projectItems} onNext={() => goTo("schedule")} />}
+      {step === "schedule" && <ScheduleStep key={`schedule-${project.id}`} project={project} items={projectItems} milestones={milestones.filter((m) => m.goal_id === goal?.id)} result={goal?.goal ?? project.title} />}
 
       <div className="border-t border-[var(--line)] pt-4 text-xs">
         {!deleting ? (
@@ -254,6 +234,16 @@ export default function ProjectPage() {
       </div>
     </div>
   );
+}
+
+/** "10 weeks from today", "3 days from today", "2 weeks ago". */
+function weeksLeft(by: string | null) {
+  if (!by) return null;
+  const days = Math.round((new Date(`${by}T12:00:00`).getTime() - new Date(`${today()}T12:00:00`).getTime()) / 86400000);
+  if (days === 0) return "Today";
+  const n = Math.abs(days) >= 14 ? Math.round(Math.abs(days) / 7) : Math.abs(days);
+  const unit = Math.abs(days) >= 14 ? "week" : "day";
+  return `${n} ${unit}${n === 1 ? "" : "s"} ${days > 0 ? "from today" : "ago"}`;
 }
 
 const rpmCard = "rounded-xl border border-[var(--line)] bg-white p-4 md:p-5";

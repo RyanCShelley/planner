@@ -14,8 +14,8 @@ test("edit project actions and their chunks", async ({ page, context }, info) =>
     { title: staging, chunk: "Build", project_id: project.id, area_id: project.area_id },
   ]);
   await page.goto(`/projects/${project.id}`);
-  await projectStep(page, "Actions");
-  const actions = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Plan the actions/ }) });
+  await projectStep(page, "Schedule");
+  const actions = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Schedule the musts/ }) });
   await expect(actions.getByRole("heading", { name: "Build" })).toBeVisible();
 
   // Click a title and edit it in place.
@@ -76,7 +76,7 @@ test("edit project actions and their chunks", async ({ page, context }, info) =>
   const spare = uid("Spare action");
   await call("items", { title: spare, chunk: "Docs", project_id: project.id, area_id: project.area_id });
   await page.reload();
-  await projectStep(page, "Actions");
+  await projectStep(page, "Schedule");
   await actions.getByRole("button", { name: `More for ${spare}` }).click();
   await page.getByRole("menuitem", { name: "Delete action" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();

@@ -1,7 +1,7 @@
 "use client";
 
 import { db, showError } from "./data";
-import type { ChunkOrder, PartAsk, PartKind } from "./types";
+import type { ActionKind, ActionSpec, Repeat } from "./types";
 
 export async function authHeaders(): Promise<HeadersInit> {
   const { data } = await db().auth.getSession();
@@ -197,8 +197,8 @@ export async function connectTeamwork(site: string, apiKey: string): Promise<{ s
 }
 
 
-// --- Break it down (project page): Helm interviews, drafts parts, orders them, suggests actions. Nothing is saved
-// by these calls; the page saves what Ryan keeps.
+// --- Result-first projects (project page): Helm finds ideas, sharpens them into actions, groups and orders them,
+// suggests actions for a part. Nothing is saved by these calls; the page saves what Ryan keeps.
 
 async function projectAi<T>(path: string, body: object, fallback: string): Promise<T> {
   const res = await fetch(`/api/ai/project/${path}`, {
@@ -215,28 +215,37 @@ async function projectAi<T>(path: string, body: object, fallback: string): Promi
   return (await res.json()) as T;
 }
 
-/** A typed part as Helm drafts it (see clean_part in api/index.py). */
-export type PartDraft = Omit<ChunkOrder, "waits_on" | "discipline_id"> & { name: string; kind: PartKind; suggested: string[]; asks: PartAsk[] };
-export type Dropped = { name: string; why: string };
-export type Sharpened = { result: string; measures: string[]; asks: string[] };
-export type PartOrder = { name: string; why: string; waits_on: string[] };
 export type ActionDraft = { title: string; est_min: number | null };
 
-export const interviewProject = (projectId: string) =>
-  projectAi<{ questions: string[] }>("interview", { project_id: projectId }, "Helm couldn't come up with questions.").then((r) => r.questions);
+/** An idea Helm found for the result, from a web search where one ran: what worked for others, with its source. */
+export type IdeaSuggestion = { title: string; why: string; source_title: string | null; source_url: string | null };
 
-export const draftParts = (projectId: string, answers: { q: string; a: string }[]) =>
-  projectAi<{ parts: PartDraft[]; dropped: Dropped[] }>("parts", { project_id: projectId, answers }, "Helm couldn't draft parts.");
+/** An idea rewritten as an action (see clean_action in api/index.py). Slots it couldn't know come back as asks. */
+export type SharpenDraft = {
+  id: string;
+  title: string;
+  kind: ActionKind;
+  repeat: Repeat;
+  repeat_days: number[] | null;
+  at: string | null;
+  minutes: number | null;
+  spec: ActionSpec;
+  suggest: "must" | "maybe";
+};
 
-export const sharpenResult = (projectId: string) =>
-  projectAi<Sharpened>("sharpen", { project_id: projectId }, "Helm couldn't sharpen the result.");
+export type GroupDraft = { name: string; why: string; ids: string[] };
 
-/** One vague ("open") part made concrete from his answer: 1 or 2 typed parts. */
-export const refinePart = (projectId: string, name: string, answer: string) =>
-  projectAi<{ parts: PartDraft[] }>("part", { project_id: projectId, name, answer }, "Helm couldn't turn that into a part.").then((r) => r.parts);
+/** Ideas for reaching the project's result, from a web search of what has worked for others. Nothing is saved. */
+export const findIdeas = (projectId: string) =>
+  projectAi<{ ideas: IdeaSuggestion[]; searched: boolean }>("ideas", { project_id: projectId }, "Helm couldn't find ideas.");
 
-export const orderParts = (projectId: string) =>
-  projectAi<{ note: string; parts: PartOrder[] }>("order", { project_id: projectId }, "Helm couldn't order the parts.");
+/** Helm's rewrite of the given ideas as actions he can do. Nothing is saved. */
+export const sharpenIdeas = (projectId: string, ids: string[]) =>
+  projectAi<{ actions: SharpenDraft[] }>("sharpen-ideas", { project_id: projectId, ids }, "Helm couldn't sharpen these.").then((r) => r.actions);
+
+/** Groups (the project's parts) for its Musts and Maybes, in the order to do them. Nothing is saved. */
+export const groupIdeas = (projectId: string) =>
+  projectAi<{ note: string; groups: GroupDraft[] }>("group", { project_id: projectId }, "Helm couldn't group these.");
 
 export const suggestPartActions = (projectId: string, part: string) =>
   projectAi<{ actions: ActionDraft[] }>("actions", { project_id: projectId, part }, "Helm couldn't suggest actions.").then((r) => r.actions);

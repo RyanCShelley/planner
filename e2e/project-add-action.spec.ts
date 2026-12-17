@@ -6,8 +6,7 @@ test("add a single action to a project, with and without a date", async ({ page,
   const projectName = uid("Launch the podcast");
   const { call, project, goal } = await makeProject(context, projectName);
   await page.goto(`/projects/${project.id}`);
-  await projectStep(page, "Actions");
-  await expect(page.getByText("No actions yet. Add one below")).toBeVisible();
+  await projectStep(page, "Schedule");
 
   // Undated: Enter saves it.
   const plain = uid("Email the guest list");
@@ -16,9 +15,8 @@ test("add a single action to a project, with and without a date", async ({ page,
   const first = page.waitForResponse((r) => r.url().includes("/rest/v1/items") && r.request().method() === "POST");
   await input.press("Enter");
   expect((await first).ok()).toBe(true);
-  await expect(page.getByText(plain, { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: `Title of ${plain}` })).toBeVisible();
   await expect(input).toHaveValue("");
-  await expect(page.getByRole("heading", { name: "Plan the actions (1)" })).toBeVisible();
 
   // Dated through the schedule picker: Tomorrow.
   const dated = uid("Book the studio");
@@ -30,7 +28,7 @@ test("add a single action to a project, with and without a date", async ({ page,
   const second = page.waitForResponse((r) => r.url().includes("/rest/v1/items") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Add action", exact: true }).click();
   expect((await second).ok()).toBe(true);
-  await expect(page.getByText(dated, { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: `Title of ${dated}` })).toBeVisible();
   // The date resets for the next action.
   await expect(page.getByRole("button", { name: "Pick a date" })).toBeVisible();
 

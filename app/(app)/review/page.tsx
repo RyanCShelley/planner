@@ -3,7 +3,7 @@
 import { stripHtml } from "@/lib/text";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { useAreas, useGoals, useItems, useLifePlanDocs, useMilestones, useProjects } from "@/lib/data";
+import { db, mutate, useAreas, useGoals, useItems, useLifePlanDocs, useMilestones, useProjects } from "@/lib/data";
 import { addTasks } from "@/lib/auto-area";
 import { addDays, today } from "@/lib/dates";
 import { shortRange } from "@/lib/fmt";
@@ -11,7 +11,7 @@ import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import { BatchStep, CaptureStep, TeamworkStep, useTeamworkWeek } from "@/components/plan-week";
 import { WeekBoard } from "@/components/week-board";
 import { ItemSheet } from "@/components/item-sheet";
-import type { Item } from "@/lib/types";
+import type { Item, Project } from "@/lib/types";
 import { Scorecard } from "@/components/review-scorecard";
 import { deleteTask, INBOX, isInbox, isSomeday, moveTask, onDay } from "@/lib/task-moves";
 
@@ -160,6 +160,11 @@ export default function ReviewPage() {
   const openItems = useMemo(() => items.filter((i) => !i.done_at), [items]);
   const inboxItems = useMemo(() => openItems.filter(isInbox), [openItems]);
   const somedayItems = useMemo(() => openItems.filter(isSomeday), [openItems]);
+  // Maybes from projects (Sharpen step): kept off the plan until he makes one a Must here.
+  const projectMaybes = useMemo(() => projects
+    .filter((p) => p.status === "active")
+    .map((p) => ({ project: p, items: openItems.filter((i) => i.project_id === p.id && i.maybe) }))
+    .filter((g) => g.items.length > 0), [projects, openItems]);
   const activeProjects = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
   const tw = useTeamworkWeek(nextMon);
 
@@ -346,6 +351,7 @@ export default function ReviewPage() {
                   );
                 })
               )}
+              {projectMaybes.length > 0 && <ProjectMaybes groups={projectMaybes} />}
             </div>
           )}
 
@@ -392,5 +398,28 @@ export default function ReviewPage() {
       </div>
       <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
     </div>
+  );
+}
+
+/** Project Maybes, by project: make one a Must (it goes back to the project's plan, to be scheduled there). */
+function ProjectMaybes({ groups }: { groups: { project: Project; items: Item[] }[] }) {
+  return (
+    <section aria-label="Project maybes" className="space-y-3 pt-2">
+      <h3 className="text-sm font-semibold text-[var(--navy)]">Maybes from your projects</h3>
+      {groups.map(({ project, items }) => (
+        <div key={project.id} className="rounded-xl border border-[var(--line)] px-4 py-3">
+          <Link href={`/projects/${project.id}`} className="text-xs font-semibold text-[var(--primary)] hover:underline">{project.title}</Link>
+          <ul className="mt-1 divide-y divide-[var(--line)]">
+            {items.map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <span className="min-w-0 flex-1 text-[var(--navy)]">{i.title}</span>
+                <button type="button" onClick={() => void mutate(db().from("items").update({ maybe: false }).eq("id", i.id))}
+                  className="rounded-lg bg-[var(--primary)] px-3 py-1 text-xs font-medium text-white">Make it a Must</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
   );
 }
