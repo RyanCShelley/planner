@@ -179,6 +179,8 @@ test("plan a project result-first: ideas, sharpen, must or maybe, group, schedul
   for (const r of rows.filter((x) => x.maybe)) expect(r.due_date).toBeNull();
   await expect(page.getByText(/2 Maybes on the shelf/)).toBeVisible();
   await expect(page.getByText("0 of 2 musts done (0%)")).toBeVisible();
+  // Every Must has a date now: My plan is one tap away (and where the project opens next time).
+  await expect(page.getByRole("button", { name: "See my plan →" })).toBeVisible();
 
   // Weekly Review > Someday / Maybe: make a Maybe a Must.
   await page.goto("/review?step=5");
@@ -221,4 +223,76 @@ test("a project planned the old way opens on its plan, actions as Musts and Mayb
   const groups = page.getByRole("list", { name: "Groups in order" });
   await expect(groups.getByRole("listitem", { name: "Group 1: Morning reading and prayer" })).toBeVisible();
   await expect(groups.getByRole("listitem", { name: "Group 2: Meet with Chad" }).getByText("Monthly check-in · maybe")).toBeVisible();
+});
+
+test("a scheduled project opens on My plan: what, when, how, and tracking", async ({ page, context }, info) => {
+  const today = localToday();
+  const { call, project, goal } = await makeProject(context, uid("Consistent Spiritual Growth"), {
+    start_date: shiftDays(today, -14), finish_date: shiftDays(today, 98),
+    chunk_order: [
+      { name: "Establish daily routine", why: "", done_when: "Morning routine always includes prayer and study" },
+      { name: "Read Scripture", why: "", done_when: "Acts is read with reflections noted", waits_on: ["Establish daily routine"] },
+    ],
+  });
+  await call(`goals?id=eq.${goal.id}`, { goal: "To be a man who seeks after the Lord with joy" }, "PATCH");
+  const [disc] = await call<{ id: string }>("disciplines", {
+    name: "Lead family worship", area_id: project.area_id, project_id: project.id, icon: "flame", cadence: "daily",
+    start_date: shiftDays(today, -10), target_days: 30, sort: 1,
+  });
+  for (let k = 1; k <= 4; k++) await call("discipline_checks", { discipline_id: disc.id, day: shiftDays(today, -k), status: "done" });
+  const base = { project_id: project.id, area_id: project.area_id, idea: false, maybe: false };
+  await call("items", [
+    { ...base, title: "Lead family worship", chunk: "Establish daily routine", seq: 1, repeat: "daily", est_min: 10, due_date: null, done_at: null,
+      spec: { kind: "practice", at: "19:00", cue: "dinner", smallest: "read one Psalm together", discipline_id: disc.id } },
+    { ...base, title: "Pick a reading plan", chunk: "Establish daily routine", seq: 2, repeat: "never", est_min: null, due_date: shiftDays(today, -5), done_at: `${shiftDays(today, -5)}T15:00:00Z`, spec: {} },
+    { ...base, title: "Finish reading the Book of Acts", chunk: "Read Scripture", seq: 1, repeat: "never", est_min: 30, due_date: today, done_at: null,
+      spec: { kind: "milestone", then_next: "plan what to study next" } },
+    { ...base, title: "Plan what to study next", chunk: "Read Scripture", seq: 2, repeat: "never", est_min: 30, due_date: shiftDays(today, 9), done_at: null, spec: {} },
+    { ...base, title: "Join a men's Bible study", chunk: "Read Scripture", seq: null, repeat: "never", est_min: null, due_date: null, done_at: null, maybe: true, spec: {} },
+  ]);
+
+  await page.goto(`/projects/${project.id}`);
+  const view = page.getByTestId("plan-view");
+  await expect(view).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Plan steps" })).toHaveCount(0);
+  const top = page.getByRole("region", { name: "The result" });
+  await expect(top.getByText("To be a man who seeks after the Lord with joy")).toBeVisible();
+  await expect(top.getByText("1 of 4")).toBeVisible();
+  await expect(top.getByText("14 weeks left", { exact: false })).toBeVisible();
+  await expect(top.getByText("4 days")).toBeVisible();
+
+  // Up next: dated, open actions, soonest first. The Discipline is tracked by its streak, not listed here.
+  const next = page.getByRole("region", { name: "Up next" });
+  await expect(next.getByRole("listitem")).toHaveText([/Finish reading the Book of Acts\s*Today/, /Plan what to study next/]);
+
+  // The plan in order: parts with What / When / How / Track.
+  const p1 = page.getByRole("group", { name: "Part 1: Establish daily routine" });
+  const p2 = page.getByRole("group", { name: "Part 2: Read Scripture" });
+  await expect(p1.getByText("Now")).toBeVisible();
+  await expect(p1.getByText("Done when: Morning routine always includes prayer and study")).toBeVisible();
+  const worship = p1.getByRole("row").filter({ hasText: "Lead family worship" });
+  await expect(worship).toContainText("Every day · 7:00 PM");
+  await expect(worship).toContainText("10 min · right after dinner · smallest: read one Psalm together");
+  await expect(worship).toContainText("4 days streak · goal 30");
+  await expect(p1.getByRole("row").filter({ hasText: "Pick a reading plan" })).toContainText("Done");
+  await expect(p2.getByText("Starts after Establish daily routine")).toBeVisible();
+  await expect(p2.getByRole("row").filter({ hasText: "Finish reading the Book of Acts" })).toContainText("then: plan what to study next");
+  await expect(page.getByText("1 maybe on the shelf")).toBeVisible();
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-plan-7-my-plan.png`, fullPage: true });
+
+  // Track: today's streak square checks the Discipline in; ticking an action marks it done.
+  await worship.getByRole("button", { name: "Mark today done for Lead family worship" }).click();
+  await expect(worship).toContainText("5 days streak");
+  const checks = await call<{ day: string }>(`discipline_checks?discipline_id=eq.${disc.id}&day=eq.${today}&select=day`);
+  expect(checks).toHaveLength(1);
+  await next.getByRole("checkbox", { name: "Mark Finish reading the Book of Acts done" }).click();
+  await expect(top.getByText("2 of 4")).toBeVisible();
+  const [acts] = await call<{ done_at: string | null }>(`items?project_id=eq.${project.id}&title=eq.Finish reading the Book of Acts&select=done_at`);
+  expect(acts.done_at).not.toBeNull();
+
+  // Edit plan goes back to the steps; See my plan comes back.
+  await page.getByRole("button", { name: "✎ Edit plan" }).click();
+  await expect(page.getByRole("navigation", { name: "Plan steps" }).getByRole("button", { name: "Schedule", exact: true })).toHaveAttribute("aria-current", "step");
+  await page.getByRole("button", { name: "See my plan →" }).click();
+  await expect(view).toBeVisible();
 });
