@@ -1435,28 +1435,44 @@ def parse_deck(raw: str, value_names: list[str]) -> dict:
 BATCH_ASSIGN_MAX = 60
 BATCH_ASSIGN_SYSTEM = (
     "You sort a person's loose personal to-dos into the batches they already use (day-to-day groupings such as "
-    "Home & Errands, Family, Money & Admin, Personal Growth). Use ONLY the batch ids given. Pick the batch where "
-    "the task would naturally be done alongside the others. Give a reason of at most 8 words. "
-    'Answer with JSON only: {"items": [{"taskId": "...", "batchId": "...", "reason": "..."}]} with every task id given.'
+    "Home & Errands, Family, Money & Admin, Personal Growth). Tasks and batches are numbered; use ONLY the batch "
+    "numbers given. Pick the batch where the task would naturally be done alongside the others. Give a reason of "
+    'at most 8 words. Answer with JSON only: {"items": [{"t": 1, "b": 2, "why": "..."}]}, one entry for every task number.'
 )
+# Short numbers instead of UUIDs: 60 tasks x 2 UUIDs ran past the answer budget, the JSON got cut off and
+# Help me batch failed with "Helm couldn't batch these" (Dec 17). A cut-off answer still keeps its whole entries.
+_BATCH_ROW = re.compile(r"\{[^{}]*\}")
 
 
 class BatchAssignAsk(BaseModel):
     ids: Annotated[list[UUID], Field(min_length=1, max_length=BATCH_ASSIGN_MAX)]
 
 
-def parse_batch_assign(raw: str, task_ids: set[str], batch_ids: set[str]) -> list[dict]:
-    """The model's suggestions, keeping only known tasks (once each) and real batches."""
+def parse_batch_assign(raw: str, task_ids: list[str], batch_ids: list[str]) -> list[dict]:
+    """The model's numbered picks mapped back to ids: known tasks once each, real batches only."""
     data = _json(raw)
-    rows = data.get("items", []) if isinstance(data, dict) else []
+    rows = data.get("items", []) if isinstance(data, dict) else None
+    if not isinstance(rows, list):  # cut off or chatty: keep every complete {...} entry
+        rows = []
+        for m in _BATCH_ROW.findall(raw or ""):
+            try:
+                rows.append(json.loads(m))
+            except json.JSONDecodeError:
+                pass
+    def pick(v, ids: list[str]):
+        try:
+            n = int(str(v).strip().lstrip("#"))
+        except (TypeError, ValueError):
+            return None
+        return ids[n - 1] if 1 <= n <= len(ids) else None
     out, seen = [], set()
-    for r in rows if isinstance(rows, list) else []:
+    for r in rows:
         if not isinstance(r, dict):
             continue
-        tid, bid = str(r.get("taskId") or ""), str(r.get("batchId") or "")
-        if tid in task_ids and tid not in seen and bid in batch_ids:
+        tid, bid = pick(r.get("t"), task_ids), pick(r.get("b"), batch_ids)
+        if tid and bid and tid not in seen:
             seen.add(tid)
-            out.append({"taskId": tid, "suggestedBatchId": bid, "reason": _clean(r.get("reason"), 80)})
+            out.append({"taskId": tid, "suggestedBatchId": bid, "reason": _clean(r.get("why"), 80)})
     return out
 
 
@@ -1472,11 +1488,11 @@ def ai_batch_assign(payload: BatchAssignAsk, token: str = Depends(ai_token)) -> 
         guidance = user_guidance(c)
     if not items or not batches:
         return {"suggestions": []}
-    batch_lines = "\n".join(f"- {x['id']}: {x['name']}" + (f" ({x['subtitle']})" if x.get("subtitle") else "") for x in batches)
-    task_lines = "\n".join(f"- {i['id']}: {_clean(i['title'], 200)}" for i in items)
+    batch_lines = "\n".join(f"{n}. {x['name']}" + (f" ({x['subtitle']})" if x.get("subtitle") else "") for n, x in enumerate(batches, 1))
+    task_lines = "\n".join(f"{n}. {_clean(i['title'], 200)}" for n, i in enumerate(items, 1))
     raw = _call_llm("triage", system=with_guidance(BATCH_ASSIGN_SYSTEM, guidance),
-                    user_content=f"Batches:\n{batch_lines}\n\nTasks:\n{task_lines}", max_tokens=2500)
-    out = parse_batch_assign(raw, {i["id"] for i in items}, {x["id"] for x in batches})
+                    user_content=f"Batches:\n{batch_lines}\n\nTasks:\n{task_lines}", max_tokens=3000, timeout=50)
+    out = parse_batch_assign(raw, [i["id"] for i in items], [x["id"] for x in batches])
     if not out:
         logger.warning("Batch-assign answer unusable: %s", raw[:300])
         raise HTTPException(502, "Helm couldn't batch these. Try again.")
