@@ -16,6 +16,9 @@ export const viewport: Viewport = {
   colorScheme: "light", // <meta name="color-scheme" content="light">: native controls stay light in OS dark mode
   width: "device-width",
   initialScale: 1,
+  // iOS zooms in when a field under 16px gets focus, and a home-screen app never zooms back out: the "jumpy" screen.
+  // maximum-scale=1 stops that focus zoom; iOS still lets you pinch to zoom (it ignores this for pinches).
+  maximumScale: 1,
   viewportFit: "cover",
 };
 

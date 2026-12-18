@@ -64,7 +64,7 @@ const popoverBox = "absolute right-0 top-full z-30 mt-1.5 rounded-[var(--radius-
 export default function TasksPage() {
   const t = today();
   const monday = weekStart(t);
-  const desktop = useMediaQuery("(min-width: 768px)");
+  const desktop = useMediaQuery("(min-width: 768px)", null);
   const [tab, setTab] = useState<Tab>("active");
   const [view, setView] = useState<TaskView>(DEFAULT_VIEW);
   const [sort, setSort] = useState<TaskSort>("group");
@@ -149,6 +149,10 @@ export default function TasksPage() {
       onAutoBatch={() => setDrawer(true)} onEditBatch={setEditing} batches={batches} onAddTo={addTo} addHint={addHint}
       empty={view.three ? "" : pinTop ? EMPTY[view.when] : view.q || view.group ? "No tasks match this view." : EMPTY[view.when]} />
   );
+
+  // Mac or iPhone isn't known until the browser says so: render nothing for that moment rather than flash the
+  // iPhone layout on a Mac and then jump to the Mac one.
+  if (desktop === null) return <div aria-busy="true" className="min-h-[60dvh]" />;
 
   // ---- iPhone -------------------------------------------------------------------------------------------
   if (!desktop) {

@@ -45,6 +45,8 @@ function NeedTag({ need }: { need: Need }) {
 
 function Menu() {
   const { celebrations, loading } = useCelebrations();
+  // Draw the cards once their items are in: empty cards that then grow push the whole page down.
+  if (loading) return <div aria-busy="true" className="min-h-[30rem]" />;
   return (
     <div className="flex flex-col gap-5 lg:flex-row">
       <div className="min-w-0 flex-1">

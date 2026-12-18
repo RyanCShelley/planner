@@ -58,7 +58,9 @@ function MonthGrid({ month, disciplines, checks, areas, today: t }: {
   const days = daysInMonth(month);
   return (
     <div className="hidden md:block">
-      <div className="overflow-x-auto rounded-[var(--radius-card)] border border-line bg-white">
+      {/* relative: the screen-reader-only labels inside are positioned; without it they escape this scroller, widen the
+          page and make an iPad (or a narrow Mac window) zoom out and slide sideways. */}
+      <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-line bg-white">
         <table aria-label={`Disciplines, ${monthName(month)}`} className="w-full border-separate border-spacing-0">
           <thead>
             <tr>
