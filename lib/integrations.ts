@@ -124,6 +124,18 @@ export async function extractImageList(file: File): Promise<string[]> {
   return data.lines;
 }
 
+/** Handwritten pages (PNG, in order) as an entry title and body HTML. Saves nothing. */
+export async function transcribeInk(pages: Blob[]): Promise<{ title: string; html: string }> {
+  const form = new FormData();
+  pages.forEach((b, i) => form.append("files", b, `page-${i + 1}.png`));
+  const res = await fetch("/api/ai/transcribe-ink", { method: "POST", headers: await authHeaders(), body: form });
+  if (!res.ok) {
+    showError("Helm couldn't read those pages. Try again.");
+    throw new Error(await res.text());
+  }
+  return (await res.json()) as { title: string; html: string };
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
