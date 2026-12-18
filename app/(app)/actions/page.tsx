@@ -100,9 +100,9 @@ export default function TasksPage() {
   const chooseTab = (next: Tab) => { setTab(next); window.sessionStorage.setItem("helm:tasks:tab", next === "week" ? "week" : "list"); };
 
   const { areas } = useAreas();
-  const { items } = useItems();
-  const { projects } = useProjects();
-  const { goals } = useGoals();
+  const { items, loading: itemsLoading } = useItems();
+  const { projects, loading: projectsLoading } = useProjects();
+  const { goals, loading: goalsLoading } = useGoals();
   const { batches } = useBatches();
   const picks = useDayPicks(t);
   const top = useMemo(() => picks.filter((p) => !p.done_at).sort((a, b) => (a.pick_rank ?? 9) - (b.pick_rank ?? 9)).slice(0, 3), [picks]);
@@ -150,9 +150,9 @@ export default function TasksPage() {
       empty={view.three ? "" : pinTop ? EMPTY[view.when] : view.q || view.group ? "No tasks match this view." : EMPTY[view.when]} />
   );
 
-  // Mac or iPhone isn't known until the browser says so: render nothing for that moment rather than flash the
-  // iPhone layout on a Mac and then jump to the Mac one.
-  if (desktop === null) return <div aria-busy="true" className="min-h-[60dvh]" />;
+  // Mac or iPhone isn't known until the browser says so, and the toolbar counts and lists depend on the tasks:
+  // render nothing for that moment rather than flash the iPhone layout on a Mac, or draw a toolbar that then shifts.
+  if (desktop === null || itemsLoading || projectsLoading || goalsLoading) return <div aria-busy="true" className="min-h-[60dvh]" />;
 
   // ---- iPhone -------------------------------------------------------------------------------------------
   if (!desktop) {
