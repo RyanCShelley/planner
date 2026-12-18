@@ -702,6 +702,23 @@ def with_guidance(system: str, guidance: str) -> str:
 
 # --- AI: Ask Helm, Triage Suggest, Project Chunking, Voice & Photo -----------
 
+def recent_notebook_entries(c: httpx.Client, weeks: int = 8, limit: int = 12) -> list[str]:
+    """Entries from notebooks Helm may read (Devotional, Sunday, ...), newest first, trimmed. Sunday's are the
+    transcribed text of the handwritten pages."""
+    r = c.get("/notebooks", params={"select": "id,name", "ai_read": "eq.true"})
+    books = r.json() if r.is_success else []
+    if not books:
+        return []
+    since = (datetime.now(timezone.utc) - timedelta(weeks=weeks)).isoformat()
+    r = c.get("/notes", params={
+        "select": "notebook_id,entry_date,title,body,fields", "notebook_id": f"in.({','.join(b['id'] for b in books)})",
+        "updated_at": f"gte.{since}", "order": "updated_at.desc", "limit": str(limit),
+    })
+    names = {b["id"]: b["name"] for b in books}
+    return [f"[{names.get(e['notebook_id'], 'Notebook')} {e.get('entry_date') or ''}] {e.get('title') or ''}\n{entry_text(e)[:1500]}"
+            for e in (r.json() if r.is_success else []) if entry_text(e).strip()]
+
+
 @app.post("/api/ai/ask")
 def ai_ask(payload: AskPayload, token: str = Depends(ai_token)) -> dict:
     """Advisory chat over the user's own tasks, projects, and life plan. Read-only."""
@@ -710,8 +727,10 @@ def ai_ask(payload: AskPayload, token: str = Depends(ai_token)) -> dict:
         projects = c.get("/projects", params={"select": "title,status", "limit": "30"}).json()
         areas = c.get("/areas", params={"select": "name", "limit": "20"}).json()
         guidance = user_guidance(c)
+        notebook_entries = recent_notebook_entries(c)
 
-    context = json.dumps({"areas": areas, "projects": projects, "open_items": items}, default=str)
+    context = json.dumps({"areas": areas, "projects": projects, "open_items": items,
+                          "recent_notebook_entries": notebook_entries}, default=str)
     answer = _call_llm(
         "ask",
         system=with_guidance(
@@ -1917,6 +1936,99 @@ async def ai_extract_image(file: UploadFile = File(...), token: str = Depends(ai
     )
     lines = [ln.strip("-•* \t") for ln in text.splitlines() if ln.strip()]
     return {"lines": lines}
+
+
+INK_SYSTEM = (
+    "You transcribe handwritten notes (usually sermon or church notes) from page images, in order, page by page. "
+    "Write exactly what is written; do not add, summarize or correct the theology. Spell out obvious shorthand only "
+    "when you are sure (w/ -> with, b/c -> because); keep arrows as ->. Keep the writer's structure.\n"
+    "Answer in this plain format and nothing else:\n"
+    "TITLE: a short title for the notes (the passage and the main idea if written, e.g. 'Romans 12:1-2: a living sacrifice')\n"
+    "then the notes, one line per handwritten line or item, using only:\n"
+    "## heading line\n- bullet\n1. numbered item\n[ ] a checkbox line\n"
+    "Indent a sub-point under its parent with two spaces per level. Wrap words the writer underlined or circled in **double stars**. "
+    "Put (?) right after any word you cannot read with confidence. Leave a blank line between sections. "
+    "Ignore doodles, crossed-out words and ruled lines."
+)
+
+_INK_ITEM = re.compile(r"^(\s*)(?:([-*•])|(\d+)[.)]|\[ ?\]|☐)\s+(.*)$")
+
+
+def _ink_inline(text: str) -> str:
+    out = html_lib.escape(text.strip(), quote=False)
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
+
+
+def ink_text_to_html(raw: str) -> tuple[str, str]:
+    """The model's plain answer as (title, HTML for notes.body). Everything is escaped; only our own tags are added."""
+    title, html_out, stack = "", [], []  # stack of (indent, tag) for open lists
+
+    def close_to(indent: int) -> None:
+        while stack and stack[-1][0] >= indent:
+            html_out.append(f"</li></{stack.pop()[1]}>")
+
+    for line in raw.strip().removeprefix("```").removesuffix("```").splitlines():
+        if not title and line.strip().upper().startswith("TITLE:"):
+            title = line.split(":", 1)[1].strip()[:200]
+            continue
+        if not line.strip():
+            close_to(0)
+            continue
+        m = _INK_ITEM.match(line.replace("\t", "  "))
+        if m and m.group(4).strip():
+            indent = len(m.group(1)) // 2
+            if not m.group(2) and not m.group(3):  # checkbox: a paragraph, kept visible as a box
+                close_to(0)
+                html_out.append(f"<p>☐ {_ink_inline(m.group(4))}</p>")
+                continue
+            tag = "ol" if m.group(3) else "ul"
+            close_to(indent + 1)  # back out of deeper sub-lists
+            if stack and stack[-1][0] == indent and stack[-1][1] == tag:
+                html_out.append(f"</li><li><p>{_ink_inline(m.group(4))}</p>")
+                continue
+            close_to(indent)
+            html_out.append(f"<{tag}><li><p>{_ink_inline(m.group(4))}</p>")
+            stack.append((indent, tag))
+            continue
+        close_to(0)
+        text = line.strip()
+        if text.startswith("#"):
+            html_out.append(f"<h3>{_ink_inline(text.lstrip('#'))}</h3>")
+        else:
+            html_out.append(f"<p>{_ink_inline(text)}</p>")
+    close_to(0)
+    return title, "".join(html_out)
+
+
+MAX_INK_PAGES = 12
+
+
+@app.post("/api/ai/transcribe-ink")
+async def ai_transcribe_ink(files: list[UploadFile] = File(...), token: str = Depends(ai_token)) -> dict:
+    """Handwritten pages (PNG, in order) -> {title, html}. Advisory: the browser saves it into the entry."""
+    if not files or len(files) > MAX_INK_PAGES:
+        raise HTTPException(400, f"Send 1 to {MAX_INK_PAGES} pages")
+    images, total = [], 0
+    for f in files:
+        data = await read_upload(f, "image/")
+        total += len(data)
+        if total > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "Those pages are too large to send at once")
+        images.append((f.content_type or "image/png", base64.b64encode(data).decode("ascii")))
+    gateway = bool(os.environ.get("AI_GATEWAY_API_KEY"))
+    content: list[dict] = []
+    for i, (media_type, b64) in enumerate(images, 1):
+        content.append({"type": "text", "text": f"Page {i}"})
+        content.append({"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{b64}"}} if gateway
+                       else {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": b64}})
+    content.append({"type": "text", "text": "Transcribe these pages."})
+    raw = await run_in_threadpool(lambda: _call_llm(
+        "vision", system=with_guidance(INK_SYSTEM, guidance_for(token, docs=False)), user_content=content,
+        max_tokens=4000, timeout=90))
+    title, body = ink_text_to_html(raw)
+    if not body:
+        raise HTTPException(502, "Helm couldn't read those pages. Try again.")
+    return {"title": title, "html": body}
 
 
 # --- Web Push Notifications (Desktop & Mobile PWA) ---------------------------

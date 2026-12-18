@@ -289,7 +289,7 @@ export function useNotebooks() {
 /** The built-in notebooks are made once, the first time Notebooks opens. */
 export const seedNotebooks = () => db().rpc("seed_notebooks_for_me").then(() => changed());
 
-export const saveNotebook = (id: string, patch: Partial<Pick<Notebook, "name" | "icon" | "prompts" | "ai_read" | "find_commitments">>) =>
+export const saveNotebook = (id: string, patch: Partial<Pick<Notebook, "name" | "icon" | "prompts" | "ai_read" | "find_commitments" | "ink">>) =>
   mutate(db().from("notebooks").update(patch).eq("id", id));
 
 export async function addNotebook(name: string, sort: number) {

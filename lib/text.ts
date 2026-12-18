@@ -8,3 +8,8 @@ export function stripHtml(html: string) {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** Plain text that keeps one line per paragraph, heading or list item. */
+export function htmlLines(html: string) {
+  return html.replace(/<\/(p|h\d|li)>/g, "</$1>\n").split("\n").map(stripHtml).filter(Boolean).join("\n");
+}

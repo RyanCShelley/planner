@@ -1,20 +1,19 @@
 "use client";
 
-import { ChevronLeft, Settings2, Sparkles, Trash2 } from "lucide-react";
+import { ChevronLeft, PenLine, Settings2, Sparkles, Trash2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Commitments } from "@/components/commitments";
+import { InkEntry } from "@/components/ink-entry";
 import { MicButton } from "@/components/mic-button";
 import { RichText } from "@/components/rich-text";
-import { HelmWheel } from "@/components/ui/helm-working";
-import { addDays, nextMonday, today, weekStart } from "@/lib/dates";
+import { today } from "@/lib/dates";
 import {
   addNotebook, db, deleteNotebook, tickStartStep, mutate, openAskHelm, openTodaysEntry, saveNotebook, seedNotebooks, useAreas, useNotebooks, useNotes,
 } from "@/lib/data";
 import { fmtFullDate } from "@/lib/fmt";
-import { findCommitments, type Commitment } from "@/lib/integrations";
-import { stripHtml } from "@/lib/text";
+import { htmlLines, stripHtml } from "@/lib/text";
 import type { Note, NoteField, NoteKind, Notebook } from "@/lib/types";
-import { INBOX_WHEN, inWeek, onDate, type When } from "@/lib/when";
 
 const OTHER = "other";
 const shortDate = (iso: string) => {
@@ -49,6 +48,7 @@ function Notebooks() {
 
   const book = notebooks.find((b) => b.id === bookId) ?? (bookId === OTHER ? null : notebooks[0] ?? null);
   const current = bookId === OTHER ? OTHER : book?.id ?? null;
+  const inkBook = current !== OTHER && book?.ink ? book : null;
 
   // ?write=devotional (from Start the day) opens today's page in that notebook.
   const write = params.get("write");
@@ -158,7 +158,11 @@ function Notebooks() {
           <div className="flex gap-2">
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${title}`} aria-label={`Search ${title}`}
               className="min-h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-primary" />
-            {book && current !== OTHER && book.prompts.length > 0 ? (
+            {inkBook ? (
+              <button type="button" onClick={() => void writeToday()} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3 text-sm font-semibold text-white hover:bg-primary-hover">
+                <PenLine className="size-4" aria-hidden="true" />Today&apos;s page
+              </button>
+            ) : book && current !== OTHER && book.prompts.length > 0 ? (
               <button type="button" onClick={() => void writeToday()} className="whitespace-nowrap rounded-lg bg-primary px-3 text-sm font-semibold text-white hover:bg-primary-hover">
                 Write today&apos;s
               </button>
@@ -182,7 +186,7 @@ function Notebooks() {
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold text-navy">{n.title}</span>
-                  <span className="line-clamp-2 text-xs text-muted">{preview(n) || "Empty"}</span>
+                  <span className="line-clamp-2 text-xs text-muted">{preview(n) || (inkBook ? "Handwritten, not transcribed yet" : "Empty")}</span>
                 </span>
               </button>
             </li>
@@ -192,9 +196,37 @@ function Notebooks() {
 
       {/* Entry */}
       <section className={`${detail ? "flex" : "hidden"} min-w-0 flex-col bg-white lg:flex`}>
-        {active ? <Entry key={active.id} note={active} book={current === OTHER ? null : book} allNotes={notes} onBack={() => setDetail(false)} />
+        {active && inkBook ? (
+          <>
+            <InkSummary note={active} book={inkBook} onOpen={() => { setNoteId(active.id); setDetail(true); }} onBack={() => setDetail(false)} />
+            {detail && <InkEntry key={active.id} note={active} book={inkBook} onClose={() => setDetail(false)} />}
+          </>
+        ) : active ? <Entry key={active.id} note={active} book={current === OTHER ? null : book} allNotes={notes} onBack={() => setDetail(false)} />
           : <p className="hidden p-10 text-center text-sm text-muted lg:block">Pick an entry, or write today&apos;s.</p>}
       </section>
+    </div>
+  );
+}
+
+/** An ink entry in the list pane (Mac, iPad): its text, and the button that opens the page full screen. */
+function InkSummary({ note, book, onOpen, onBack }: { note: Note; book: Notebook; onOpen: () => void; onBack: () => void }) {
+  const text = htmlLines(note.body);
+  return (
+    <div className="flex flex-1 flex-col">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 lg:px-8">
+        <button type="button" onClick={onBack} className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line px-3 text-xs font-semibold text-navy lg:hidden">
+          <ChevronLeft className="size-4" aria-hidden="true" />{book.name}
+        </button>
+        <button type="button" onClick={onOpen} className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover">
+          <PenLine className="size-4" aria-hidden="true" />Open page
+        </button>
+      </div>
+      <div className="mx-auto w-full max-w-[760px] flex-1 px-4 py-6 lg:px-8">
+        <p className="text-xs text-muted">{note.entry_date ? fmtFullDate(note.entry_date) : ""} · {book.name}</p>
+        <h2 className="mt-1 text-[24px] font-bold tracking-tight text-navy">{note.title}</h2>
+        {text ? <p className="mt-4 whitespace-pre-line text-[15px] leading-relaxed text-navy">{text}</p>
+          : <p className="mt-4 text-sm text-muted">Handwritten, not transcribed yet. Open the page and tap Transcribe.</p>}
+      </div>
     </div>
   );
 }
@@ -336,80 +368,5 @@ function Entry({ note, book, allNotes, onBack }: { note: Note; book: Notebook | 
         )}
       </div>
     </div>
-  );
-}
-
-const WHEN_LABEL: Record<NonNullable<Commitment["when"]>, string> = { today: "Today", tomorrow: "Tomorrow", week: "This week", next_week: "Next week" };
-
-function whenPatch(w: Commitment["when"]): When {
-  const t = today();
-  if (w === "today") return onDate(t);
-  if (w === "tomorrow") return onDate(addDays(t, 1));
-  if (w === "week") return inWeek(weekStart(t));
-  if (w === "next_week") return inWeek(nextMonday(t));
-  return INBOX_WHEN;
-}
-
-/** Helm lists the commitments in a coaching entry; only the ones he ticks become tasks. */
-function Commitments({ text, areaId }: { text: string; areaId: string | null }) {
-  const [found, setFound] = useState<Commitment[] | null>(null);
-  const [picked, setPicked] = useState<Set<number>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const [added, setAdded] = useState(0);
-
-  async function find() {
-    setBusy(true);
-    setAdded(0);
-    try {
-      const list = await findCommitments(text);
-      setFound(list);
-      setPicked(new Set(list.map((_, i) => i)));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function add() {
-    if (!found) return;
-    const rows = found.filter((_, i) => picked.has(i)).map((c) => ({ title: c.title, area_id: areaId, ...whenPatch(c.when) }));
-    if (await mutate(db().from("items").insert(rows))) {
-      setAdded(rows.length);
-      setFound(null);
-    }
-  }
-
-  return (
-    <section aria-label="Commitments" className="mt-6 rounded-xl border border-line bg-white p-4">
-      <div className="flex items-center gap-2">
-        <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted">Commitments</h3>
-        {found && <span className="rounded bg-success-bg px-1.5 py-0.5 text-[11px] font-semibold text-success">Helm found {found.length}</span>}
-        <button type="button" onClick={() => void find()} disabled={busy || !text}
-          className="ml-auto inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-semibold text-navy disabled:opacity-50">
-          {busy ? <HelmWheel /> : <Sparkles className="size-3.5 text-primary" aria-hidden="true" />}{found ? "Find again" : "Find commitments"}
-        </button>
-      </div>
-      {added > 0 && <p role="status" className="mt-2 text-sm text-success">✓ Added {added} to Tasks</p>}
-      {found && found.length === 0 && <p className="mt-2 text-sm text-muted">Helm didn&apos;t find any commitments.</p>}
-      {found && found.length > 0 && (
-        <>
-          <ul className="mt-2 space-y-1.5">
-            {found.map((c, i) => (
-              <li key={i}>
-                <label className="flex min-h-10 items-center gap-3 rounded-lg border border-line px-3">
-                  <input type="checkbox" checked={picked.has(i)} aria-label={c.title} className="size-4 accent-[var(--primary)]"
-                    onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(i)) n.delete(i); else n.add(i); return n; })} />
-                  <span className="flex-1 text-sm text-navy">{c.title}</span>
-                  <span className={`text-xs font-medium ${c.when ? "text-primary" : "text-muted"}`}>{c.when ? WHEN_LABEL[c.when] : "No date"}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-          <button type="button" onClick={() => void add()} disabled={!picked.size}
-            className="mt-3 min-h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50">
-            Add {picked.size} to Tasks
-          </button>
-        </>
-      )}
-    </section>
   );
 }
