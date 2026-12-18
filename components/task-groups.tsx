@@ -76,9 +76,11 @@ export function TopThree({ picks, tagOf, onOpen, compact = false }: {
 }
 
 /** The flat list under collapsible headers: batches, projects (with their parts), Unbatched. */
-export function TaskGroupList({ groups, areas, ranks, onOpen, activeId, onTop3, onAutoBatch, onEditBatch, batches, empty }: {
+export function TaskGroupList({ groups, areas, ranks, onOpen, activeId, onTop3, onAutoBatch, onEditBatch, onAddTo, addHint, batches, empty }: {
   groups: ListGroup[]; areas: Area[]; ranks: Map<string, number>; onOpen: (i: Item) => void; activeId?: string | null;
   onTop3: (i: Item) => void; onAutoBatch: () => void; onEditBatch: (b: TaskBatch) => void; batches: TaskBatch[]; empty: string;
+  /** Adds a task straight into a batch (Ryan 2026-12-18); addHint says which day it lands on in this view. */
+  onAddTo?: (batchId: string, title: string) => Promise<boolean>; addHint?: string;
 }) {
   const [folded, setFolded] = useState<Set<string>>(new Set());
   if (!groups.length) return <p className="px-1 py-6 text-center text-sm text-muted">{empty}</p>;
@@ -122,10 +124,44 @@ export function TaskGroupList({ groups, areas, ranks, onOpen, activeId, onTop3, 
                 <ItemList items={part.items} areas={areas} onOpen={onOpen} activeId={activeId} ranks={ranks} inGroup={g.kind === "project"} onTop3={onTop3} flat />
               </div>
             ))}
+            {open && batch && onAddTo && <AddToBatch batch={batch} hint={addHint} onAdd={onAddTo} />}
           </section>
         );
       })}
     </div>
+  );
+}
+
+/** "+ Add task" under a batch: type, Enter, and it lands in that batch; stays open to add several (Teamwork-style). */
+function AddToBatch({ batch, hint, onAdd }: { batch: TaskBatch; hint?: string; onAdd: (batchId: string, title: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const t = title.trim();
+    if (!t || busy) return;
+    setBusy(true);
+    const ok = await onAdd(batch.id, t);
+    setBusy(false);
+    if (ok) setTitle("");
+  }
+  if (!open) return (
+    <button type="button" onClick={() => setOpen(true)} aria-label={`Add task to ${batch.name}`}
+      className="ml-1 mt-1 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] font-medium text-muted hover:bg-surface-muted hover:text-primary md:ml-7">
+      <Plus className="size-3.5" aria-hidden="true" />Add task
+    </button>
+  );
+  return (
+    <form onSubmit={submit} className="ml-1 mt-1.5 flex flex-wrap items-center gap-2 md:ml-7">
+      <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} aria-label={`New task in ${batch.name}`}
+        placeholder={`Add to ${batch.name}…`} onKeyDown={(e) => { if (e.key === "Escape") { setTitle(""); setOpen(false); } }}
+        className="h-9 min-w-0 flex-1 rounded-[var(--radius-control)] border border-line bg-white px-3 text-base text-navy outline-none placeholder:text-muted focus:border-primary md:text-sm" />
+      <button type="submit" disabled={!title.trim() || busy}
+        className="h-9 rounded-[var(--radius-control)] bg-primary px-3 text-[13px] font-semibold text-white hover:bg-primary-hover disabled:opacity-50">Add</button>
+      <button type="button" onClick={() => { setTitle(""); setOpen(false); }} className="h-9 px-2 text-[13px] font-medium text-muted hover:text-navy">Done</button>
+      {hint && <span className="basis-full text-[11px] text-muted">{hint}</span>}
+    </form>
   );
 }
 
