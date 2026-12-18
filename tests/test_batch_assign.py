@@ -49,3 +49,26 @@ def test_cut_off_answer_keeps_whole_entries():
 def test_unusable_answer_suggests_nothing():
     assert run("sorry") == []
     assert run('["b-home"]') == []
+
+
+def test_clustered_answer_groups_and_loose():
+    raw = '''{"groups": [
+      {"name": "GameID Development", "batch": null, "why": "Same GameID app", "tasks": [2, 3]},
+      {"name": "Home & Errands", "batch": 1, "why": "House chore", "tasks": [1]}
+    ], "loose": [{"t": 4, "why": "One-off"}]}'''
+    assert run(raw) == [
+        {"taskId": "t2", "suggestedBatchId": None, "suggestedNewBatch": "GameID Development", "reason": "Same GameID app"},
+        {"taskId": "t3", "suggestedBatchId": None, "suggestedNewBatch": "GameID Development", "reason": "Same GameID app"},
+        {"taskId": "t1", "suggestedBatchId": "b-home", "suggestedNewBatch": None, "reason": "House chore"},
+        {"taskId": "t4", "suggestedBatchId": None, "suggestedNewBatch": None, "reason": "One-off"},
+    ]
+
+
+def test_cluster_named_like_an_existing_batch_joins_it():
+    out = run('{"groups": [{"name": "money & admin", "batch": null, "tasks": [1]}], "loose": []}')
+    assert out[0]["suggestedBatchId"] == "b-money"
+
+
+def test_cut_off_clustered_answer_keeps_whole_clusters():
+    raw = '{"groups": [{"name": "AI Development", "batch": null, "why": "AI", "tasks": [1, 2]}, {"name": "Chur'
+    assert [(s["taskId"], s["suggestedNewBatch"]) for s in run(raw)] == [("t1", "AI Development"), ("t2", "AI Development")]

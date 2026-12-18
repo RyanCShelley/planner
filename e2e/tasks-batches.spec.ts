@@ -231,3 +231,44 @@ test("look at tomorrow or any picked day", async ({ page, context }, info) => {
     await call(`items?title=like.*${suffix}*`, {}, "DELETE");
   }
 });
+
+// Ryan's Dec 17 mock: Helm's new clusters first, then existing batches, then what it left loose; groups fold.
+test("Help me batch shows new clusters first, then batches, then loose", async ({ page, context }, info) => {
+  const call = await rest(context);
+  await call("items?done_at=is.null", { someday: true }, "PATCH");
+  await call("rpc/seed_task_batches", {});
+  const batches = await call<{ id: string; name: string }>("task_batches?select=id,name&order=sort_order");
+  const batch = (name: string) => batches.find((b) => b.name === name)!.id;
+  const tag = `z${Math.random().toString(36).slice(2, 7)}`;
+  const titles = ["Lights on the house", "Game ID - Deer recognition model", "GameID updates", "Building PSLMs - personalized small language models",
+    "Use my thesis to write a book on AI model drift", "Look into Church Trac", "Hockey game with the Cates", "Renew passport before spring trip"];
+  const rows = await call<{ id: string; title: string }>("items", titles.map((t) => ({ title: `${t} ${tag}` })));
+  const id = (t: string) => rows.find((r) => r.title.startsWith(t))!.id;
+  const s = (t: string, b: string | null, n: string | null, reason: string) => ({ taskId: id(t), suggestedBatchId: b, suggestedNewBatch: n, reason });
+  await page.route("**/api/ai/batch-assign", (route) => route.fulfill({ json: { suggestions: [
+    s("Lights on the house", batch("Home & Errands"), null, "House chore"),
+    s("Game ID", null, "GameID Development", "Same GameID app"),
+    s("GameID updates", null, "GameID Development", "Same GameID app"),
+    s("Building PSLMs", null, "AI Development", "AI research and models"),
+    s("Use my thesis", null, "AI Development", "AI research and models"),
+    s("Look into Church Trac", null, "Church & Ministry", "Church software"),
+    s("Hockey game", batch("Family"), null, "Time with friends and family"),
+    s("Renew passport", null, null, "One-off errand"),
+  ] } }));
+  try {
+    await page.goto("/actions?show=all");
+    await page.getByRole("button", { name: /Help me batch|^Batch/ }).first().click();
+    const drawer = page.getByRole("dialog", { name: "Help me batch" });
+    await expect(drawer.getByText("House chore")).toBeVisible();
+    const names = await drawer.locator("section").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+    expect(names).toEqual(["GameID Development", "AI Development", "Church & Ministry", "Home & Errands", "Family", "Unbatched"]);
+    await expect(drawer.getByRole("region", { name: "Unbatched" }).getByText("Left loose")).toBeVisible();
+    await shot(page, info.project.name, "3b-help-me-batch-clusters");
+    // A group folds away.
+    const ai = drawer.getByRole("region", { name: "AI Development" });
+    await ai.getByRole("button", { name: /AI Development/ }).first().click();
+    await expect(ai.getByText("AI research and models")).toHaveCount(0);
+  } finally {
+    await call(`items?title=like.*${tag}*`, {}, "DELETE");
+  }
+});

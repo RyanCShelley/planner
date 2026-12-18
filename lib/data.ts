@@ -461,12 +461,12 @@ export async function saveBatch(batch: Partial<Omit<TaskBatch, "created_at" | "i
 }
 
 /** A batch by name for Help me batch: the existing one (any case) or a new one. Returns its id, or null on error. */
-export async function ensureBatch(name: string, existing: Pick<TaskBatch, "id" | "name" | "color" | "sort_order">[], colors: string[]) {
+export async function ensureBatch(name: string, existing: Pick<TaskBatch, "id" | "name" | "color" | "sort_order">[], colors: string[], prefer?: string) {
   const clean = name.trim().slice(0, 40);
   const hit = existing.find((b) => b.name.trim().toLowerCase() === clean.toLowerCase());
   if (hit) return hit.id;
   const used = new Set(existing.map((b) => b.color.toLowerCase()));
-  const color = colors.find((c) => !used.has(c.toLowerCase())) ?? colors[existing.length % colors.length];
+  const color = prefer ?? colors.find((c) => !used.has(c.toLowerCase())) ?? colors[existing.length % colors.length];
   const sort_order = Math.max(0, ...existing.map((b) => b.sort_order)) + 1;
   const { data, error } = await db().from("task_batches").insert({ name: clean, color, sort_order }).select("id").single();
   if (error) { showError(error.message); return null; }
