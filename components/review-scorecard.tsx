@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { ReviewCheckins } from "./review-checkins";
 import { useState } from "react";
-import { db, goalHref, mutate, saveReviewSummary, useAreaRoles, useCheckins, useCompletionsSince, useGoalActivity, useReview } from "@/lib/data";
+import { db, goalHref, mutate, saveReviewSummary, useAreaRoles, useCheckins, useCompletionsSince, useGoalActivity, useLifeValues, useReview } from "@/lib/data";
 import { useWins } from "@/lib/celebrations";
 import { addDays, today, weekStart } from "@/lib/dates";
 import { AreaIcon } from "@/lib/icons";
@@ -78,7 +78,7 @@ export function idleGoals(goals: Goal[], activity: GoalActivity[], projects: Pro
     .sort((a, b) => b.days - a.days);
 }
 
-export function Scorecard({ areas, goals, projects }: { areas: Area[]; goals: Goal[]; projects: Project[] }) {
+export function Scorecard({ areas, goals, projects, loading: parentLoading = false }: { areas: Area[]; goals: Goal[]; projects: Project[]; loading?: boolean }) {
   const t = today();
   const since = addDays(t, -6);
   const completions = useCompletionsSince(since);
@@ -90,7 +90,8 @@ export function Scorecard({ areas, goals, projects }: { areas: Area[]; goals: Go
   const touched = new Set((completions ?? []).map((c) => c.goal_id).filter(Boolean)).size;
   const wins = useWins();
   const checkins = useCheckins(since);
-  const ready = completions !== null && activity !== null && !wins.loading && !checkins.loading;
+  const values = useLifeValues();
+  const ready = !parentLoading && completions !== null && activity !== null && !wins.loading && !checkins.loading && !values.loading;
   const loading = !ready;
 
   return (
@@ -105,10 +106,10 @@ export function Scorecard({ areas, goals, projects }: { areas: Area[]; goals: Go
 
       {/* Until last week's numbers arrive, hold the space: otherwise the wins, needs and areas pop in above the
           summary and push it (and the Next button) down the screen. */}
-      {loading ? <p aria-busy="true" className="min-h-[28rem] text-sm text-[var(--muted)]">Adding up last week…</p> : <>
+      {loading ? <p aria-busy="true" className="min-h-[100dvh] text-sm text-[var(--muted)]">Adding up last week…</p> : <>
       <ReviewNeeds since={since} wins={wins.wins} />
 
-      <ReviewCheckins since={since} areas={areas} checkins={checkins.checkins} />
+      <ReviewCheckins since={since} areas={areas} checkins={checkins.checkins} values={values.values} />
 
       <h3 className="text-sm font-semibold text-[var(--navy)]">By area</h3>
       <ul aria-label="Scorecard by area" className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)]">

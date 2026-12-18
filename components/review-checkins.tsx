@@ -2,17 +2,15 @@
 
 // Weekly Review: the End the day check-ins as a week of dots, one row per core-four area and one for the values.
 
-import { useLifeValues } from "@/lib/data";
 import { addDays } from "@/lib/dates";
 import { AreaIcon } from "@/lib/icons";
-import type { Area, DayCheckin } from "@/lib/types";
+import type { Area, DayCheckin, LifeValue } from "@/lib/types";
 
 const RATING = { 1: ["bg-[var(--danger)]", "Rough"], 2: ["bg-[var(--sun-strong)]", "Okay"], 3: ["bg-[var(--success)]", "Good"] } as const;
 const LIVED = { no: ["bg-[var(--danger)]", "Not really"], some: ["bg-[var(--sun-strong)]", "Some"], yes: ["bg-[var(--success)]", "Yes"] } as const;
 
-/** `checkins` comes from the scorecard, which waits for all of its data before drawing. */
-export function ReviewCheckins({ since, areas, checkins }: { since: string; areas: Area[]; checkins: DayCheckin[] }) {
-  const { values } = useLifeValues();
+/** `checkins` and `values` come from the scorecard, which waits for all of its data before drawing. */
+export function ReviewCheckins({ since, areas, checkins, values }: { since: string; areas: Area[]; checkins: DayCheckin[]; values: LifeValue[] }) {
   const days = Array.from({ length: 7 }, (_, n) => addDays(since, n));
   const byDay = new Map(checkins.map((c) => [c.day, c]));
   const core = areas.filter((a) => a.name !== "General").slice(0, 4);
