@@ -115,11 +115,11 @@ export default function ReviewPage() {
   const thisMon = mondayOfWeek(t);
   const nextMon = addDays(thisMon, 7);
 
-  const { areas } = useAreas();
+  const { areas, loading: areasLoading } = useAreas();
   const { items } = useItems({ open: false });
-  const { goals } = useGoals();
+  const { goals, loading: goalsLoading } = useGoals();
   const { milestones } = useMilestones();
-  const { projects } = useProjects();
+  const { projects, loading: projectsLoading } = useProjects();
   const { docs } = useLifePlanDocs();
 
   useEffect(() => {
@@ -229,7 +229,7 @@ export default function ReviewPage() {
         </nav>
 
         <section className="rounded-2xl border border-[var(--line)] bg-white p-6">
-          {step === 1 && <Scorecard areas={areas} goals={goals} projects={projects} />}
+          {step === 1 && <Scorecard areas={areas} goals={goals} projects={projects} loading={areasLoading || goalsLoading || projectsLoading} />}
 
           {step === 2 && (
             <div className="space-y-4">

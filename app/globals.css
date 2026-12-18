@@ -103,6 +103,8 @@ html,
 body {
   background: var(--bg);
   color: var(--text);
+  /* No rubber-band bounce of the whole app on iPhone (the header and tab bar stay put); lists still scroll. */
+  overscroll-behavior-y: none;
 }
 
 /* Helm is light-mode only. Native controls follow the page, not the OS, so a Mac or iPhone in dark mode never
