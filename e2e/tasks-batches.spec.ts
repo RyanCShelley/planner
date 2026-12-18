@@ -134,7 +134,7 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
     await call(`items?id=in.(${deerRow.id},${gameRow.id},${oneoffRow.id})`, {}, "DELETE");
 
     // Add task: Helm hints the batch from where similar tasks sit.
-    await page.getByRole("button", { name: "Add task" }).click();
+    await page.getByRole("button", { name: "Add task", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add task" });
     const newTitle = `Replace furnace filters ${suffix}`;
     await dialog.getByLabel("Task title").fill(newTitle);
@@ -147,7 +147,7 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
     await dialog.getByLabel("Due date").fill(later);
     await dialog.getByLabel("Remind me at").fill("09:30");
     await shot(page, info.project.name, "4-add-task");
-    await dialog.getByRole("button", { name: "Add task" }).click();
+    await dialog.getByRole("button", { name: "Add task", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await call<{ batch_id: string }>(`items?title=eq.${encodeURIComponent(newTitle)}&select=batch_id`))[0]?.batch_id).toBe(batch("Home & Errands"));
     const added = (await call<{ due_date: string; due_time: string }>(`items?title=eq.${encodeURIComponent(newTitle)}&select=due_date,due_time`))[0];
@@ -171,7 +171,7 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
 test("native controls stay light when the OS is in dark mode", async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/actions");
-  if (info.project.name === "iphone") await page.getByRole("button", { name: "Add task" }).click();
+  if (info.project.name === "iphone") await page.getByRole("button", { name: "Add task", exact: true }).click();
   else await page.getByRole("button", { name: /^Filter/ }).click();
   const select = page.getByRole("combobox").first();
   await expect(select).toBeVisible();
@@ -216,7 +216,7 @@ test("look at tomorrow or any picked day", async ({ page, context }, info) => {
       // It sticks after a reload, and Add task starts on that day.
       await page.reload();
       await expect(page.getByText(later, { exact: true })).toBeVisible();
-      await page.getByRole("button", { name: "Add task" }).click();
+      await page.getByRole("button", { name: "Add task", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "Add task" }).getByLabel("Due date")).toHaveValue(shiftDays(t, 12));
     } else {
       await page.getByRole("button", { name: /^Filter/ }).click();
@@ -270,5 +270,53 @@ test("Help me batch shows new clusters first, then batches, then loose", async (
     await expect(ai.getByText("AI research and models")).toHaveCount(0);
   } finally {
     await call(`items?title=like.*${tag}*`, {}, "DELETE");
+  }
+});
+
+// Ryan, 2026-12-18: add more tasks right under a batch, Teamwork-style.
+test("add tasks right under a batch", async ({ page, context }, info) => {
+  const call = await rest(context);
+  const t = localToday();
+  await call("items?done_at=is.null", { someday: true }, "PATCH");
+  await call("items?picked_for=not.is.null", { picked_for: null, pick_rank: null }, "PATCH");
+  const tag = `w${Math.random().toString(36).slice(2, 7)}`;
+  const [b] = await call<{ id: string }>("task_batches", { name: `AI Tool Research ${tag}`, color: "#B42332", sort_order: 0 });
+  await call("items", { title: `Use my thesis to write a book on AI model drift ${tag}`, batch_id: b.id, due_date: t });
+  const one = `Compare local LLM runners ${tag}`;
+  const two = `Read the drift benchmark paper ${tag}`;
+  try {
+    await page.goto("/actions?show=all");
+    const group = page.getByRole("region", { name: `AI Tool Research ${tag}` });
+    await group.getByRole("button", { name: `Add task to AI Tool Research ${tag}` }).click();
+    const box = group.getByLabel(`New task in AI Tool Research ${tag}`);
+    await expect(group.getByText("No date. Press Enter to add, Esc to close.")).toBeVisible();
+    await box.fill(one);
+    await box.press("Enter");
+    await expect(group.getByText(one, { exact: true })).toBeVisible();
+    await expect(box).toHaveValue(""); // stays open for the next one
+    await box.fill(two);
+    await shot(page, info.project.name, "8-add-under-batch");
+    await group.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(group.getByText(two, { exact: true })).toBeVisible();
+    await expect(group.getByText("3", { exact: true })).toBeVisible();
+    await box.press("Escape");
+    await expect(box).toHaveCount(0);
+    const saved = await call<{ title: string; batch_id: string; due_date: string | null }>(`items?title=like.*${tag}*&select=title,batch_id,due_date`);
+    expect(saved.filter((r) => r.batch_id === b.id)).toHaveLength(3);
+    expect(saved.find((r) => r.title === one)!.due_date).toBeNull();
+    if (info.project.name === "mac") {
+      // From Today, a task added under a batch is due today so it stays in view.
+      await page.goto("/actions?show=today");
+      const today = page.getByRole("region", { name: `AI Tool Research ${tag}` });
+      await today.getByRole("button", { name: `Add task to AI Tool Research ${tag}` }).click();
+      await today.getByLabel(`New task in AI Tool Research ${tag}`).fill(`Due today ${tag}`);
+      await today.getByLabel(`New task in AI Tool Research ${tag}`).press("Enter");
+      await expect(today.getByText(`Due today ${tag}`, { exact: true })).toBeVisible();
+      const [row] = await call<{ due_date: string }>(`items?title=eq.${encodeURIComponent(`Due today ${tag}`)}&select=due_date`);
+      expect(row.due_date).toBe(t);
+    }
+  } finally {
+    await call(`items?title=like.*${tag}*`, {}, "DELETE");
+    await call(`task_batches?id=eq.${b.id}`, {}, "DELETE");
   }
 });

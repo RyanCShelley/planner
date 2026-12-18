@@ -16,6 +16,8 @@ import { Segmented } from "@/components/ui/segmented";
 import { WeekBoard } from "@/components/week-board";
 import { pickForDay, useAreas, useBatches, useCompletedItems, useDayPicks, useGoals, useItems, useProjects } from "@/lib/data";
 import { addDays, dayLabel, today, weekStart } from "@/lib/dates";
+import { addTasks } from "@/lib/auto-area";
+import { inWeek } from "@/lib/when";
 import {
   DEFAULT_VIEW, SORTS, WHENS, countsByDay, filterCount, groupForList, homeOf, isListed, showsTopThree, summaryCounts, viewTasks, whenFromShow,
   type TaskSort, type TaskView, type TaskWhen,
@@ -126,6 +128,13 @@ export default function TasksPage() {
   const savedLabel = view.when === "day" ? dayLabel(view.day) : SAVED.find(([s]) => s === savedOf(view))![1];
   const addWhen: AddWhen = view.when === "today" ? "today" : view.when === "week" ? "week" : view.when === "day" ? "date" : "none";
   const addBatch = view.group.startsWith("b:") ? view.group.slice(2) : "";
+  // + Add task under a batch: dated like the view it was added from, so it shows up right where he typed it.
+  const addTo = (batchId: string, title: string) => {
+    const dated: Partial<Item> = addWhen === "today" ? { due_date: t } : addWhen === "week" ? inWeek(monday) : addWhen === "date" ? { due_date: view.day } : {};
+    return addTasks({ title, batch_id: batchId, ...dated });
+  };
+  const addHint = addWhen === "today" ? "Due today. Press Enter to add, Esc to close." : addWhen === "week" ? "Due this week. Press Enter to add, Esc to close."
+    : addWhen === "date" ? `Due ${dayLabel(view.day)}. Press Enter to add, Esc to close.` : "No date. Press Enter to add, Esc to close.";
   const nextSort = Math.max(0, ...batches.map((b) => b.sort_order)) + 1;
 
   const dialogs = (<>
@@ -137,7 +146,7 @@ export default function TasksPage() {
 
   const list = (
     <TaskGroupList groups={groups} areas={areas} ranks={ranks} onOpen={setOpenItem} activeId={openItem?.id} onTop3={pin}
-      onAutoBatch={() => setDrawer(true)} onEditBatch={setEditing} batches={batches}
+      onAutoBatch={() => setDrawer(true)} onEditBatch={setEditing} batches={batches} onAddTo={addTo} addHint={addHint}
       empty={view.three ? "" : pinTop ? EMPTY[view.when] : view.q || view.group ? "No tasks match this view." : EMPTY[view.when]} />
   );
 
