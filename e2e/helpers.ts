@@ -61,14 +61,12 @@ export async function openCapture(page: Page) {
   await page.getByRole("menuitem", { name: "Add a task" }).click();
 }
 
-/** On a project page, open the Break it down step (Result, Parts, Order, Actions). */
-export async function projectStep(page: Page, step: "Result" | "Ideas" | "Sharpen" | "Group & order" | "Schedule") {
-  // A fully scheduled project opens on My plan; Edit plan goes back to the steps.
-  const nav = page.getByRole("navigation", { name: "Plan steps" });
-  const edit = page.getByRole("button", { name: "✎ Edit plan" });
-  await expect(nav.or(edit)).toBeVisible();
-  if (await edit.isVisible()) await edit.click();
-  await page.getByRole("navigation", { name: "Plan steps" }).getByRole("button", { name: step, exact: true }).click();
+/** On a project page, open the Ideas & batches or Timeline tab. */
+export async function projectStep(page: Page, step: "Result" | "Ideas" | "Sharpen" | "Group & order" | "Schedule" | "Timeline") {
+  const tabs = page.getByRole("tablist", { name: "Project views" });
+  await expect(tabs).toBeVisible();
+  const target = step === "Schedule" || step === "Timeline" ? "Timeline" : "Ideas & batches";
+  await tabs.getByRole("tab", { name: target, exact: true }).click();
 }
 
 /** Tasks page: "Add a task" opens a small dialog; Enter saves (When follows the view, e.g. Today). */

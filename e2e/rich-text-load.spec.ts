@@ -26,7 +26,7 @@ test("Life Plan shows saved text on first load, without switching tabs", async (
   await saveDoc(call, "think_and_grow_rich", "Think & Grow Rich — Financial Focus", `<p>${money}</p>`);
 
   await slowReads(page, "life_plan_docs");
-  await page.goto("/areas");
+  await page.goto("/areas?tab=resolutions");
   const editor = page.getByRole("textbox", { name: "Mission and Resolutions" });
   await expect(editor).toBeVisible();
   await expect(editor).toContainText(mission);

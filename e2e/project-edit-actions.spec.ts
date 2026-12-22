@@ -15,7 +15,7 @@ test("edit project actions and their chunks", async ({ page, context }, info) =>
   ]);
   await page.goto(`/projects/${project.id}`);
   await projectStep(page, "Schedule");
-  const actions = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Schedule the musts/ }) });
+  const actions = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Project tasks/ }) });
   await expect(actions.getByRole("heading", { name: "Build" })).toBeVisible();
 
   // Click a title and edit it in place.

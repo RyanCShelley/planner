@@ -8,7 +8,7 @@ async function newProject(page: import("@playwright/test").Page, title: string) 
   const titleInput = page.getByLabel("Project title");
   await titleInput.fill(title);
   await titleInput.blur();
-  await expect(page.getByRole("heading", { name: "Result" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Project goal" })).toBeVisible();
   return page.url();
 }
 
