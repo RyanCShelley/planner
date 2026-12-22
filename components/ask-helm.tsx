@@ -380,15 +380,15 @@ export function AskChat({ inputRef, showHero = false }: { inputRef?: React.RefOb
   );
 }
 
-export function AskTitle() {
+export function AskTitle({ subtitle = "Your planner, in conversation" }: { subtitle?: string } = {}) {
   return (
     <span className="flex items-center gap-2.5">
       <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-primary text-white">
         <HelmCompass className="size-4" />
       </span>
-      <span className="leading-tight">
+      <span className="min-w-0 leading-tight">
         <span className="block text-[15px] font-bold text-navy">Ask Helm</span>
-        <span className="block text-[11px] font-normal text-muted">Your planner, in conversation</span>
+        <span className="block truncate text-[11px] font-normal text-muted">{subtitle}</span>
       </span>
     </span>
   );

@@ -7,6 +7,7 @@ const noErrors = async (page: Page) => expect(page.getByText("Something went wro
 async function newArea(page: Page) {
   const name = uid("Focus test");
   await page.goto("/areas");
+  await page.getByRole("button", { name: "Edit life plan" }).click();
   await page.getByRole("button", { name: "Focus Areas & Roles" }).click();
   await page.getByPlaceholder("Add new Focus Area…").fill(name);
   await page.getByRole("button", { name: "+ Add Area" }).click();

@@ -42,12 +42,17 @@ test("Other notes: create, edit and turn a note into a task", async ({ page, con
   await noErrors(page);
 });
 
-test("Life Plan tabs and Focus Areas & Roles management work", async ({ page }) => {
+test("Life Plan overview, cards, and Focus Areas & Roles management work", async ({ page }) => {
   const areaName = uid("Adventure");
   const roleName = uid("Trail Runner");
 
   await page.goto("/areas");
-  await expect(page.getByRole("heading", { name: "Life Plan" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Life Plan", level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Ultimate Purpose" })).toBeVisible();
+  await expect(page.getByText("Financial vision", { exact: true })).toBeVisible();
+  await expect(page.getByText("Personal development", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit life plan" }).click();
   await page.getByRole("button", { name: "Financial Focus (Think & Grow Rich)" }).click();
   await expect(page.getByText("Think & Grow Rich — Financial Focus & Vision")).toBeVisible();
 
