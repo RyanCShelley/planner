@@ -299,9 +299,10 @@ export const teamworkProjects = () => teamworkJson<{ projects: TeamworkRef[] }>(
 export const teamworkTasklists = (projectId: string) =>
   teamworkJson<{ tasklists: TeamworkRef[] }>(`/api/teamwork/projects/${projectId}/tasklists`).then((r) => r.tasklists);
 /** Makes the task in Teamwork (assigned to Ryan) and removes it from Helm. */
-export const sendToTeamwork = (itemId: string, tasklistId: string, dueDate: string | null) =>
+/** `names` are for Helm's own record of the move (teamwork_moves). */
+export const sendToTeamwork = (itemId: string, tasklistId: string, dueDate: string | null, names: { project?: string; tasklist?: string } = {}) =>
   teamworkJson<{ task_id: string; url: string; removed: boolean }>("/api/teamwork/send", {
-    method: "POST", body: JSON.stringify({ item_id: itemId, tasklist_id: tasklistId, due_date: dueDate }),
+    method: "POST", body: JSON.stringify({ item_id: itemId, tasklist_id: tasklistId, due_date: dueDate, ...names }),
   });
 
 // --- Phase 5: About me drafts and coaching commitments (advisory; the page saves) --------------------------------

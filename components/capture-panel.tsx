@@ -200,8 +200,8 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
       setControl(null);
       onSaved(message);
       onClose();
-      // Saved without an area: Helm files it now (Undo in the toast).
-      if (!fields.area_id && savedIds.length) void fileAreas(savedIds);
+      // Not in a project: Helm files it now, by area and work or personal (Change in the toast).
+      if (!fields.project_id && savedIds.length) void fileAreas(savedIds);
     } finally {
       setSaving(false);
     }

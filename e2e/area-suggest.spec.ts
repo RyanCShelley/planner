@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addTaskOnTasksPage, makeProject, projectStep, rest, uid } from "./helpers";
+import { addTaskOnTasksPage, makeProject, projectStep, rest, uid, openCapture } from "./helpers";
 
 const noErrors = async (page: Page) => expect(page.getByText("Something went wrong")).toHaveCount(0);
 type Row = { id: string; area_id: string | null };
@@ -27,7 +27,7 @@ test("a task saved without an area is filed by Helm, and Change moves it", async
     await addTaskOnTasksPage(page, title);
   } else {
     await page.goto("/actions?show=nodate");
-    await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
+    await openCapture(page);
     const capture = page.getByRole("dialog", { name: "Quick Capture" });
     await capture.getByRole("textbox", { name: "Task text" }).fill(title);
     await capture.getByRole("button", { name: "Save", exact: true }).click();

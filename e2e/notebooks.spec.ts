@@ -23,6 +23,7 @@ test("devotional from Start the day, coaching commitments to Tasks, notebook set
 
   // Start the day: Devotional has a Write button that opens today's page.
   await page.goto("/helm");
+  await page.getByRole("button", { name: "Morning ritual" }).click();
   await page.getByRole("link", { name: "Write Devotional" }).click();
   await expect(page).toHaveURL(/\/notebooks$/);
   for (const q of ["What did I just read?", "What stuck out?", "What do I need to change?", "Prayer"]) {

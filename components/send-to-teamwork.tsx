@@ -46,11 +46,13 @@ export function SendToTeamwork({ item, onSent, onCancel }: { item: Item; onSent:
     if (!listId) return;
     setBusy(true);
     try {
-      const sent = await sendToTeamwork(item.id, listId, due || null);
+      const sent = await sendToTeamwork(item.id, listId, due || null, {
+        project: projects?.find((p) => p.id === projectId)?.name, tasklist: lists?.find((l) => l.id === listId)?.name,
+      });
       window.localStorage.setItem(LAST_PROJECT, projectId);
       window.localStorage.setItem(lastList(projectId), listId);
       changed();
-      notify({ message: "Sent to Teamwork", actionLabel: "Open", undo: () => window.open(sent.url, "_blank", "noopener") });
+      notify({ message: "Moved to Teamwork", actionLabel: "Open", undo: () => window.open(sent.url, "_blank", "noopener") });
       onSent();
     } catch (e) {
       showError((e as Error).message);
@@ -83,8 +85,8 @@ export function SendToTeamwork({ item, onSent, onCancel }: { item: Item; onSent:
       <p className="text-xs text-muted">Assigned to you. Notes and links go in the description. It leaves Helm once Teamwork has it.</p>
       <div className="flex gap-2">
         <button type="button" disabled={!listId || busy} onClick={() => void send()}
-          className="h-10 flex-1 rounded-lg bg-[#6F4BB8] px-4 text-sm font-semibold text-white disabled:opacity-40">
-          {busy ? "Sending…" : "Send and remove from Helm"}
+          className="h-10 flex-1 rounded-lg bg-primary px-4 text-sm font-semibold text-white disabled:opacity-40">
+          {busy ? "Moving…" : "Move to Teamwork"}
         </button>
         {onCancel && <button type="button" onClick={onCancel} className="h-10 rounded-lg border border-line px-4 text-sm font-semibold text-navy">Cancel</button>}
       </div>

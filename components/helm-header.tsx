@@ -1,19 +1,19 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AskHelmDrawer } from "./ask-helm-drawer";
 import { Bell, Plus, X } from "lucide-react";
-import { HelmLockup, HelmSmallMark } from "./brand/helm-logo";
+import { HelmCompass, HelmWordmark } from "./brand/helm-compass";
+import { MenuButton } from "./nav";
 import { buttonClass } from "./ui/button";
 import { CapturePanel, type CaptureMode } from "./capture-panel";
 import { OPEN_ASK_HELM, OPEN_CAPTURE } from "@/lib/data";
+import { setChatInput } from "@/lib/helm-chat";
 import { enablePushNotifications, sendTestNotification } from "@/lib/integrations";
 
 export function HelmHeader() {
   const [askOpen, setAskOpen] = useState(false);
-  const [askPrompt, setAskPrompt] = useState<string>("");
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureMode, setCaptureMode] = useState<CaptureMode>("text");
   const [toast, setToast] = useState<string | null>(null);
@@ -21,8 +21,9 @@ export function HelmHeader() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   // Tasks has its own toolbar, so the Mac top bar keeps only Ask Helm + Capture there (Ryan, Dec 16).
   // "What do I need?" left the header everywhere (Ryan, Dec 16); it opens from Celebrate > Resets.
-  const lean = usePathname()?.startsWith("/actions") ?? false;
-
+  const path = usePathname() ?? "";
+  const lean = path.startsWith("/actions");
+  const onToday = path.startsWith("/helm"); // Today draws its own header; the panels below still live here.
 
   function flashToast(msg: string) {
     setToast(msg);
@@ -37,8 +38,11 @@ export function HelmHeader() {
     };
     const onAsk = (e: Event) => {
       const prompt = (e as CustomEvent<string>).detail || "";
-      setAskPrompt(prompt);
-      setAskOpen(true);
+      if (prompt) setChatInput(prompt);
+      // Today keeps the chat beside the plan on iPad and Mac: go there instead of opening a second one.
+      const docked = document.querySelector<HTMLElement>("[data-ask-docked] input");
+      if (docked?.offsetParent) docked.focus();
+      else setAskOpen(true);
     };
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -73,11 +77,8 @@ export function HelmHeader() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex min-h-[56px] shrink-0 items-center justify-between border-b border-line bg-white/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur md:h-16 md:min-h-0 md:justify-end md:px-8 md:pt-0">
-        {/* Mobile brand lockup */}
-        <Link href="/helm" aria-label="Helm home" className="text-[15px] md:hidden">
-          <HelmLockup className="h-7" />
-        </Link>
+      {!onToday && <header className="sticky top-0 z-30 flex min-h-[56px] shrink-0 items-center justify-between border-b border-line bg-white/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur md:h-16 md:min-h-0 md:justify-end md:px-8 md:pt-0">
+        <div className="-ml-1 flex items-center gap-2 md:hidden"><MenuButton /><HelmWordmark /></div>
 
         <div className="flex shrink-0 items-center gap-1 md:gap-2">
           <button
@@ -92,13 +93,10 @@ export function HelmHeader() {
 
           <button
             type="button"
-            onClick={() => {
-              setAskPrompt("");
-              setAskOpen(true);
-            }}
+            onClick={() => setAskOpen(true)}
             className={buttonClass("secondary", "md", "max-md:hidden")}
           >
-            <HelmSmallMark className="h-[18px] w-auto" />
+            <HelmCompass className="size-[18px] text-primary" />
             <span>Ask Helm</span>
           </button>
 
@@ -136,7 +134,7 @@ export function HelmHeader() {
             </div>
           </div>
         )}
-      </header>
+      </header>}
 
       <CapturePanel open={captureOpen} mode={captureMode} onClose={() => setCaptureOpen(false)} onSaved={flashToast} />
 
@@ -146,7 +144,7 @@ export function HelmHeader() {
         </div>
       )}
 
-      <AskHelmDrawer open={askOpen} initialPrompt={askPrompt} onClose={() => setAskOpen(false)} />
+      <AskHelmDrawer open={askOpen} onClose={() => setAskOpen(false)} />
     </>
   );
 }

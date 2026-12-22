@@ -77,7 +77,7 @@ export function Toast() {
   if (!msg && action && choosing && action.choices) {
     const choices = action.choices;
     return (
-      <div role="group" aria-label="Change area" className="fixed inset-x-4 bottom-36 z-[60] mx-auto max-w-sm rounded-xl bg-text px-4 py-3 text-sm text-bg shadow-lg md:bottom-6">
+      <div role="group" aria-label="Change area" className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] mx-auto max-w-sm rounded-xl bg-text px-4 py-3 text-sm text-bg shadow-lg md:bottom-6">
         <p className="mb-2 font-medium">Move it to</p>
         <div className="flex flex-wrap gap-2">
           {choices.map((choice) => (
@@ -90,7 +90,7 @@ export function Toast() {
   }
   if (!msg && action) {
     return (
-      <div role="status" className="fixed inset-x-4 bottom-36 z-[60] mx-auto flex max-w-sm items-center justify-between gap-2 rounded-xl bg-text px-4 py-2 text-sm text-bg shadow-lg md:bottom-6">
+      <div role="status" className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] mx-auto flex max-w-sm items-center justify-between gap-2 rounded-xl bg-text px-4 py-2 text-sm text-bg shadow-lg md:bottom-6">
         <p className="min-w-0 flex-1 break-words font-medium">{action.message}</p>
         {action.choices && <button className="min-h-11 shrink-0 px-3 font-semibold underline"
           onClick={() => { clearTimeout(actionTimer.current); setChoosing(true); }}>Change</button>}
@@ -102,7 +102,7 @@ export function Toast() {
   if (!msg && completed) {
     const { progress } = completed;
     return (
-      <div role="status" className="fixed inset-x-4 bottom-36 z-[60] mx-auto flex max-w-sm items-center justify-between gap-2 rounded-xl bg-text px-4 py-2 text-sm text-bg shadow-lg md:bottom-6">
+      <div role="status" className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] mx-auto flex max-w-sm items-center justify-between gap-2 rounded-xl bg-text px-4 py-2 text-sm text-bg shadow-lg md:bottom-6">
         <div className="min-w-0 flex-1">
           <p className="font-medium">Task completed</p>
           {progress && (
@@ -123,7 +123,7 @@ export function Toast() {
     );
   }
   return (
-    <div role="alert" className="fixed inset-x-4 bottom-20 z-[60] mx-auto max-w-md rounded-xl border border-area-coral/50 bg-surface px-4 py-3 text-sm shadow-lg md:bottom-6">
+    <div role="alert" className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] mx-auto max-w-md rounded-xl border border-area-coral/50 bg-surface px-4 py-3 text-sm shadow-lg md:bottom-6">
       <span className="text-area-coral">Something went wrong:</span> {msg}
     </div>
   );

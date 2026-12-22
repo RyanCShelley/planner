@@ -1,174 +1,197 @@
 "use client";
 
+// The menu (Ryan's design, 2026-12-22). iPhone: a drawer behind the menu button. iPad: a narrow rail with icons and
+// names, and More opens the drawer. Mac: the full sidebar in two sections.
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment, useMemo, useState } from "react";
-import { BarChart3, NotebookPen, ListChecks, Compass, Flame, FolderKanban, MoreHorizontal, PartyPopper, Plus, Settings, ShipWheel, X, type LucideIcon } from "lucide-react";
-import { openCapture, useItems } from "@/lib/data";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BarChart3, CalendarCheck2, Compass, Flame, FolderKanban, ListChecks, Menu, MoreHorizontal, NotebookPen, PartyPopper, Settings, X, type LucideIcon } from "lucide-react";
+import { openAskHelm, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
 import type { Item } from "@/lib/types";
-import { HelmLockup } from "./brand/helm-logo";
+import { HelmCompass, HelmWordmark } from "./brand/helm-compass";
 
-type NavItem = { href: string; label: string; icon: LucideIcon };
+type Icon = LucideIcon | typeof HelmCompass;
+/** An entry with no `href` opens the Ask Helm chat. */
+type NavItem = { href?: string; label: string; short?: string; icon: Icon };
 
-// Ryan, 2026-12-15: Helm (the hub) replaces the Inbox; Tasks is task management; no calendar.
-export const NAV: NavItem[] = [
-  { href: "/helm", label: "Helm", icon: ShipWheel },
-  { href: "/actions", label: "Tasks", icon: ListChecks },
-  { href: "/projects", label: "Projects", icon: FolderKanban },
-  { href: "/review", label: "Weekly Review", icon: BarChart3 },
-  { href: "/areas", label: "Life Plan", icon: Compass },
-  { href: "/disciplines", label: "Disciplines", icon: Flame },
-  { href: "/celebrate", label: "Celebrate", icon: PartyPopper },
-  { href: "/notebooks", label: "Notebooks", icon: NotebookPen },
-  { href: "/settings", label: "Settings", icon: Settings },
+const TODAY: NavItem = { href: "/helm", label: "Today", icon: CalendarCheck2 };
+const ASK: NavItem = { label: "Ask Helm", short: "Helm", icon: HelmCompass };
+const TASKS: NavItem = { href: "/actions", label: "Tasks", icon: ListChecks };
+const PROJECTS: NavItem = { href: "/projects", label: "Projects", icon: FolderKanban };
+const LIFE_PLAN: NavItem = { href: "/areas", label: "Life plan", icon: Compass };
+const NOTEBOOKS: NavItem = { href: "/notebooks", label: "Notebooks", icon: NotebookPen };
+const REVIEW: NavItem = { href: "/review", label: "Weekly review", icon: BarChart3 };
+const DISCIPLINES: NavItem = { href: "/disciplines", label: "Disciplines", icon: Flame };
+const CELEBRATE: NavItem = { href: "/celebrate", label: "Celebrate", icon: PartyPopper };
+const SETTINGS: NavItem = { href: "/settings", label: "Settings", icon: Settings };
+
+const SECTIONS: { name: string; items: NavItem[] }[] = [
+  { name: "Workspace", items: [TODAY, ASK, TASKS, PROJECTS] },
+  { name: "Reflection", items: [LIFE_PLAN, NOTEBOOKS, REVIEW, DISCIPLINES, CELEBRATE] },
 ];
-const SECOND = "/areas"; // a divider sits above Life Plan
+const RAIL = [TODAY, ASK, TASKS, PROJECTS, DISCIPLINES, CELEBRATE];
 
-function isActive(path: string, href: string) {
-  if (href === "/areas") return path === "/areas";
-  return path.startsWith(href) || (href === "/projects" && (path.startsWith("/goals") || path.startsWith("/roles")));
+const OPEN_MENU = "helm:open-menu";
+
+function isActive(path: string, href?: string) {
+  if (!href) return false;
+  if (href === "/projects" && (path.startsWith("/goals") || path.startsWith("/roles"))) return true;
+  return path.startsWith(href);
 }
 
-function useCounts() {
+/** Open tasks due today or earlier, shown beside Tasks. */
+function useDueCount() {
   const { items } = useItems();
   const t = today();
-  return useMemo(() => ({
-    "/actions": items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t).length,
-  }) as Record<string, number>, [items, t]);
+  return useMemo(() => items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t).length, [items, t]);
+}
+
+/** Tasks dragged onto Tasks in the sidebar or rail move to today. */
+const dropOn = (n: NavItem) => (n === TASKS ? (item: Item) => void moveTask(item, onDay(today()), "Moved to Today") : undefined);
+
+function Row({ n, path, count, onPick, tall }: { n: NavItem; path: string; count?: number; onPick?: () => void; tall?: boolean }) {
+  const active = isActive(path, n.href);
+  const cls = `group flex w-full items-center gap-3 rounded-xl px-3 text-left transition-colors ${tall ? "min-h-12 text-[15px]" : "h-10 text-sm"} ${
+    active ? "bg-primary-soft font-semibold text-primary" : "font-medium text-navy hover:bg-surface-muted"}`;
+  const inside = (
+    <>
+      <n.icon className={`size-[18px] shrink-0 ${active ? "text-primary" : "text-muted group-hover:text-navy"}`} aria-hidden="true" />
+      <span>{n.label}</span>
+      {!!count && <span className={`ml-auto min-w-6 rounded-full px-1.5 text-center text-xs font-semibold leading-5 ${active ? "bg-white text-primary" : "bg-surface-muted text-muted"}`}>{count}</span>}
+    </>
+  );
+  return n.href
+    ? <Link href={n.href} onClick={onPick} aria-current={active ? "page" : undefined} className={cls}>{inside}</Link>
+    : <button type="button" onClick={() => { onPick?.(); openAskHelm(); }} className={cls}>{inside}</button>;
+}
+
+function Sections({ onPick, tall, drop }: { onPick?: () => void; tall?: boolean; drop?: boolean }) {
+  const path = usePathname();
+  const due = useDueCount();
+  return (
+    <nav aria-label="Primary" className="space-y-5">
+      {SECTIONS.map((s) => (
+        <div key={s.name}>
+          <p className="mb-1 px-3 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">{s.name}</p>
+          <ul className="space-y-0.5">
+            {s.items.map((n) => (
+              <li key={n.label}>
+                <DropTarget onDrop={drop ? dropOn(n) : undefined}><Row n={n} path={path} count={n === TASKS ? due : undefined} onPick={onPick} tall={tall} /></DropTarget>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
 }
 
 export function Sidebar() {
   const path = usePathname();
-  const counts = useCounts();
-
-  return (
-    <aside className="hidden w-[248px] shrink-0 flex-col border-r border-line bg-white md:sticky md:top-0 md:flex md:h-dvh">
-      <div className="flex h-16 items-center px-5">
-        <Link href="/helm" aria-label="Helm" className="text-[18px]">
-          <HelmLockup className="h-8" />
-        </Link>
-      </div>
-
-      <div className="flex flex-1 flex-col overflow-y-auto px-3 pb-6">
-        <nav aria-label="Primary" className="flex flex-col gap-0.5">
-          {NAV.map((n) => {
-            const active = isActive(path, n.href);
-            const count = counts[n.href];
-            const Icon = n.icon;
-            const drop = n.href === "/actions" ? { patch: onDay(today()), label: "Today" } : null;
-            return (
-              <Fragment key={n.href}>
-              {n.href === SECOND && <div className="mx-3 my-2 border-t border-line" aria-hidden="true" />}
-              <DropTarget onDrop={drop ? (item) => void moveTask(item, drop.patch, `Moved to ${drop.label}`) : undefined}>
-              <Link href={n.href} aria-current={active ? "page" : undefined}
-                className={`group flex h-10 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm transition-colors ${
-                  active ? "bg-primary-soft font-semibold text-primary-hover" : "font-medium text-navy hover:bg-surface-muted"
-                }`}>
-                <Icon className={`size-[18px] shrink-0 ${active ? "text-primary" : "text-muted group-hover:text-navy"}`} strokeWidth={2} aria-hidden="true" />
-                <span>{n.label}</span>
-                {typeof count === "number" && count > 0 && (
-                  <span className={`ml-auto min-w-6 rounded-full px-1.5 text-center text-xs font-semibold leading-5 ${active ? "bg-white text-primary-hover" : "bg-surface-muted text-muted"}`}>
-                    {count}
-                  </span>
-                )}
-              </Link>
-              </DropTarget>
-              </Fragment>
-            );
-          })}
-        </nav>
-      </div>
-    </aside>
-  );
-}
-
-/** Mobile: Helm, Tasks, a raised Capture button in the middle, Projects, More. */
-export function TabBar() {
-  const path = usePathname();
-  const counts = useCounts();
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreItems = NAV.filter((n) => ["/review", "/areas", "/disciplines", "/celebrate", "/notebooks", "/settings"].includes(n.href));
-  const isMoreActive = moreItems.some((n) => isActive(path, n.href)) || path.startsWith("/areas/");
-  const tabs = NAV.filter((n) => ["/helm", "/actions", "/projects"].includes(n.href));
-
-  const tab = (n: NavItem) => {
-    const active = isActive(path, n.href);
-    const Icon = n.icon;
-    const badge = counts[n.href] ?? 0;
-    return (
-      <Link key={n.href} href={n.href} onClick={() => setMoreOpen(false)} aria-current={active ? "page" : undefined}
-        className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 ${active ? "text-primary" : "text-muted"}`}>
-        <span className="relative">
-          <Icon className="size-6" strokeWidth={2} aria-hidden="true" />
-          {badge > 0 && (
-            <span className="absolute -right-2.5 -top-1.5 grid min-w-[18px] place-items-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-[18px] text-white">
-              {badge > 99 ? "99+" : badge}
-            </span>
-          )}
-        </span>
-        <span className={`text-[11px] leading-tight ${active ? "font-semibold" : "font-medium"}`}>{n.label}</span>
-      </Link>
-    );
-  };
-
+  const due = useDueCount();
+  const rail = "flex w-16 flex-col items-center justify-center gap-1 rounded-xl py-2 text-[10px]";
+  const tone = (active: boolean) => (active ? "bg-primary-soft font-semibold text-primary" : "font-medium text-muted hover:bg-surface-muted hover:text-navy");
   return (
     <>
-      {moreOpen && (
-        <div className="fixed inset-0 z-50 flex items-end bg-[var(--navy)]/40 md:hidden" onClick={() => setMoreOpen(false)}>
-          <div role="dialog" aria-label="More" onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-[var(--radius-panel)] bg-white px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 shadow-2xl">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" />
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-sm font-semibold text-navy">More</span>
-              <button type="button" onClick={() => setMoreOpen(false)} aria-label="Close menu"
-                className="grid size-11 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-surface-muted">
-                <X className="size-5" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="space-y-1">
-              {moreItems.map((n) => {
-                const active = isActive(path, n.href);
-                const Icon = n.icon;
-                return (
-                  <Link key={n.href} href={n.href} onClick={() => setMoreOpen(false)} aria-current={active ? "page" : undefined}
-                    className={`flex min-h-12 items-center gap-3 rounded-[var(--radius-control)] px-3 text-[15px] ${active ? "bg-primary-soft font-semibold text-primary-hover" : "font-medium text-navy hover:bg-surface-muted"}`}>
-                    <Icon className={`size-5 ${active ? "text-primary" : "text-muted"}`} aria-hidden="true" />
-                    <span>{n.label}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-        <div className="grid h-16 grid-cols-5 items-center px-1">
-          {tab(tabs[0])}
-          {tab(tabs[1])}
-          <div className="grid place-items-center">
-            <button type="button" onClick={() => openCapture("text")} aria-label="Quick Capture"
-              className="-mt-6 grid size-14 place-items-center rounded-full bg-primary text-white shadow-[0_6px_18px_rgba(36,116,198,0.35)] ring-4 ring-white transition active:scale-95">
-              <Plus className="size-7" strokeWidth={2.25} aria-hidden="true" />
-            </button>
-          </div>
-          {tab(tabs[2])}
-          <button type="button" onClick={() => setMoreOpen((v) => !v)} aria-label="More" aria-expanded={moreOpen}
-            className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 ${isMoreActive || moreOpen ? "text-primary" : "text-muted"}`}>
-            <MoreHorizontal className="size-6" strokeWidth={2} aria-hidden="true" />
-            <span className={`text-[11px] leading-tight ${isMoreActive || moreOpen ? "font-semibold" : "font-medium"}`}>More</span>
-          </button>
-        </div>
-      </nav>
+      {/* Mac */}
+      <aside className="hidden w-[217px] shrink-0 flex-col border-r border-line bg-white xl:sticky xl:top-0 xl:flex xl:h-dvh">
+        <Link href="/helm" aria-label="Helm home" className="flex h-[72px] shrink-0 items-center px-5"><HelmWordmark /></Link>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4"><Sections drop /></div>
+        <div className="shrink-0 border-t border-line p-3"><Row n={SETTINGS} path={path} /></div>
+      </aside>
+      {/* iPad and small windows */}
+      <aside className="hidden w-20 shrink-0 flex-col items-center border-r border-line bg-white py-3 md:sticky md:top-0 md:flex md:h-dvh xl:hidden">
+        <Link href="/helm" aria-label="Helm home" className="mb-3 grid size-10 shrink-0 place-items-center rounded-full bg-primary text-white"><HelmCompass className="size-5" /></Link>
+        <nav aria-label="Primary" className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto">
+          {RAIL.map((n) => {
+            const active = isActive(path, n.href);
+            const inside = (
+              <>
+                <span className="relative"><n.icon className="size-5" aria-hidden="true" />
+                  {n === TASKS && due > 0 && <span className="absolute -right-3 -top-1.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] font-semibold leading-4 text-white">{due > 99 ? "99+" : due}</span>}
+                </span>
+                {n.short ?? n.label}
+              </>
+            );
+            return n.href
+              ? <DropTarget key={n.label} onDrop={dropOn(n)}><Link href={n.href} aria-current={active ? "page" : undefined} className={`${rail} ${tone(active)}`}>{inside}</Link></DropTarget>
+              : <button key={n.label} type="button" onClick={() => openAskHelm()} className={`${rail} ${tone(false)}`}>{inside}</button>;
+          })}
+          <button type="button" onClick={openMenu} className={`${rail} ${tone(["/areas", "/notebooks", "/review"].some((h) => isActive(path, h)))}`}><MoreHorizontal className="size-5" aria-hidden="true" />More</button>
+        </nav>
+        <Link href="/settings" aria-label="Settings" aria-current={isActive(path, "/settings") ? "page" : undefined}
+          className={`grid size-11 shrink-0 place-items-center rounded-xl ${tone(isActive(path, "/settings"))}`}><Settings className="size-5" aria-hidden="true" /></Link>
+      </aside>
     </>
   );
 }
 
-/** Wraps a sidebar link so a task dragged onto it (Mac) is moved there. */
+const openMenu = () => window.dispatchEvent(new Event(OPEN_MENU));
+
+/** Phone: the round menu button at the top left of every page. */
+export function MenuButton() {
+  return (
+    <button type="button" onClick={openMenu} aria-label="Menu"
+      className="grid size-11 shrink-0 place-items-center md:hidden">
+      <span className="grid size-[38px] place-items-center rounded-full border border-line bg-white text-navy"><Menu className="size-[18px]" aria-hidden="true" /></span>
+    </button>
+  );
+}
+
+/** The drawer itself, once per page. */
+export function MenuDrawer() {
+  const path = usePathname();
+  const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const close = () => setOpen(false);
+  useEffect(() => {
+    const on = () => setOpen(true);
+    window.addEventListener(OPEN_MENU, on);
+    return () => window.removeEventListener(OPEN_MENU, on);
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    panel.current?.querySelector<HTMLElement>("button")?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return setOpen(false);
+      if (e.key !== "Tab" || !panel.current) return;
+      // Keep Tab inside the open menu.
+      const stops = [...panel.current.querySelectorAll<HTMLElement>("a, button")];
+      const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+      if (document.activeElement === edge) {
+        e.preventDefault();
+        (e.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("keydown", key);
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [open]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 bg-navy/40 xl:hidden" onClick={close}>
+      <div ref={panel} role="dialog" aria-modal="true" aria-label="Menu" onClick={(e) => e.stopPropagation()}
+        className="flex h-dvh w-[290px] max-w-[84vw] flex-col rounded-r-3xl bg-white pt-[env(safe-area-inset-top)] shadow-2xl">
+        <div className="flex h-[72px] shrink-0 items-center justify-between pl-5 pr-3">
+          <HelmWordmark />
+          <button type="button" onClick={close} aria-label="Close menu" className="grid size-11 place-items-center rounded-full text-muted hover:bg-surface-muted"><X className="size-5" aria-hidden="true" /></button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4"><Sections onPick={close} tall /></div>
+        <div className="shrink-0 border-t border-line p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"><Row n={SETTINGS} path={path} onPick={close} tall /></div>
+      </div>
+    </div>
+  );
+}
+
+/** Wraps a menu link so a task dragged onto it (Mac) is moved there. */
 function DropTarget({ onDrop, children }: { onDrop?: (item: Item) => void; children: React.ReactNode }) {
   const { props } = useTaskDrop((item) => onDrop?.(item));
   if (!onDrop) return <>{children}</>;
-  return <div {...props} className="rounded-[var(--radius-control)] data-[drop-over]:ring-2 data-[drop-over]:ring-primary data-[drop-over]:bg-primary-soft">{children}</div>;
+  return <div {...props} className="rounded-xl data-[drop-over]:bg-primary-soft data-[drop-over]:ring-2 data-[drop-over]:ring-primary">{children}</div>;
 }

@@ -119,9 +119,9 @@ test("plan the week: capture, batch, Teamwork, plan the days and Send to Teamwor
     await form.getByRole("combobox").first().selectOption("1");
     await expect(form.getByRole("combobox").nth(1)).toHaveValue("77"); // the only list is picked
     await shot("5-send");
-    await form.getByRole("button", { name: "Send and remove from Helm" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Sent to Teamwork" })).toBeVisible();
-    expect(sent).toEqual({ item_id: id(mark), tasklist_id: "77", due_date: null });
+    await form.getByRole("button", { name: "Move to Teamwork" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Moved to Teamwork" })).toBeVisible();
+    expect(sent).toMatchObject({ item_id: id(mark), tasklist_id: "77", due_date: null });
   } finally {
     await call("task_batches?name=eq.%24", {}, "DELETE");
     await sb(`work_brief_settings?user_id=eq.${user_id}`, { method: "DELETE" });

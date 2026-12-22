@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { localToday, rest, shiftDays } from "./helpers";
+import { localToday, openCapture, rest, shiftDays } from "./helpers";
 
 // Ryan, 2026-12-15: Helm is the hub (no Inbox), Tasks is a Teamwork-style list with date chips and no calendar,
 // Capture asks when, and the week is planned on days (Mon to Sun), not time slots.
@@ -25,20 +25,14 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     // The front door and the old Inbox both land on Helm.
     await page.goto("/inbox");
     await expect(page).toHaveURL(/\/helm$/);
-    await expect(page.getByRole("heading", { name: "At the Helm", level: 1 })).toBeVisible();
-    const stats = page.getByRole("region", { name: "Task Overview" });
-    await expect(stats.getByRole("link", { name: /2\s*Due Today/ })).toBeVisible();
-    await expect(stats.getByRole("link", { name: /1\s*Past Due/ })).toBeVisible();
-    await expect(stats.getByRole("link")).toHaveCount(3); // Due Today, Past Due, Open Tasks (Ryan cut the other two)
-    await expect(stats.getByRole("link", { name: "Open Tasks ›" })).toHaveAttribute("href", "/actions");
-    // Redesign (2026-12-16): Start the day beside the Life Plan, then Disciplines, then the Daily Review.
-    await expect(page.getByRole("region", { name: "Start the day" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Your Life Plan" })).toBeVisible();
+    // Today (new design, 2026-12-22): the focus card, then the plan with what is due or late.
+    await expect(page.getByRole("heading", { name: "Today", level: 1 })).toBeVisible();
+    const personal = page.getByRole("region", { name: "Personal" });
+    for (const title of ["Get two counter quotes", "Pick a demo weekend", "Order filters"]) await expect(personal.getByText(title, { exact: true })).toBeVisible();
+    await expect(personal.getByText("Call the plumber", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Daily Review" }).getByRole("button", { name: /Daily Review/ })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Today's top 3" })).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Not scheduled yet" })).toHaveCount(0);
-    // Focus for the Day is kept on today's check-in.
-    const focus = page.getByRole("textbox", { name: "Focus for the Day" });
+    // The focus is kept on today's check-in.
+    const focus = page.getByRole("textbox", { name: "Today's focus" });
     // Unique per run: an unchanged value is not saved again (the other device project ran first today).
     const focusText = `Ship the proposal ${suffix}`;
     await focus.fill(focusText);
@@ -46,13 +40,12 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await focus.press("Enter");
     expect((await saved).ok()).toBe(true);
     await page.reload();
-    await expect(page.getByRole("textbox", { name: "Focus for the Day" })).toHaveValue(focusText);
+    await expect(page.getByRole("textbox", { name: "Today's focus" })).toHaveValue(focusText);
     await shot(page, info.project.name, "helm");
 
-    // Tasks (2026-12-16, batches): Past Due lands on Today (overdue included), grouped by project and part on a
+    // Tasks (2026-12-16, batches): Tasks opens on Today (overdue included), grouped by project and part on a
     // Mac; on iPhone the same tasks sit in one list under Today's top 3. No calendar on the page.
-    await stats.getByRole("link", { name: /Past Due/ }).click();
-    await expect(page).toHaveURL(/\/actions$/);
+    await page.goto("/actions");
     await expect(page.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
     await expect(page.getByText("Order filters", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Today's top 3" })).toBeVisible();
@@ -73,7 +66,7 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await expect(page.getByText("Look into Roth conversion", { exact: true })).toBeVisible();
 
     // Capture asks when; Tomorrow puts it on tomorrow.
-    await page.getByRole("button", { name: /Quick Capture|Capture/ }).first().click();
+    await openCapture(page);
     const capture = page.getByRole("dialog", { name: "Quick Capture" });
     await capture.getByLabel("Task text").fill("Text Sarah the paint colors");
     await expect(capture.getByRole("group", { name: "When?" }).getByRole("button", { name: "No date" })).toHaveAttribute("aria-pressed", "true");

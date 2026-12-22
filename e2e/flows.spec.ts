@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { rest } from "./helpers";
+import { rest, openCapture } from "./helpers";
 
 const uid = (p: string) => `${p} ${Date.now().toString(36)}`;
 const noErrors = async (page: Page) => expect(page.getByText("Something went wrong")).toHaveCount(0);
@@ -7,7 +7,7 @@ const noErrors = async (page: Page) => expect(page.getByText("Something went wro
 test("quick capture adds an item and Inbox triage files it to an Area", async ({ page }) => {
   const title = uid("Call insurance agent");
   await page.goto("/actions?show=nodate");
-  await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
+  await openCapture(page);
   await page.getByPlaceholder(/Capture anything/).fill(title);
   await page.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -74,7 +74,7 @@ test("no page scrolls sideways across core Helm routes", async ({ page }) => {
 test("tap an Inbox task to edit, then check it off and find it in completed history", async ({ page }, info) => {
   const title = uid("Finish from Inbox");
   await page.goto("/actions?show=nodate");
-  await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
+  await openCapture(page);
   await page.getByPlaceholder(/Capture anything/).fill(title);
   await page.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -112,7 +112,7 @@ test("tap an Inbox task to edit, then check it off and find it in completed hist
 test("capture a due time and edit it from Today", async ({ page }) => {
   const title = uid("Timed task");
   await page.goto("/actions?show=nodate");
-  await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
+  await openCapture(page);
   await page.getByPlaceholder(/Capture anything/).fill(title);
   await page.getByRole("textbox", { name: "Notes and links" }).fill("Bring the notes");
   await page.getByRole("button", { name: /^Pick a day|^Today at/ }).click();

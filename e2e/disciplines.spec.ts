@@ -20,11 +20,11 @@ test("add a discipline, check it off from Today, fix past days on the tracker", 
   // Today: one tap checks it off, and it never shows as a task.
   await page.goto("/helm");
   const strip = page.getByRole("region", { name: "Disciplines" });
-  const chip = strip.getByRole("button", { name: `${name}. Smallest version: One chapter` });
+  const chip = strip.getByRole("button", { name: new RegExp(`^${name}, .*Smallest version: One chapter$`) });
   await expect(chip).toHaveAttribute("aria-pressed", "false");
   await chip.click();
   await expect(chip).toHaveAttribute("aria-pressed", "true");
-  await expect(chip).toContainText("1 day streak");
+  await expect(chip).toContainText("1 day");
   await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   await page.screenshot({ path: `test-results/screens/${info.project.name}-today-disciplines.png` });
 

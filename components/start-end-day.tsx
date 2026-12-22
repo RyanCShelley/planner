@@ -11,18 +11,13 @@ import { Check, Moon, Sunrise, X } from "lucide-react";
 import { completeItem, db, mutate, pickForDay, saveCheckin, saveUserSettings, useAreas, useCompletedItems, useDayPicks, useUserSettings } from "@/lib/data";
 import { addDays, nextMonday, today } from "@/lib/dates";
 import { deleteTask } from "@/lib/task-moves";
+import { isWeekday } from "@/lib/today";
 import { valueOfDay } from "@/lib/deck";
 import { AreaIcon } from "@/lib/icons";
 import type { Item, StartStep } from "@/lib/types";
 import { EditText } from "./plan-ui";
 import { PromptSettings } from "./prompt-settings";
 import { useDeckToday } from "./life-deck";
-
-const isWeekday = (day: string) => {
-  const [y, m, d] = day.split("-").map(Number);
-  const dow = new Date(y, m - 1, d).getDay();
-  return dow > 0 && dow < 6;
-};
 
 // Devotional and Personal development open today's page in their notebook; saving an answer ticks the step.
 const STEPS: { key: StartStep; label: string; sub: string; write?: string }[] = [
@@ -104,7 +99,7 @@ const clock = (hhmm: string) => {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 };
 
-/** The bottom of the hub: the evening Daily Review (End the day), its time, its four steps and the button that opens it. */
+/** The foot of Today: the evening Daily Review (End the day). One quiet line until it is due, then the full card. */
 export function DailyReviewCard({ onOpen }: { onOpen: () => void }) {
   const { day, checkin } = useDeckToday();
   const settings = useUserSettings();
@@ -118,18 +113,29 @@ export function DailyReviewCard({ onOpen }: { onOpen: () => void }) {
   const weekday = isWeekday(day);
   const closed = !!checkin?.closed_at;
   const due = weekday && !closed && now.getHours() * 60 + now.getMinutes() >= h * 60 + m;
+  if (!due)
+    return (
+      <section aria-labelledby="daily-review" className="flex min-h-14 items-center gap-3 rounded-[18px] border border-line bg-white px-4">
+        <Moon className="size-[18px] shrink-0 text-muted" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <h2 id="daily-review" className="text-[13px] font-bold text-navy">Daily Review</h2>
+          <p className="text-[11px] text-muted">{closed ? "✓ Day closed" : weekday ? `Weekdays at ${clock(at)}` : "Weekends are off. Open it anytime."}</p>
+        </div>
+        <button type="button" onClick={onOpen} aria-label={closed ? "Open Daily Review again" : "Start Daily Review"} className="min-h-11 px-2 text-[13px] font-semibold text-primary">Open</button>
+      </section>
+    );
   return (
     <section aria-labelledby="daily-review"
-      className={`rounded-[var(--radius-panel)] border p-4 md:flex md:items-center md:gap-5 md:p-5 ${due ? "border-[#F2D9A8] bg-gradient-to-r from-[#FFF6DB] to-[#FBEDE6]" : "border-line bg-white"}`}>
+      className="rounded-[18px] border border-[#F2D9A8] bg-gradient-to-r from-[#FFF6DB] to-[#FBEDE6] p-4 xl:flex xl:items-center xl:gap-5 xl:p-5">
       <div className="flex min-w-0 flex-1 items-start gap-3">
-        <span className={`grid size-10 shrink-0 place-items-center rounded-[var(--radius-card)] ${due ? "bg-white/70 text-[var(--idea)]" : "bg-reflection-bg text-reflection"}`}>
+        <span className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-card)] bg-white/70 text-[var(--idea)]">
           <Moon className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <h2 id="daily-review" className="text-[15px] font-semibold text-navy">Daily Review</h2>
             <span className="text-xs text-muted">
-              {closed ? "✓ Day closed" : weekday ? `${due ? "Due now · " : ""}Weekdays at ${clock(at)}` : "Weekends are off. Open it anytime."}
+              Due now · Weekdays at {clock(at)}
             </span>
           </div>
           <ol className="mt-2 flex flex-wrap gap-1.5">
@@ -142,8 +148,8 @@ export function DailyReviewCard({ onOpen }: { onOpen: () => void }) {
         </div>
       </div>
       <button type="button" onClick={onOpen}
-        className="mt-3 h-11 w-full shrink-0 rounded-[var(--radius-control)] bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-hover md:mt-0 md:w-auto">
-        {closed ? "Open Daily Review again" : "Start Daily Review →"}
+        className="mt-3 h-11 w-full shrink-0 rounded-[var(--radius-control)] bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-hover xl:mt-0 xl:w-auto">
+        Start Daily Review →
       </button>
     </section>
   );
