@@ -2583,8 +2583,9 @@ MCP_NOTE_MAX = 100_000  # a long recording's transcript fits
 MCP_INSTRUCTIONS = (
     "Helm is Ryan's personal planner. Areas (Faith, Fortitude, Family, Field & Function, General) hold "
     "projects, goals and tasks; every project has exactly one goal. A task with no date, no time slot and "
-    "not parked in Someday is in the Inbox. A task can have subtasks (one level, "
-    "parent_id): one with no date follows its main task's day. Dates are America/New_York. Use list_areas and search to find "
+    "not parked in Someday is in the Inbox. A task can have subtasks (one level, parent_id): one with no "
+    "date follows its main task's day. You can also read saved Ask Helm daily chats, Discuss topic threads, "
+    "daily/weekly reviews, and manage days off. Dates are America/New_York. Use list_areas and search to find "
     "ids before changing anything. Note bodies accept plain text or simple Markdown (# headings, - bullets)."
 )
 
@@ -3118,6 +3119,153 @@ def t_delete_note(c, args):
     return {"deleted": note}
 
 
+# --- Part 7A (G5): MCP tools for subtasks, chats, Discuss, reviews, and days off -------------
+
+def t_list_subtasks(c, args):
+    pid = _uuid(args.get("parent_id"), "parent_id")
+    parent = _one(c, "/items", pid, "id,title,due_date,area_id", "task")
+    rows = _get(c, "/items", {"select": "id,title,notes,due_date,due_time,done_at,created_at",
+                              "parent_id": f"eq.{pid}", "order": "created_at"})
+    return {
+        "parent": _pick(parent, "id", "title", "due_date", "area_id"),
+        "subtasks": [_pick(s, "id", "title", "notes", "due_date", "due_time", "done_at") for s in rows],
+    }
+
+
+def t_add_subtask(c, args):
+    pid = _uuid(args.get("parent_id"), "parent_id")
+    parent = _one(c, "/items", pid, "id,title,area_id", "task")
+    title = str(args.get("title") or "").strip()
+    if not title:
+        raise ToolError("title is required.")
+    row: dict = {
+        "title": title[:MAX_LINE],
+        "parent_id": pid,
+        "area_id": parent.get("area_id"),
+        "source": MCP_SOURCE,
+    }
+    if args.get("notes"):
+        row["notes"] = str(args["notes"]).strip()[:MAX_TEXT] or None
+    if args.get("date"):
+        row["due_date"] = _as_date(args["date"], "date")
+    saved = _write(c, "POST", "/items", {"select": "id,title,parent_id,due_date,area_id"}, row)
+    return {"added": saved[0]}
+
+
+def t_get_chat(c, args):
+    day = _as_date(args.get("date"), "date") or _today().isoformat()
+    msgs = _get(c, "/helm_chat_messages", {
+        "select": "id,role,body,actions,created_at",
+        "day": f"eq.{day}",
+        "order": "created_at.asc",
+        "limit": "100",
+    })
+    proposals = _get(c, "/helm_chat_proposals", {
+        "select": "id,kind,summary,status,created_at",
+        "day": f"eq.{day}",
+        "order": "created_at.asc",
+        "limit": "50",
+    })
+    return {
+        "date": day,
+        "messages": [_pick(m, "id", "role", "body", "actions", "created_at") for m in msgs],
+        "proposals": [_pick(p, "id", "kind", "summary", "status", "created_at") for p in proposals],
+    }
+
+
+def t_list_discuss_topics(c, args):
+    limit = min(int(args.get("limit") or 30), 100)
+    rows = _get(c, "/discuss_topics", {
+        "select": "id,title,summary,project_id,area_id,updated_at",
+        "order": "updated_at.desc",
+        "limit": limit,
+    })
+    return _with_area([_pick(r, "id", "title", "summary", "project_id", "area_id", "updated_at") for r in rows], _area_names(c))
+
+
+def t_get_discuss_topic(c, args):
+    tid = _uuid(args.get("id"), "id")
+    topic = _one(c, "/discuss_topics", tid, "id,title,summary,project_id,area_id,created_at,updated_at", "discuss topic")
+    msgs = _get(c, "/discuss_messages", {
+        "select": "id,role,body,created_at",
+        "topic_id": f"eq.{tid}",
+        "order": "created_at.asc",
+        "limit": "200",
+    })
+    return {
+        "topic": _pick(topic, "id", "title", "summary", "project_id", "area_id", "created_at", "updated_at"),
+        "messages": [_pick(m, "id", "role", "body", "created_at") for m in msgs],
+    }
+
+
+def t_get_daily_reviews(c, args):
+    start = _as_date(args.get("from"), "from") or (_today() - timedelta(days=7)).isoformat()
+    end = _as_date(args.get("to"), "to") or _today().isoformat()
+    rows = _get(c, "/day_checkins", {
+        "select": "day,daily_focus,daily_brief,start_done,value_note,ratings,rating_scale,win_text,tonight_note,wrapped_at,reviewed_at",
+        "and": f"(day.gte.{start},day.lte.{end})",
+        "order": "day.desc",
+        "limit": "60",
+    })
+    return {
+        "from": start,
+        "to": end,
+        "days": [
+            _pick(r, "day", "daily_focus", "daily_brief", "start_done", "value_note", "ratings",
+                  "rating_scale", "win_text", "tonight_note", "wrapped_at", "reviewed_at")
+            for r in rows
+        ],
+    }
+
+
+def t_get_weekly_reviews(c, args):
+    limit = min(int(args.get("limit") or 8), 26)
+    rows = _get(c, "/reviews", {
+        "select": "week_start,summary,updated_at",
+        "order": "week_start.desc",
+        "limit": limit,
+    })
+    return {"reviews": [_pick(r, "week_start", "summary", "updated_at") for r in rows]}
+
+
+def t_list_days_off(c, args):
+    params: dict = {"select": "id,start_date,end_date,label", "order": "start_date.asc", "limit": "100"}
+    start = _as_date(args.get("from"), "from")
+    end = _as_date(args.get("to"), "to")
+    clauses = []
+    if start:
+        clauses.append(f"end_date.gte.{start}")
+    if end:
+        clauses.append(f"start_date.lte.{end}")
+    if clauses:
+        params["and"] = f"({','.join(clauses)})"
+    rows = _get(c, "/days_off", params)
+    return {"days_off": [_pick(r, "id", "start_date", "end_date", "label") for r in rows]}
+
+
+def t_add_day_off(c, args):
+    start = _as_date(args.get("start_date"), "start_date")
+    if not start:
+        raise ToolError("start_date is required.")
+    end = _as_date(args.get("end_date"), "end_date") or start
+    if end < start:
+        raise ToolError("end_date must be on or after start_date.")
+    label = str(args.get("label") or "Day off").strip()[:80] or "Day off"
+    saved = _write(c, "POST", "/days_off", {"select": "id,start_date,end_date,label"}, {
+        "start_date": start,
+        "end_date": end,
+        "label": label,
+    })
+    return {"added": saved[0]}
+
+
+def t_delete_day_off(c, args):
+    did = _uuid(args.get("id"), "id")
+    row = _one(c, "/days_off", did, "id,start_date,end_date,label", "day off")
+    _write(c, "DELETE", "/days_off", {"id": f"eq.{did}"})
+    return {"deleted": row}
+
+
 _ID = {"type": "string", "description": "Helm id (UUID)"}
 _DATE = {"type": "string", "description": "YYYY-MM-DD, or 'today' / 'tomorrow'"}
 _TASK_FIELDS = {
@@ -3180,6 +3328,26 @@ MCP_TOOLS: dict[str, tuple] = {
                     {"id": _ID, "title": {"type": "string"}, "body": {"type": "string"}, "append": {"type": "string"},
                      "kind": {"type": "string", "enum": list(NOTE_KINDS)}, "area_id": _ID}, ["id"], WRITE, t_update_note),
     "delete_note": ("Delete a note.", {"id": _ID}, ["id"], DELETE, t_delete_note),
+    "list_subtasks": ("List all subtasks of a task.", {"parent_id": _ID}, ["parent_id"], READ, t_list_subtasks),
+    "add_subtask": ("Add a subtask under an existing task (takes the parent task's area).",
+                    {"parent_id": _ID, "title": {"type": "string"}, "date": _DATE, "notes": {"type": "string"}},
+                    ["parent_id", "title"], WRITE, t_add_subtask),
+    "get_chat": ("Read Ryan's saved Ask Helm daily chat messages and pending proposals for a date (default: today).",
+                 {"date": _DATE}, [], READ, t_get_chat),
+    "list_discuss_topics": ("List Ryan's saved Discuss conversation topics, newest first.",
+                            {"limit": {"type": "integer", "description": "At most 100"}}, [], READ, t_list_discuss_topics),
+    "get_discuss_topic": ("Read one saved Discuss topic and its full message thread.",
+                          {"id": _ID}, ["id"], READ, t_get_discuss_topic),
+    "get_daily_reviews": ("Read Morning, Workday wrap, and Daily review check-ins (focus, brief, Core 4 ratings, wins, tonight plan).",
+                          {"from": _DATE, "to": _DATE}, [], READ, t_get_daily_reviews),
+    "get_weekly_reviews": ("Read saved Weekly review summaries, newest first.",
+                           {"limit": {"type": "integer", "description": "At most 26"}}, [], READ, t_get_weekly_reviews),
+    "list_days_off": ("List scheduled days off (single days or ranges).",
+                      {"from": _DATE, "to": _DATE}, [], READ, t_list_days_off),
+    "add_day_off": ("Schedule a day off or date range (skips Teamwork and 4 PM wrap; keeps Daily review).",
+                    {"start_date": _DATE, "end_date": _DATE, "label": {"type": "string"}},
+                    ["start_date"], WRITE, t_add_day_off),
+    "delete_day_off": ("Remove a scheduled day off.", {"id": _ID}, ["id"], DELETE, t_delete_day_off),
 }
 
 
@@ -3288,6 +3456,7 @@ def _load_calendar_safe(token: str, day_iso: str) -> list[dict]:
 
 
 from api.chat import register_chat_routes  # noqa: E402
+from api.discuss import register_discuss_routes  # noqa: E402
 from api.morning import register_morning_routes  # noqa: E402
 from api.wrap import register_wrap_routes  # noqa: E402
 
@@ -3319,4 +3488,12 @@ register_wrap_routes(
     today_fn=_today,
     user_guidance_fn=user_guidance,
     load_calendar_fn=_load_calendar_safe,
+)
+
+register_discuss_routes(
+    app,
+    ai_token_dep=ai_token,
+    current_token_dep=current_token,
+    rest_fn=lambda token: rest(token),
+    user_guidance_fn=lambda c: user_guidance(c),
 )

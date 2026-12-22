@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FileUp, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, Check, Cpu, FileUp, Link2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/segmented";
 import {
   addContextDoc, deleteContextDoc, DOC_MAX, DOCS_BUDGET, INSTRUCTIONS_MAX,
-  saveInstructions, showError, updateContextDoc, useHelmContext,
+  saveInstructions, showError, updateContextDoc, useHelmContext, useTeamworkConnection,
 } from "@/lib/data";
 import { CaptureSettings } from "@/components/capture-settings";
 import { AboutMe } from "@/components/about-me";
@@ -21,17 +21,20 @@ import type { HelmContext } from "@/lib/types";
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-type Tab = "about" | "capture" | "teamwork" | "claude";
-const TABS = [["about", "About me"], ["capture", "Capture"], ["teamwork", "Connections"], ["claude", "Claude"]] as const;
+type Tab = "about" | "teamwork" | "capture";
+const TABS = [["about", "About me"], ["teamwork", "Connections"], ["capture", "Capture"]] as const;
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<Tab>("about");
-  // /settings#teamwork etc. opens that section.
+  const { settings: teamwork } = useTeamworkConnection();
+  // /settings#connections, #teamwork, #claude, #google, #model, #days-off all open Connections (G4: every connection in one place).
   useEffect(() => {
     const h = window.location.hash.slice(1);
-    if (h === "context" || h === "instructions") setTab("about"); // the old tabs live in About me now
-    else if (h === "connections" || h === "google" || h === "model" || h === "days-off") setTab("teamwork");
-    else if (h === "about" || h === "capture" || h === "teamwork" || h === "claude") setTab(h);
+    if (h === "context" || h === "instructions" || h === "about") setTab("about");
+    else if (h === "capture") setTab("capture");
+    else if (h === "connections" || h === "teamwork" || h === "google" || h === "model" || h === "days-off" || h === "claude") {
+      setTab("teamwork");
+    }
   }, []);
   // On iPhone the section row scrolls; keep the open section in view.
   useEffect(() => {
@@ -39,17 +42,16 @@ export default function SettingsPage() {
   }, [tab]);
   const pick = (t: Tab) => {
     setTab(t);
-    window.history.replaceState(null, "", `#${t}`);
+    window.history.replaceState(null, "", `#${t === "teamwork" ? "connections" : t}`);
   };
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="max-w-5xl space-y-6 pb-12">
       <header className="space-y-3">
         <div>
-          <h1 className="text-2xl font-semibold leading-8 text-navy">Settings</h1>
-          <p className="text-[13px] text-muted">What Helm knows about how you work. Every Helm AI feature reads it.</p>
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] text-navy md:text-[34px]">Settings</h1>
+          <p className="mt-1 text-sm text-muted">Connections, days off, and what Helm knows about how you work.</p>
         </div>
-        {/* Six sections don't fit an iPhone width: the row scrolls sideways there. */}
         <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
           <Segmented label="Settings section" value={tab} options={TABS} onChange={pick} className="w-max" full={false} />
         </div>
@@ -57,20 +59,106 @@ export default function SettingsPage() {
       {tab === "about" && <AboutMe><Instructions /><ContextDocs /></AboutMe>}
       {tab === "capture" && <CaptureSettings />}
       {tab === "teamwork" && (
-        <div className="space-y-10">
-          <AiModelSettings />
-          <section id="days-off" aria-labelledby="days-off-heading" className="space-y-3">
-            <h2 id="days-off-heading" className="text-base font-semibold text-navy">Days off &amp; daily reminders</h2>
-            <Card className="space-y-4 p-4">
-              <DaysOffManager />
-              <PromptSettings />
-            </Card>
+        <div className="space-y-8">
+          {/* G4: Every connection at a glance (Calendar, Teamwork, AI model, Claude — GitHub left out for now) */}
+          <section aria-label="Connections overview" className="rounded-[20px] border border-line bg-white p-5 shadow-[0_1px_3px_rgba(16,35,55,0.03)]">
+            <h2 className="text-lg font-bold text-navy">Connections</h2>
+            <ul className="mt-3 divide-y divide-line">
+              <li className="flex items-center justify-between gap-3 py-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+                    <CalendarDays className="size-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-navy">Google Calendar</p>
+                    <p className="truncate text-xs text-muted">View upcoming events (read-only)</p>
+                  </div>
+                </div>
+                <a href="#google-calendar" className="shrink-0 rounded-full bg-bg px-3 py-1 text-xs font-semibold text-navy hover:bg-primary-soft hover:text-primary">
+                  Manage
+                </a>
+              </li>
+              <li className="flex items-center justify-between gap-3 py-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+                    <Link2 className="size-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-navy">Teamwork</p>
+                    <p className="truncate text-xs text-muted">Move work tasks into Teamwork</p>
+                  </div>
+                </div>
+                <a
+                  href="#teamwork-connection"
+                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${
+                    teamwork ? "bg-bg text-navy" : "bg-primary-soft text-primary"
+                  }`}
+                >
+                  {teamwork ? "Connected" : "Connect"}
+                </a>
+              </li>
+              <li className="flex items-center justify-between gap-3 py-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+                    <Cpu className="size-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-navy">AI model</p>
+                    <p className="truncate text-xs text-muted">Choose the model powering Ask Helm and Discuss</p>
+                  </div>
+                </div>
+                <a href="#ai-model" className="shrink-0 rounded-full bg-bg px-3 py-1 text-xs font-semibold text-navy hover:bg-primary-soft hover:text-primary">
+                  Choose
+                </a>
+              </li>
+              <li className="flex items-center justify-between gap-3 py-3 last:pb-1">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+                    <Sparkles className="size-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-navy">Claude (MCP)</p>
+                    <p className="truncate text-xs text-muted">Use Helm tasks, chats, reviews &amp; days off from Claude</p>
+                  </div>
+                </div>
+                <a href="#claude-connection" className="shrink-0 rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+                  Configure
+                </a>
+              </li>
+            </ul>
           </section>
-          <GoogleCalendarSettings />
-          <TeamworkSettings />
+
+          {/* Days off & daily reminders */}
+          <section id="days-off" aria-labelledby="days-off-heading" className="rounded-[20px] border border-line bg-white p-5 shadow-[0_1px_3px_rgba(16,35,55,0.03)] space-y-4">
+            <div>
+              <h2 id="days-off-heading" className="text-lg font-bold text-navy">Days off &amp; daily reminders</h2>
+              <p className="mt-0.5 text-xs text-muted">
+                Teamwork and the 4 PM wrap stay out of your way on weekends and days off. Daily review stays on.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+              <span className="text-sm font-semibold text-navy">Recurring days off</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+                  <Check className="size-3.5" aria-hidden="true" /> Saturday
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+                  <Check className="size-3.5" aria-hidden="true" /> Sunday
+                </span>
+              </div>
+            </div>
+            <DaysOffManager />
+            <div className="border-t border-line pt-4">
+              <PromptSettings />
+            </div>
+          </section>
+
+          <div id="ai-model"><AiModelSettings /></div>
+          <div id="google-calendar"><GoogleCalendarSettings /></div>
+          <div id="teamwork-connection"><TeamworkSettings /></div>
+          <div id="claude-connection"><ClaudeSettings /></div>
         </div>
       )}
-      {tab === "claude" && <ClaudeSettings />}
     </div>
   );
 }

@@ -1572,5 +1572,34 @@ begin
 end $$;
 reset role;
 
+-- 0061: discuss_topics and discuss_messages RLS isolation & topic ownership check.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare tid uuid;
+begin
+  insert into public.discuss_topics (title, summary) values ('Code review & ideas', 'Group capture-flow work')
+    returning id into tid;
+  insert into public.discuss_messages (topic_id, role, body) values (tid, 'user', 'Group these ideas.');
+  insert into public.discuss_messages (topic_id, role, body) values (tid, 'assistant', 'Done — 3 batches.');
+  if (select count(*) from public.discuss_messages where topic_id = tid) <> 2 then
+    raise exception 'expected 2 discuss messages for user A';
+  end if;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+begin
+  if exists (select 1 from public.discuss_topics where title = 'Code review & ideas') then
+    raise exception 'user B could read user A discuss_topics';
+  end if;
+  if exists (select 1 from public.discuss_messages where body = 'Group these ideas.') then
+    raise exception 'user B could read user A discuss_messages';
+  end if;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'
