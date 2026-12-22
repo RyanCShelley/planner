@@ -4,15 +4,16 @@
 // Helm beside them on iPad and Mac. The morning steps and the evening review keep their current flows, opened from
 // here, until their own redesigns land.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Play, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Play } from "lucide-react";
 import { AskChat, AskTitle, WHATS_NEXT } from "@/components/ask-helm";
 import { ItemSheet } from "@/components/item-sheet";
-import { DeckPlayer, LifePlanCard } from "@/components/life-deck";
+import { MorningRitual } from "@/components/morning/morning-ritual";
 import { MenuButton } from "@/components/nav";
-import { DailyReviewCard, EndDay, StartDay } from "@/components/start-end-day";
+import { DailyReviewCard, EndDay } from "@/components/start-end-day";
 import { DisciplinesRow } from "@/components/today/disciplines-row";
 import { FocusCard } from "@/components/today/focus-card";
+import { OpenStory } from "@/components/today/open-story";
 import { PlanCard } from "@/components/today/plan-card";
 import { openAskHelm, useAreas, useCheckins, useDayPicks, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
@@ -58,13 +59,15 @@ export default function TodayPage() {
 
 function Today() {
   const t = today();
-  const [playing, setPlaying] = useState(false);
   const [closing, setClosing] = useState(false);
   const [morning, setMorning] = useState(false);
+  const [storyOpen, setStoryOpen] = useState(false);
   const [openItem, setOpenItem] = useState<Item | null>(null);
-  // The evening prompt links here with ?close=1.
+  // The evening prompt links here with ?close=1, morning prompt with ?morning=1.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("close") === "1") setClosing(true);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("close") === "1") setClosing(true);
+    if (params.get("morning") === "1") setMorning(true);
   }, []);
 
   const { items, loading } = useItems();
@@ -74,8 +77,10 @@ function Today() {
   const calendar = useTodaysCalendar(t);
   const plan = useMemo(() => todayPlan(items, t), [items, t]);
   const ready = !loading && !checkinLoading;
+  const todayCheckin = useMemo(() => checkins.find((c) => c.day === t) ?? null, [checkins, t]);
   const counts = ready ? countLine(plan.teamwork.length + plan.personal.length, calendar.connected ? calendar.events?.length ?? null : null) : "";
-  const focus = ready ? headline(checkins.find((c) => c.day === t)?.daily_focus, plan.personal) : "";
+  const focus = ready ? headline(todayCheckin?.daily_focus, plan.personal) : "";
+  const heroLine = ready ? (todayCheckin?.daily_brief?.trim() || counts) : "";
 
   // End the day still decides everything dated today or earlier, work included.
   const due = items.filter((i) => isListed(i) && i.due_date && i.due_date <= t).sort((a, b) => a.due_date!.localeCompare(b.due_date!));
@@ -96,7 +101,9 @@ function Today() {
         </button>
       </header>
 
-      <div className="min-w-0 [grid-area:focus]"><FocusCard day={t} text={focus} line={counts} /></div>
+      <div className="min-w-0 [grid-area:focus]">
+        <FocusCard day={t} text={focus} line={heroLine} onOpenStory={() => setStoryOpen(true)} />
+      </div>
       <div className="min-w-0 empty:hidden [grid-area:disc]"><DisciplinesRow /></div>
       <div className="min-w-0 space-y-3 [grid-area:plan]">
         {ready ? <PlanCard day={t} {...plan} events={calendar.events} connected={calendar.connected} counts={counts} onOpen={setOpenItem} />
@@ -116,40 +123,22 @@ function Today() {
       </aside>
 
       <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
-      {morning && <MorningSheet onClose={() => setMorning(false)} onPlayDeck={() => setPlaying(true)} covered={playing} />}
-      {playing && <DeckPlayer open onClose={() => setPlaying(false)} />}
+      <MorningRitual open={morning} onClose={() => setMorning(false)} />
+      {storyOpen && (
+        <OpenStory
+          day={t}
+          focus={focus}
+          checkin={todayCheckin}
+          items={items}
+          counts={counts}
+          onClose={() => setStoryOpen(false)}
+        />
+      )}
       {closing && <EndDay open openItems={endItems}
         onClose={() => {
           setClosing(false);
           if (window.location.search.includes("close=1")) window.history.replaceState(null, "", "/helm");
         }} />}
-    </div>
-  );
-}
-
-/** Start the day and the Life Plan deck, until the new morning steps replace them. */
-function MorningSheet({ onClose, onPlayDeck, covered }: { onClose: () => void; onPlayDeck: () => void; covered: boolean }) {
-  const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => close.current?.focus(), []);
-  useEffect(() => {
-    if (covered) return; // The deck is playing on top; Esc belongs to it.
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [covered, onClose]);
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/40 md:items-center md:p-6" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Morning ritual" onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92dvh] w-full flex-col rounded-t-3xl bg-bg shadow-2xl md:max-w-4xl md:rounded-3xl">
-        <div className="flex shrink-0 items-center justify-between px-5 pb-1 pt-3">
-          <h2 className="text-lg font-bold text-navy">Morning ritual</h2>
-          <button ref={close} type="button" onClick={onClose} aria-label="Close morning ritual" className="-mr-2 grid size-11 place-items-center rounded-full text-muted hover:bg-surface-muted"><X className="size-5" aria-hidden="true" /></button>
-        </div>
-        <div className="grid min-h-0 gap-4 overflow-y-auto px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-2 md:grid-cols-2">
-          <StartDay onPlayDeck={onPlayDeck} />
-          <LifePlanCard onPlay={onPlayDeck} />
-        </div>
-      </div>
     </div>
   );
 }

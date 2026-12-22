@@ -437,3 +437,22 @@ export async function fetchAiModels(): Promise<{
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
+
+// --- Part 4: Morning ritual daily brief & Up next (0059) ----------------------------------------
+
+export type MorningBriefResponse = {
+  day: string;
+  daily_brief: string;
+  up_next_ids: string[];
+  cached: boolean;
+};
+
+export async function fetchMorningBrief(day: string, refresh = false): Promise<MorningBriefResponse> {
+  const res = await fetch("/api/morning/brief", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ day, refresh }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
