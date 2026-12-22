@@ -77,7 +77,7 @@ export type TaskBatch = {
 
 /** When the morning and evening prompts arrive (local time, HH:MM[:SS]) and whether they are on. */
 export type UserSettings = {
-  user_id: string; daily_prompts: boolean; morning_time: string; evening_time: string; needs_push?: boolean;
+  user_id: string; daily_prompts: boolean; morning_time: string; evening_time: string; review_time?: string; needs_push?: boolean;
   /** His weekday first focus block, shown in Start the day. */
   first_focus?: string;
   /** Selected AI Gateway model id for Ask Helm (C5). */
@@ -395,9 +395,19 @@ export type DayCheckin = {
   value_id: string | null;
   value_lived: "no" | "some" | "yes" | null;
   value_note: string | null;
-  /** area id -> 1 (rough) | 2 (okay) | 3 (good) */
-  area_ratings: Record<string, 1 | 2 | 3>;
+  /** area id -> 1..3 (legacy) or 1..5 (Part 5 Daily review, rating_scale = 5) */
+  area_ratings: Record<string, number>;
+  /** 3 for legacy check-ins, 5 for Part 5 Daily review ratings out of 5. */
+  rating_scale?: 3 | 5;
   closed_at: string | null;
+  /** When the 4 PM Workday wrap finished (Part 5, 0060). */
+  wrapped_at?: string | null;
+  /** Daily review win to celebrate (Part 5, 0060). */
+  win_text?: string | null;
+  /** Helm-written Tonight line from evening calendar, editable (Part 5, 0060). */
+  tonight_note?: string | null;
+  /** True when Ryan dismissed a calendar-detected "Day off?" banner for this day (Part 5, 0060). */
+  day_off_dismissed?: boolean;
   /** The hub's one-line Focus for the Day. */
   daily_focus?: string | null;
   /** Helm-written daily brief for Today's hero card and Morning preview (Part 4, 0059). */
@@ -408,6 +418,25 @@ export type DayCheckin = {
   personal_dev_done?: boolean;
   /** When the 5-step Morning ritual was finished (Part 4, 0059). */
   morning_completed_at?: string | null;
+};
+
+/** A single day or date range off work (Part 5, 0060). No Teamwork or Wrap; Daily review stays. */
+export type DayOff = {
+  id: string;
+  start_date: string; // YYYY-MM-DD
+  end_date: string; // YYYY-MM-DD
+  label: string;
+  created_at: string;
+};
+
+/** Record of a task moved to Teamwork (0055), counted in E3's day total. */
+export type TeamworkMove = {
+  id: string;
+  title: string;
+  project: string | null;
+  tasklist: string | null;
+  url: string | null;
+  moved_at: string;
 };
 
 /** A Teamwork task planned into one of his work blocks (Plan the week). Teamwork itself is not changed. */

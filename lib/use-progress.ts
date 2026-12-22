@@ -105,8 +105,20 @@ export function useProgress() {
         const [k, due] = keptIn(d, checks.get(d.id) ?? new Map(), s, today);
         return [acc[0] + k, acc[1] + due];
       }, [0, 0]);
-      const ratings = areaId ? checkins.filter((c) => within(c.day, s)).map((c) => c.area_ratings?.[areaId]).filter((r): r is 1 | 2 | 3 => !!r) : undefined;
-      return { done: done.filter((c) => within(c.day, s) && match(c)).length, kept: ds.length ? kept : undefined, ratings };
+      const windowCheckins = areaId ? checkins.filter((c) => within(c.day, s) && c.area_ratings?.[areaId]) : [];
+      const ratings = areaId
+        ? windowCheckins.map((c) => {
+            const raw = c.area_ratings[areaId]!;
+            // Normalize legacy 1-3 ratings onto 1-5 when mixing scales in the same window.
+            return c.rating_scale === 5 || raw > 3 ? raw : raw === 1 ? 1 : raw === 2 ? 3 : 5;
+          })
+        : undefined;
+      return {
+        done: done.filter((c) => within(c.day, s) && match(c)).length,
+        kept: ds.length ? kept : undefined,
+        ratings,
+        ratingScale: ratings?.length ? 5 : undefined,
+      };
     };
 
     const areaMoves = moves(core.map((a) => {

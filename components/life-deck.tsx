@@ -149,7 +149,8 @@ export function LifePlanCard({ onPlay }: { onPlay: () => void }) {
           <ul className="mt-1.5 grid grid-cols-2 gap-2">
             {core.map((c) => {
               const area = areas.find((a) => a.id === c.id);
-              const r = last?.area_ratings?.[c.id];
+              const raw = last?.area_ratings?.[c.id];
+              const r = raw ? (last?.rating_scale === 5 || raw > 3 ? (raw >= 4 ? 3 : raw === 3 ? 2 : 1) : (raw as 1 | 2 | 3)) : undefined;
               return (
                 <li key={c.id} className="flex min-w-0 items-center gap-2 rounded-[var(--radius-control)] border border-line px-2.5 py-2">
                   <AreaIcon icon={c.icon} color={area?.color} className="size-4 shrink-0" />
