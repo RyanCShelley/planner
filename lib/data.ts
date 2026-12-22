@@ -5,7 +5,7 @@ import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
 import { TableStoreRegistry, type TableLoadResult } from "./table-store";
-import type { Area, AreaFocus, AreaRole, Block, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, Note, Notebook, StartStep, AboutSection, HelmContext, Project, UserSettings, TeamworkConnection, TaskBatch } from "./types";
+import type { Area, AreaFocus, AreaRole, Block, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, DayOff, Note, Notebook, StartStep, AboutSection, HelmContext, Project, UserSettings, TeamworkConnection, TeamworkMove, TaskBatch } from "./types";
 
 export const db = () => createClient();
 
@@ -546,3 +546,44 @@ export const deleteBatch = (id: string) => mutate(db().from("task_batches").dele
 /** Put tasks into a batch (or none). */
 export const setBatch = (ids: string[], batchId: string | null) =>
   mutate(db().from("items").update({ batch_id: batchId }).in("id", ids), "items");
+
+// --- Part 5: Days off & Teamwork moves (0055, 0060) ---------------------------------------------------
+
+export function useDaysOff() {
+  const { rows } = useTable<DayOff>(
+    "days_off",
+    () => db().from("days_off").select("*").order("start_date"),
+    [],
+    "days_off:all",
+  );
+  return { daysOff: rows ?? [], loading: rows === null };
+}
+
+export const addDayOff = (start_date: string, end_date = start_date, label = "Day off") =>
+  mutate(
+    db().from("days_off").insert({
+      start_date,
+      end_date: end_date >= start_date ? end_date : start_date,
+      label: label.trim().slice(0, 80) || "Day off",
+    }),
+    "days_off",
+  );
+
+export const deleteDayOff = (id: string) =>
+  mutate(db().from("days_off").delete().eq("id", id), "days_off");
+
+/** Tasks moved to Teamwork on a given local day (counted in E3's day total). */
+export function useTeamworkMoves(day: string) {
+  const { rows } = useTable<TeamworkMove>(
+    "teamwork_moves",
+    () => {
+      const [y, m, d] = day.split("-").map(Number);
+      const start = new Date(y, m - 1, d).toISOString();
+      const end = new Date(y, m - 1, d + 1).toISOString();
+      return db().from("teamwork_moves").select("*").gte("moved_at", start).lt("moved_at", end).order("moved_at", { ascending: false });
+    },
+    [day],
+    `teamwork_moves:${day}`,
+  );
+  return { moves: rows ?? [], loading: rows === null };
+}

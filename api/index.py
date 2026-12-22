@@ -2139,6 +2139,8 @@ def prompt_message(prompt: dict) -> tuple[str, str, str]:
         weeks = days // 7
         return f"{label} is running low", f"Nothing in {weeks} {'week' if weeks == 1 else 'weeks'}. {ask}", "/review?step=1"
     picks, done, open_today = prompt.get("picks", 0), prompt.get("picks_done", 0), prompt.get("open_today", 0)
+    if prompt["kind"] == "review":
+        return "Daily review", "Check in on your Core 4, capture a win, and preview tonight.", "/helm?review=1"
     if prompt["kind"] == "morning":
         if picks:
             return "Today's three", f"{picks} picked for today. Make them count.", "/helm"
@@ -3287,6 +3289,7 @@ def _load_calendar_safe(token: str, day_iso: str) -> list[dict]:
 
 from api.chat import register_chat_routes  # noqa: E402
 from api.morning import register_morning_routes  # noqa: E402
+from api.wrap import register_wrap_routes  # noqa: E402
 
 register_chat_routes(
     app,
@@ -3301,6 +3304,15 @@ register_chat_routes(
 )
 
 register_morning_routes(
+    app,
+    ai_token_dep=ai_token,
+    rest_fn=rest,
+    today_fn=_today,
+    user_guidance_fn=user_guidance,
+    load_calendar_fn=_load_calendar_safe,
+)
+
+register_wrap_routes(
     app,
     ai_token_dep=ai_token,
     rest_fn=rest,

@@ -456,3 +456,25 @@ export async function fetchMorningBrief(day: string, refresh = false): Promise<M
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
+
+// --- Part 5: Workday wrap date suggestions & Daily review Tonight line (0060) ------------------
+
+export async function fetchWrapSuggestions(day: string, itemIds?: string[]): Promise<{ day: string; suggestions: Record<string, string> }> {
+  const res = await fetch("/api/wrap/suggest", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ day, item_ids: itemIds }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function fetchTonightNote(day: string, refresh = false): Promise<{ day: string; tonight_note: string; cached: boolean }> {
+  const res = await fetch("/api/review/tonight", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ day, refresh }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}

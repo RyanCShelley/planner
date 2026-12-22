@@ -6,7 +6,19 @@ import { addDays } from "@/lib/dates";
 import { AreaIcon } from "@/lib/icons";
 import type { Area, DayCheckin, LifeValue } from "@/lib/types";
 
-const RATING = { 1: ["bg-[var(--danger)]", "Rough"], 2: ["bg-[var(--sun-strong)]", "Okay"], 3: ["bg-[var(--success)]", "Good"] } as const;
+function ratingDot(r: number | undefined, scale?: 3 | 5): [string, string] | null {
+  if (!r) return null;
+  if (scale === 5 || r > 3) {
+    const cls = r >= 4 ? "bg-[var(--success)]" : r === 3 ? "bg-[var(--sun-strong)]" : "bg-[var(--danger)]";
+    return [cls, `${r}/5`];
+  }
+  const map: Record<number, [string, string]> = {
+    1: ["bg-[var(--danger)]", "Rough"],
+    2: ["bg-[var(--sun-strong)]", "Okay"],
+    3: ["bg-[var(--success)]", "Good"],
+  };
+  return map[r] ?? null;
+}
 const LIVED = { no: ["bg-[var(--danger)]", "Not really"], some: ["bg-[var(--sun-strong)]", "Some"], yes: ["bg-[var(--success)]", "Yes"] } as const;
 
 /** `checkins` and `values` come from the scorecard, which waits for all of its data before drawing. */
@@ -30,8 +42,9 @@ export function ReviewCheckins({ since, areas, checkins, values }: { since: stri
             <tr key={a.id}>
               <th scope="row" className="py-1.5 text-left font-normal text-[var(--navy)]"><span className="flex items-center gap-2"><AreaIcon icon={a.icon} color={a.color} className="size-4" />{a.name}</span></th>
               {days.map((d) => {
-                const r = byDay.get(d)?.area_ratings?.[a.id];
-                return <td key={d}>{dot(r ? RATING[r][0] : undefined, `${a.name} ${d}: ${r ? RATING[r][1] : "no check-in"}`)}</td>;
+                const chk = byDay.get(d);
+                const info = ratingDot(chk?.area_ratings?.[a.id], chk?.rating_scale);
+                return <td key={d}>{dot(info?.[0], `${a.name} ${d}: ${info ? info[1] : "no check-in"}`)}</td>;
               })}
             </tr>
           ))}

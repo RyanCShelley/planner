@@ -6,7 +6,7 @@
 
 export type Need = "certainty" | "variety" | "significance" | "connection" | "growth" | "contribution";
 export type Size = "S" | "M" | "L";
-export type WinKind = "three" | "streak" | "milestone" | "project" | "goal";
+export type WinKind = "three" | "streak" | "milestone" | "project" | "goal" | "daily";
 
 export const NEEDS: { key: Need; label: string; color: string }[] = [
   { key: "certainty", label: "Certainty", color: "#2474C6" },
@@ -25,6 +25,7 @@ export const STREAK_MARKS = [7, 30, 100] as const;
 export function sizeFor(kind: WinKind): Size | null {
   switch (kind) {
     case "three": return null;
+    case "daily":
     case "streak": return "S";
     case "milestone": return "M";
     case "project":

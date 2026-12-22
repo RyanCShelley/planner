@@ -10,15 +10,22 @@ export type Signals = {
   done: number;
   /** Discipline days (or weeks) kept, and how many were asked for. Omitted when it has no disciplines. */
   kept?: [number, number];
-  /** Nightly core four check ratings, 1 rough, 2 okay, 3 good. Areas only. */
+  /** Nightly core four check ratings: 1..3 (legacy) or 1..5 (Daily review). Areas only. */
   ratings?: number[];
+  /** Scale for `ratings` (defaults to 3 when all values <= 3, or 5 if any value > 3). */
+  ratingScale?: 3 | 5;
 };
 
 /** 0-100. Tasks saturate (8 in 4 weeks is about two thirds), and only the parts with data count. */
 export function score(s: Signals) {
   const parts = [1 - Math.exp(-s.done / 8)];
   if (s.kept && s.kept[1] > 0) parts.push(Math.min(1, s.kept[0] / s.kept[1]));
-  if (s.ratings?.length) parts.push((s.ratings.reduce((a, b) => a + b, 0) / s.ratings.length - 1) / 2);
+  if (s.ratings?.length) {
+    const scale = s.ratingScale ?? (s.ratings.some((r) => r > 3) ? 5 : 3);
+    const denom = scale === 5 ? 4 : 2;
+    const avg = s.ratings.reduce((a, b) => a + b, 0) / s.ratings.length;
+    parts.push(Math.max(0, Math.min(1, (avg - 1) / denom)));
+  }
   return Math.round((100 * parts.reduce((a, b) => a + b, 0)) / parts.length);
 }
 

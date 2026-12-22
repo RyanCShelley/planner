@@ -13,8 +13,8 @@ export const isWeekday = (day: string) => {
 
 const listed = (i: Item) => !i.done_at && !i.someday && !i.maybe && !i.idea;
 
-/** Today's top 3 first, then what is late, then by time. */
-export function todayPlan(items: Item[], day: string) {
+/** Today's top 3 first, then what is late, then by time. Hides Teamwork on weekends and configured days off (E4). */
+export function todayPlan(items: Item[], day: string, dayOff = false) {
   const open = items.filter(listed);
   const rank = (i: Item) => (i.picked_for === day ? i.pick_rank ?? 9 : 9);
   const order = (a: Item, b: Item) =>
@@ -22,7 +22,7 @@ export function todayPlan(items: Item[], day: string) {
     (a.due_time ?? "99").localeCompare(b.due_time ?? "99") || a.created_at.localeCompare(b.created_at);
   return {
     // A work subtask moves with its main task, so the group lists main tasks only.
-    teamwork: isWeekday(day) ? open.filter((i) => i.work && !i.parent_id).sort(order) : [],
+    teamwork: !dayOff && isWeekday(day) ? open.filter((i) => i.work && !i.parent_id).sort(order) : [],
     personal: withoutNested(open.filter((i) => !i.work && ((!!i.due_date && i.due_date <= day) || i.picked_for === day))).sort(order),
   };
 }

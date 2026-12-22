@@ -10,7 +10,7 @@ import { addReset, archiveReset, openResets, RESET_KINDS, updateReset, useResets
 import { addCelebration, archiveCelebration, openCelebration, updateCelebration, useCelebrations, useWins, type Celebration, type Win } from "@/lib/celebrations";
 
 const SIZES: Size[] = ["S", "M", "L"];
-const KIND_LABEL: Record<Win["kind"], string> = { three: "Today's top 3", streak: "Streak", milestone: "Milestone", project: "Project", goal: "Goal" };
+const KIND_LABEL: Record<Win["kind"], string> = { three: "Today's top 3", streak: "Streak", milestone: "Milestone", project: "Project", goal: "Goal", daily: "Daily review" };
 
 export default function CelebratePage() {
   const [tab, setTab] = useState<"menu" | "wins" | "resets">("menu");

@@ -22,7 +22,7 @@ const pill = "min-h-8 shrink-0 rounded-full px-3 text-xs font-semibold";
 const h3 = "text-[13px] font-bold text-navy";
 
 /** Taken out of the Teamwork group: it stays in Helm as his own task. */
-async function removeFromTeamwork(item: Item, day: string) {
+export async function removeFromTeamwork(item: Item, day: string) {
   const work = (on: boolean) => mutate(db().from("items").update({ work: on }).eq("id", item.id), "items");
   if (await work(false))
     notify({ message: item.due_date && item.due_date <= day ? "Moved to Personal" : "Kept in Tasks as your own", undo: () => void work(true) });
@@ -179,7 +179,7 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
 }
 
 /** Pick the Teamwork project and task list. */
-function MoveSheet({ item, onClose }: { item: Item | null; onClose: () => void }) {
+export function MoveSheet({ item, onClose }: { item: Item | null; onClose: () => void }) {
   const { settings, loading } = useTeamworkConnection();
   const id = useId();
   const { ref, error } = useMobileDialog(!!item, { onClose });

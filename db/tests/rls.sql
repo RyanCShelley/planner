@@ -1544,5 +1544,33 @@ begin
 end $$;
 reset role;
 
+-- 0060: days_off RLS & date range check, new day_checkins wrap/review columns, daily wins, review_time.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+begin
+  insert into public.days_off (start_date, end_date, label) values ('2026-12-25', '2026-12-26', 'Christmas');
+  begin
+    insert into public.days_off (start_date, end_date, label) values ('2026-12-28', '2026-12-27', 'Bad range');
+    raise exception 'allowed end_date < start_date in days_off';
+  exception when check_violation then null;
+  end;
+  update public.day_checkins
+    set wrapped_at = now(), win_text = 'Shipped Part 5', tonight_note = 'Dinner at 6', rating_scale = 5, day_off_dismissed = false
+    where day = '2026-12-24';
+  insert into public.wins (kind, ref_key, title) values ('daily', '2026-12-24', 'Shipped Part 5');
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+begin
+  if exists (select 1 from public.days_off where label = 'Christmas') then
+    raise exception 'user B could read user A days_off';
+  end if;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'
