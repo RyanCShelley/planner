@@ -5,15 +5,15 @@
 import { useMemo } from "react";
 import { addTasks } from "@/lib/auto-area";
 import { NEEDS, needAges, needCounts, needInfo, reviewNudge } from "@/lib/celebrate";
-import { useCelebrations, useWins, type Win } from "@/lib/celebrations";
+import { useCelebrations, type Win } from "@/lib/celebrations";
 import { notify } from "@/lib/task-moves";
 
 const chip = (w: Win) =>
   w.kind === "streak" ? `${w.mark ?? ""} days: ${w.title}`
     : `${w.kind === "milestone" ? "Milestone" : w.kind === "project" ? "Project" : "Goal"}: ${w.title}`;
 
-export function ReviewNeeds({ since }: { since: string }) {
-  const { wins, loading } = useWins();
+/** `wins` comes from the scorecard, which waits for all of its data so nothing pops in and pushes the page down. */
+export function ReviewNeeds({ since, wins }: { since: string; wins: Win[] }) {
   const { celebrations } = useCelebrations();
   const now = useMemo(() => new Date(), []);
   const from = useMemo(() => {
@@ -42,7 +42,6 @@ export function ReviewNeeds({ since }: { since: string }) {
     if (await addTasks({ title })) notify({ message: `Added to Tasks: ${title}` });
   }
 
-  if (loading) return null;
   return (
     <section aria-label="Wins and needs" className="space-y-4">
       <div>

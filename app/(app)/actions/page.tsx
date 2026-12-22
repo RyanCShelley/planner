@@ -64,7 +64,7 @@ const popoverBox = "absolute right-0 top-full z-30 mt-1.5 rounded-[var(--radius-
 export default function TasksPage() {
   const t = today();
   const monday = weekStart(t);
-  const desktop = useMediaQuery("(min-width: 768px)");
+  const desktop = useMediaQuery("(min-width: 768px)", null);
   const [tab, setTab] = useState<Tab>("active");
   const [view, setView] = useState<TaskView>(DEFAULT_VIEW);
   const [sort, setSort] = useState<TaskSort>("group");
@@ -100,9 +100,9 @@ export default function TasksPage() {
   const chooseTab = (next: Tab) => { setTab(next); window.sessionStorage.setItem("helm:tasks:tab", next === "week" ? "week" : "list"); };
 
   const { areas } = useAreas();
-  const { items } = useItems();
-  const { projects } = useProjects();
-  const { goals } = useGoals();
+  const { items, loading: itemsLoading } = useItems();
+  const { projects, loading: projectsLoading } = useProjects();
+  const { goals, loading: goalsLoading } = useGoals();
   const { batches } = useBatches();
   const picks = useDayPicks(t);
   const top = useMemo(() => picks.filter((p) => !p.done_at).sort((a, b) => (a.pick_rank ?? 9) - (b.pick_rank ?? 9)).slice(0, 3), [picks]);
@@ -149,6 +149,10 @@ export default function TasksPage() {
       onAutoBatch={() => setDrawer(true)} onEditBatch={setEditing} batches={batches} onAddTo={addTo} addHint={addHint}
       empty={view.three ? "" : pinTop ? EMPTY[view.when] : view.q || view.group ? "No tasks match this view." : EMPTY[view.when]} />
   );
+
+  // Mac or iPhone isn't known until the browser says so, and the toolbar counts and lists depend on the tasks:
+  // render nothing for that moment rather than flash the iPhone layout on a Mac, or draw a toolbar that then shifts.
+  if (desktop === null || itemsLoading || projectsLoading || goalsLoading) return <div aria-busy="true" className="min-h-[60dvh]" />;
 
   // ---- iPhone -------------------------------------------------------------------------------------------
   if (!desktop) {
