@@ -98,6 +98,8 @@ function AddTask({ day }: { day: string }) {
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
+const CALENDAR_HIDDEN = "helm:today:calendar-hidden";
+
 /** `events`: null while the calendar loads. */
 export function PlanCard({ day, teamwork, personal, events, connected, counts, onOpen }: {
   day: string; teamwork: Item[]; personal: Item[]; events: CalendarEvent[] | null; connected: boolean; counts: string; onOpen: (i: Item) => void;
@@ -105,6 +107,9 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
   const [moving, setMoving] = useState<Item | null>(null);
   const subtasks = useSubtasks();
   const mainTitles = useMainTitles();
+  // Kept on this device, so a hidden calendar stays hidden tomorrow. The page only draws in the browser.
+  const [calendarOpen, setCalendarOpen] = useState(() => window.localStorage.getItem(CALENDAR_HIDDEN) !== "1");
+  const foldCalendar = (open: boolean) => { setCalendarOpen(open); window.localStorage.setItem(CALENDAR_HIDDEN, open ? "0" : "1"); };
   return (
     <section aria-labelledby="today-plan" className="rounded-[18px] border border-line bg-white px-4 pb-3 pt-4 md:px-5">
       <div className="mb-3 flex items-baseline justify-between gap-3 max-md:sr-only">
@@ -135,16 +140,20 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
         <AddTask day={day} />
       </section>
       <section aria-labelledby="plan-calendar" className="mt-2 border-t border-line pt-3">
-        <h3 id="plan-calendar" className={h3}>Calendar</h3>
-        {events === null ? <p className="py-2 text-[13px] text-muted">Reading your calendar…</p>
+        <div className="flex items-center justify-between gap-2">
+          <h3 id="plan-calendar" className={h3}>Calendar</h3>
+          <button type="button" aria-expanded={calendarOpen} aria-label={calendarOpen ? "Hide the calendar" : "Show the calendar"} onClick={() => foldCalendar(!calendarOpen)}
+            className="-my-2 -mr-2 min-h-11 px-2 text-xs font-semibold text-primary hover:underline">{calendarOpen ? "Hide" : "Show"}</button>
+        </div>
+        {!calendarOpen ? null : events === null ? <p className="py-2 text-[13px] text-muted">Reading your calendar…</p>
           : !connected ? <p className="py-2 text-[13px] text-muted"><Link href="/settings#connections" className="font-semibold text-primary underline">Connect Google Calendar</Link> to see today&apos;s events.</p>
-          : events.length === 0 ? <p className="py-2 text-[13px] text-muted">No events today.</p> : (
+          : events.length === 0 ? <p className="py-2 text-[13px] text-muted">No meetings or timed events today.</p> : (
             <ul className="py-1">
               {events.map((e) => {
-                const past = !e.all_day && Date.parse(e.end) < Date.now();
+                const past = Date.parse(e.end) < Date.now();
                 return (
                   <li key={e.id} className={`flex min-h-9 items-baseline gap-3 py-1.5 ${past ? "opacity-55" : ""}`}>
-                    <span className="w-[62px] shrink-0 text-xs font-semibold text-primary">{e.all_day ? "All day" : clock(e.start)}</span>
+                    <span className="w-[62px] shrink-0 text-xs font-semibold text-primary">{clock(e.start)}</span>
                     <span className="min-w-0 break-words text-[13px] text-navy">{e.title}</span>
                   </li>
                 );

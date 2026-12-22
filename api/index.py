@@ -506,6 +506,11 @@ def is_own_event(e: dict) -> bool:
     return bool(organizer.get("self")) if organizer else True
 
 
+def is_declined(e: dict) -> bool:
+    me = next((a for a in e.get("attendees") or [] if a.get("self")), None)
+    return bool(me) and me.get("responseStatus") == "declined"
+
+
 def is_meeting(e: dict) -> bool:
     """A real meeting: a timed, regular event with at least one other person, that I have not declined.
 
@@ -516,10 +521,9 @@ def is_meeting(e: dict) -> bool:
         return False
     if (e.get("eventType") or "default") != "default":
         return False
-    attendees = e.get("attendees") or []
-    me = next((a for a in attendees if a.get("self")), None)
-    if me and me.get("responseStatus") == "declined":
+    if is_declined(e):
         return False
+    attendees = e.get("attendees") or []
     return any(not a.get("self") and not a.get("resource") for a in attendees)
 
 
@@ -586,6 +590,8 @@ def calendar_events(
                     continue
                 if is_helm_slot_event(e):
                     continue  # Helm draws the slot itself; its Google copy is only there to show Ryan busy
+                if e.get("eventType") == "workingLocation":
+                    continue  # "Home" or "Office" says where, not what
                 eid = f"{cid}:{e.get('id')}"
                 if eid in seen:
                     continue
@@ -604,6 +610,7 @@ def calendar_events(
                         "series_id": f"{cid}:{e['recurringEventId']}" if e.get("recurringEventId") else None,
                         "color": cal_color,
                         "meeting": is_meeting(e),
+                        "declined": is_declined(e),
                         "can_delete": can_delete_event(e, access_role),
                         "can_edit": access_role in ("owner", "writer") and is_own_event(e),
                     }

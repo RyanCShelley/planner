@@ -1,0 +1,191 @@
+@import "tailwindcss";
+
+/* Helm design system v1.0 (HELM-DESIGN.md). Atlantic Navigator palette, light theme;
+   blue, text and lines follow the new Helm design (Ryan, 2026-12-22).
+   Old role names (bg, surface, card, line, text, muted, button, accent) are kept so existing
+   classes pick up the new palette; new semantic names follow the design doc. */
+:root {
+  color-scheme: light;
+  /* Brand */
+  --brand-navy: #102337;
+  --brand-ocean: #1765C0;
+  --brand-teal: #009E91;
+  --brand-sunlight: #F2C744;
+  --brand-cloud: #F4F7FB;
+  --brand-indigo: #8063BC;
+
+  /* Semantic */
+  --background: var(--brand-cloud);
+  --foreground: var(--brand-navy);
+  --muted-foreground: #4D6278;
+  --border: #DAE4EF;
+  --primary: var(--brand-ocean);
+  --primary-hover: #114E96;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: #E8F0FA;
+  --focus-ring: var(--brand-ocean);
+  --success: #00786F;
+  --success-bg: #E4F5F2;
+  --idea: #755700;
+  --idea-bg: #FFF6D8;
+  --reflection: #6949A1;
+  --reflection-bg: #F1ECFA;
+  --info-bg: #E8F0FA;
+  --danger: #B42332;
+  --danger-bg: #FDECEF;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
+
+  /* Role names used across the app */
+  --navy: var(--brand-navy);
+  --navy-hover: #15354D;
+  --bg: var(--background);
+  --surface: #FFFFFF;
+  --surface-muted: #EEF2F6;
+  --card: #FFFFFF;
+  --line: var(--border);
+  --line-strong: #C5D1DC;
+  --text: var(--foreground);
+  --heading: var(--foreground);
+  --muted: var(--muted-foreground);
+  --button: var(--primary);
+  --on-primary: var(--primary-foreground);
+  --accent: var(--primary);
+  --focus: var(--focus-ring);
+  --sun-strong: #E0A800; /* Must star and other small sunlight marks on white */
+
+  /* Area colors (stored keys stay the same; each maps to a brand color) */
+  --area-amber: #E0A800;  /* Faith: Sunlight */
+  --area-terra: #2474C6;  /* Fortitude: Ocean */
+  --area-coral: #8063BC;  /* Family: Indigo */
+  --area-teal: #009E91;   /* Field & Function: Teal */
+  --area-ink: #526575;    /* General: Slate */
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-card: var(--card);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text: var(--text);
+  --color-heading: var(--heading);
+  --color-muted: var(--muted);
+  --color-button: var(--button);
+  --color-accent: var(--accent);
+  --color-navy: var(--navy);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-surface-muted: var(--surface-muted);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-idea: var(--idea);
+  --color-idea-bg: var(--idea-bg);
+  --color-reflection: var(--reflection);
+  --color-reflection-bg: var(--reflection-bg);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-sunlight: var(--brand-sunlight);
+  --color-teal: var(--brand-teal);
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
+  --color-area-amber: var(--area-amber);
+  --color-area-terra: var(--area-terra);
+  --color-area-coral: var(--area-coral);
+  --color-area-teal: var(--area-teal);
+  --color-area-ink: var(--area-ink);
+  --font-sans: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+  /* No rubber-band bounce of the whole app on iPhone (the header and Ask Helm bar stay put); lists still scroll. */
+  overscroll-behavior-y: none;
+}
+
+/* Helm is light-mode only. Native controls follow the page, not the OS, so a Mac or iPhone in dark mode never
+   draws dark-on-dark selects, menus or inputs. In the base layer, so a control's own Tailwind classes still win. */
+@layer base {
+  input, select, textarea, option, optgroup, button, dialog { color-scheme: light; }
+  select, option, optgroup { background-color: #FFFFFF; color: var(--navy); }
+}
+
+/* Rich text (Area Focus and context) */
+.rich { outline: none; line-height: 1.6; }
+.rich > * + * { margin-top: 0.5em; }
+.rich h2 { font-size: 1.15em; font-weight: 600; }
+.rich p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; pointer-events: none; color: color-mix(in srgb, var(--color-muted) 40%, transparent); }
+.rich h3 { font-weight: 600; }
+.rich ul { list-style: disc; padding-left: 1.4em; }
+.rich ol { list-style: decimal; padding-left: 1.4em; }
+.rich blockquote { border-left: 3px solid var(--line); padding-left: 0.8em; opacity: 0.85; }
+.rich a { color: var(--accent); text-decoration: underline; }
+.rich code { font-size: 0.9em; background: var(--bg); padding: 0 0.25em; border-radius: 4px; }
+
+/* Desktop side panel (task details, Quick Capture): keep the list beside it visible and usable. */
+@media (min-width: 768px) {
+  body[data-panel="open"] main:not(:has([data-ask-docked])) { padding-right: calc(25rem + 2rem); }
+}
+
+/* Visible focus for keyboard users everywhere */
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Lighthouse beam: slow decorative sweep, static under reduced motion */
+@keyframes helm-beam { from { transform: rotate(-9deg); } to { transform: rotate(7deg); } }
+.helm-beam { animation: helm-beam 5s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .helm-beam { animation: none; } }
+
+/* Helm is working (components/ui/helm-working.tsx): the wheel turns like it is being steered. Static under reduced motion. */
+@keyframes helm-wheel { 0% { transform: rotate(0deg); } 50% { transform: rotate(200deg); } 100% { transform: rotate(360deg); } }
+.helm-wheel { animation: helm-wheel 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) {
+  .helm-wheel { animation: none; }
+}
+
+/* Celebrations (components/celebrate-host.tsx): the logo mark settles in, confetti falls, a wave
+   passes under the words. The logo itself never animates inside (HELM-DESIGN.md §2); only the whole
+   mark scales in. Everything is still under reduced motion. */
+@keyframes helm-cheer-in { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.06); opacity: 1; } 100% { transform: scale(1); } }
+.helm-cheer-in { animation: helm-cheer-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes helm-cheer-up { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.helm-cheer-up { animation: helm-cheer-up 0.45s ease-out 0.25s both; }
+@keyframes helm-confetti { 0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; } 100% { transform: translateY(105vh) rotate(540deg); opacity: 0.9; } }
+.helm-confetti i { position: absolute; top: 0; width: 8px; height: 14px; border-radius: 2px; animation: helm-confetti 2.2s ease-in forwards; }
+@keyframes helm-swell { from { transform: translateX(-60%); } to { transform: translateX(60%); } }
+.helm-swell { animation: helm-swell 1.8s ease-in-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .helm-cheer-in, .helm-cheer-up, .helm-swell { animation: none; }
+  .helm-confetti { display: none; }
+}
+
+/* Life Plan deck: the current card's progress bar fills over the card's time. */
+.deck-bar { width: 0; animation-name: deck-fill; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes deck-fill { from { width: 0; } to { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .deck-bar { animation: none; width: 50%; } }
+
+/* A task's check: round everywhere (Ryan's design, 2026-12-22). */
+.task-circle {
+  appearance: none;
+  display: block;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 9999px;
+  background: #fff center / 12px no-repeat;
+  cursor: pointer;
+}
+.task-circle:hover { border-color: var(--primary); }
+.task-circle:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}

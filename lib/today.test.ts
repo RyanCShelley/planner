@@ -32,10 +32,14 @@ test("the headline is his focus, then the first task, then nothing", () => {
   assert.equal(headline(null, []), "");
 });
 
-test("events: all day first, then by time, once each", () => {
-  const e = (title: string, start: string, all_day = false) => ({ id: title + start, title, start, end: start, all_day }) as CalendarEvent;
-  const got = todaysEvents([e("Late", "2026-12-22T15:00:00-05:00"), e("Early", "2026-12-22T14:00:00Z"), e("Early", "2026-12-22T14:00:00Z"), e("Holiday", TUE, true)]);
-  assert.deepEqual(got.map((x) => x.title), ["Holiday", "Early", "Late"]);
+test("events: only what has a time and isn't declined, in order, once each", () => {
+  const e = (title: string, start: string, more: Partial<CalendarEvent> = {}) => ({ id: title + start, title, start, end: start, all_day: false, ...more }) as CalendarEvent;
+  const got = todaysEvents([
+    e("Late", "2026-12-22T15:00:00-05:00"), e("Early", "2026-12-22T14:00:00Z"), e("Early", "2026-12-22T09:00:00-05:00"),
+    e("Home", TUE, { all_day: true }), e("Said no", "2026-12-22T16:00:00Z", { declined: true }),
+    e("Trip", "2026-12-21T09:00:00-05:00", { end: "2026-12-23T09:00:00-05:00" }),
+  ]);
+  assert.deepEqual(got.map((x) => x.title), ["Early", "Late"]);
 });
 
 test("counts, and a different picture each day", () => {

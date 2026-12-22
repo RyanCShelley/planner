@@ -1,0 +1,23 @@
+{
+	"appId": "app.holdthehelm.ios",
+	"appName": "Helm",
+	"webDir": ".app-build/out",
+	"backgroundColor": "#F4F7FB",
+	"ios": {
+		"contentInset": "never"
+	},
+	"plugins": {
+		"PushNotifications": {
+			"presentationOptions": [
+				"banner",
+				"sound"
+			]
+		}
+	},
+	"packageClassList": [
+		"AppPlugin",
+		"CAPBrowserPlugin",
+		"PreferencesPlugin",
+		"PushNotificationsPlugin"
+	]
+}

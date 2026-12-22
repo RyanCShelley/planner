@@ -1,4 +1,4 @@
-from api.index import is_meeting
+from api.index import is_declined, is_meeting
 
 ME = {"email": "me@example.com", "self": True, "responseStatus": "accepted"}
 DARIA = {"email": "daria@example.com", "responseStatus": "accepted"}
@@ -24,3 +24,9 @@ def test_all_day_and_special_types_are_not_meetings():
 
 def test_declined_is_not_a_meeting():
     assert not is_meeting({"start": TIMED, "attendees": [{**ME, "responseStatus": "declined"}, DARIA]})
+
+
+def test_declined_is_only_my_own_answer():
+    assert is_declined({"attendees": [{**ME, "responseStatus": "declined"}, DARIA]})
+    assert not is_declined({"attendees": [ME, {**DARIA, "responseStatus": "declined"}]})
+    assert not is_declined({})
