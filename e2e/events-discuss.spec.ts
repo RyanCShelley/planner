@@ -85,10 +85,10 @@ test("Discuss saves a topic, links to a project, and keeps the thread", async ({
 test("Settings Connections keeps Calendar, Teamwork, AI model, and Claude together without GitHub", async ({ page }) => {
   await page.goto("/settings#connections");
   const overview = page.getByRole("region", { name: "Connections overview" });
-  await expect(overview.getByText("Google Calendar")).toBeVisible();
-  await expect(overview.getByText("Teamwork")).toBeVisible();
-  await expect(overview.getByText("AI model")).toBeVisible();
-  await expect(overview.getByText("Claude (MCP)")).toBeVisible();
+  await expect(overview.getByText("Google Calendar", { exact: true })).toBeVisible();
+  await expect(overview.getByText("Teamwork", { exact: true })).toBeVisible();
+  await expect(overview.getByText("AI model", { exact: true })).toBeVisible();
+  await expect(overview.getByText("Claude (MCP)", { exact: true })).toBeVisible();
   await expect(overview.getByText("GitHub")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Use Helm from Claude" })).toBeVisible();
 });
