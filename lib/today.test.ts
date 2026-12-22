@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { artOf, countLine, headline, todaysEvents, todayPlan } from "./today.ts";
+import { ART, artOf } from "./art.ts";
+import { countLine, headline, todaysEvents, todayPlan } from "./today.ts";
 import type { Item } from "./types.ts";
 import type { CalendarEvent } from "./integrations.ts";
 
@@ -39,8 +41,8 @@ test("events: all day first, then by time, once each", () => {
 test("counts, and a different picture each day", () => {
   assert.equal(countLine(1, 3), "1 task · 3 events");
   assert.equal(countLine(6, null), "6 tasks");
-  assert.notEqual(artOf(TUE).src, artOf("2026-12-23").src);
-  assert.equal(artOf(TUE).src, artOf(TUE).src);
+  assert.notEqual(artOf(TUE).name, artOf("2026-12-23").name);
+  assert.equal(artOf(TUE).name, artOf(TUE).name);
 });
 
 test("a dated subtask shows by itself, unless its main task is on today too", () => {
@@ -49,4 +51,12 @@ test("a dated subtask shows by itself, unless its main task is on today too", ()
   const plan = todayPlan(list, TUE);
   assert.deepEqual(names(plan.personal), ["Trip", "Call"]);
   assert.deepEqual(names(plan.teamwork), ["Work"]);
+});
+
+test("every picture has its crop, its full version and a museum link", () => {
+  for (const a of ART) {
+    for (const f of [`${a.name}.jpg`, `full/${a.name}.jpg`]) assert.ok(existsSync(`public/brand/today/${f}`), f);
+    assert.match(a.url, /^https:\/\/www\.(nga\.gov|metmuseum\.org)\//);
+    assert.ok(a.story.length);
+  }
 });

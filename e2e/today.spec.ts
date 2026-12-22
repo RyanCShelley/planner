@@ -159,3 +159,16 @@ test("speaking to Helm fills the box and waits for Send", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Ask Helm" })).toHaveValue("What should I do first");
   expect(asked).toBe(0);
 });
+
+// Ryan, 2026-12-22: say which work is behind the focus card, and let him look at the whole thing.
+test("the picture's credit opens the whole work with its story", async ({ page }, info) => {
+  await page.goto("/helm");
+  await page.getByRole("button", { name: /^About the art: / }).click();
+  const about = page.getByRole("dialog", { name: /^About the art: / });
+  const picture = about.getByRole("img");
+  await expect.poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(400);
+  await expect(about.getByRole("link", { name: "See it at the museum" })).toHaveAttribute("href", /^https:\/\/www\.(nga\.gov|metmuseum\.org)\//);
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-art.png` });
+  await about.getByRole("button", { name: "Close" }).click();
+  await expect(about).toHaveCount(0);
+});
