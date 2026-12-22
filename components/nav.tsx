@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, CalendarCheck2, Compass, Flame, FolderKanban, ListChecks, Menu, MoreHorizontal, NotebookPen, PartyPopper, Settings, X, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarCheck2, CalendarDays, Compass, Flame, FolderKanban, ListChecks, Menu, MessageSquare, MoreHorizontal, NotebookPen, PartyPopper, Settings, X, type LucideIcon } from "lucide-react";
 import { openAskHelm, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
@@ -20,7 +20,9 @@ type NavItem = { href?: string; label: string; short?: string; icon: Icon };
 
 const TODAY: NavItem = { href: "/helm", label: "Today", icon: CalendarCheck2 };
 const ASK: NavItem = { label: "Ask Helm", short: "Helm", icon: HelmCompass };
+const EVENTS: NavItem = { href: "/events", label: "Events", icon: CalendarDays };
 const TASKS: NavItem = { href: "/actions", label: "Tasks", icon: ListChecks };
+const DISCUSS: NavItem = { href: "/discuss", label: "Discuss", icon: MessageSquare };
 const PROJECTS: NavItem = { href: "/projects", label: "Projects", icon: FolderKanban };
 const LIFE_PLAN: NavItem = { href: "/areas", label: "Life plan", icon: Compass };
 const NOTEBOOKS: NavItem = { href: "/notebooks", label: "Notebooks", icon: NotebookPen };
@@ -30,7 +32,7 @@ const CELEBRATE: NavItem = { href: "/celebrate", label: "Celebrate", icon: Party
 const SETTINGS: NavItem = { href: "/settings", label: "Settings", icon: Settings };
 
 const SECTIONS: { name: string; items: NavItem[] }[] = [
-  { name: "Workspace", items: [TODAY, ASK, TASKS, PROJECTS] },
+  { name: "Workspace", items: [TODAY, ASK, EVENTS, TASKS, DISCUSS, PROJECTS] },
   { name: "Reflection", items: [LIFE_PLAN, NOTEBOOKS, REVIEW, DISCIPLINES, CELEBRATE] },
 ];
 const RAIL = [TODAY, ASK, TASKS, PROJECTS, DISCIPLINES, CELEBRATE];
@@ -120,7 +122,7 @@ export function Sidebar() {
               ? <DropTarget key={n.label} onDrop={dropOn(n)}><Link href={n.href} aria-current={active ? "page" : undefined} className={`${rail} ${tone(active)}`}>{inside}</Link></DropTarget>
               : <button key={n.label} type="button" onClick={() => openAskHelm()} className={`${rail} ${tone(false)}`}>{inside}</button>;
           })}
-          <button type="button" onClick={openMenu} className={`${rail} ${tone(["/areas", "/notebooks", "/review"].some((h) => isActive(path, h)))}`}><MoreHorizontal className="size-5" aria-hidden="true" />More</button>
+          <button type="button" onClick={openMenu} className={`${rail} ${tone(["/events", "/discuss", "/areas", "/notebooks", "/review"].some((h) => isActive(path, h)))}`}><MoreHorizontal className="size-5" aria-hidden="true" />More</button>
         </nav>
         <Link href="/settings" aria-label="Settings" aria-current={isActive(path, "/settings") ? "page" : undefined}
           className={`grid size-11 shrink-0 place-items-center rounded-xl ${tone(isActive(path, "/settings"))}`}><Settings className="size-5" aria-hidden="true" /></Link>
