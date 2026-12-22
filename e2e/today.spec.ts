@@ -125,9 +125,41 @@ test("a work capture goes to the Teamwork group, and one tap makes it his own", 
   await call(`items?title=eq.${encodeURIComponent(title)}`, {}, "DELETE");
 });
 
-test("the menu reaches every page, and Ask Helm answers from the bar", async ({ page }, info) => {
+test("the menu reaches every page, and Ask Helm answers, shows Undo and Approvals", async ({ page }, info) => {
   const mobile = info.project.name === "iphone";
-  await page.route("**/api/ai/ask", (r) => r.fulfill({ json: { answer: `You asked: ${(r.request().postDataJSON() as { question: string }).question}` } }));
+  const thread = { id: "t-e2e", kind: "daily", day: "2026-12-22", title: "Today", project_id: null, created_at: "2026-12-22T09:00:00Z", updated_at: "2026-12-22T09:00:00Z" };
+  let savedMessages: unknown[] = [];
+  let savedProposals: unknown[] = [];
+  await page.route("**/api/chat/today*", (r) => r.fulfill({ json: { thread, messages: savedMessages, proposals: savedProposals } }));
+  await page.route("**/api/chat/message", (r) => {
+    const body = r.request().postDataJSON() as { text: string; mode?: string };
+    const user_message = { id: `u-${Date.now()}`, thread_id: thread.id, role: "user", content: body.text, actions: [] };
+    const assistant_message = {
+      id: `a-${Date.now()}`, thread_id: thread.id, role: "assistant",
+      content: `You asked: ${body.text}`,
+      actions: [{ kind: "created", item_id: "i-fake", title: "Take out the trash", subtitle: "Personal · Today", undone: false }],
+    };
+    const proposal = {
+      id: "p-e2e", thread_id: thread.id, message_id: assistant_message.id, kind: "replan_day",
+      title: "Apply the new plan?", summary: "Project update → 11:00 AM. Calendar events stay unchanged.",
+      operations: [], status: "pending", resolved_at: null, created_at: "2026-12-22T09:01:00Z",
+    };
+    savedMessages = [...savedMessages, user_message, assistant_message];
+    savedProposals = [proposal];
+    return r.fulfill({ json: { thread, user_message, assistant_message, proposal, mutated: true } });
+  });
+  await page.route("**/api/chat/undo", (r) => {
+    const last = savedMessages[savedMessages.length - 1] as { id: string; content: string; actions: Record<string, unknown>[] };
+    const updated = { ...last, actions: [{ ...last.actions[0], undone: true }] };
+    savedMessages = [...savedMessages.slice(0, -1), updated];
+    return r.fulfill({ json: { message: updated, already_undone: false } });
+  });
+  await page.route("**/api/chat/proposals/*/cancel", (r) => {
+    const updated = { ...(savedProposals[0] as Record<string, unknown>), status: "cancelled" };
+    savedProposals = [updated];
+    return r.fulfill({ json: { proposal: updated } });
+  });
+
   await page.goto("/helm");
   for (const [name, path] of [["Tasks", "/actions"], ["Life plan", "/areas"], ["Weekly review", "/review"], ["Settings", "/settings"], ["Today", "/helm"]] as const) {
     const menu = page.getByRole("dialog", { name: "Menu" });
@@ -141,10 +173,17 @@ test("the menu reaches every page, and Ask Helm answers from the bar", async ({ 
   await page.getByRole("button", { name: "Send", exact: true }).last().click();
   const chat = mobile ? page.getByRole("dialog", { name: "Ask Helm" }) : page.getByRole("complementary", { name: "Ask Helm" });
   await expect(chat.getByText("You asked: What is late?")).toBeVisible();
+  await expect(chat.getByText("Take out the trash")).toBeVisible();
+  await chat.getByRole("button", { name: "Undo" }).click();
+  await expect(chat.getByText("Undone")).toBeVisible();
+  await chat.getByRole("button", { name: /Approvals/ }).click();
+  await expect(chat.getByText("Apply the new plan?")).toBeVisible();
+  await chat.getByRole("button", { name: "Cancel" }).click();
   await shot(page, info.project.name, "2-chat");
 });
 
-test("speaking to Helm fills the box and waits for Send", async ({ page }) => {
+test("speaking to Helm cleans up, offers Show original, and waits for Send to Helm", async ({ page }, info) => {
+  const mobile = info.project.name === "iphone";
   await page.addInitScript(() => {
     class FakeRecorder {
       state = "inactive"; mimeType = "audio/webm";
@@ -156,14 +195,22 @@ test("speaking to Helm fills the box and waits for Send", async ({ page }) => {
     Object.assign(window, { MediaRecorder: FakeRecorder });
     Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: async () => ({ getTracks: () => [] }) } });
   });
-  let asked = 0;
-  await page.route("**/api/ai/ask", (r) => { asked++; return r.fulfill({ json: { answer: "ok" } }); });
-  await page.route("**/api/ai/transcribe", (r) => r.fulfill({ json: { text: "What should I do first" } }));
+  let sent = 0;
+  await page.route("**/api/chat/today*", (r) => r.fulfill({ json: { thread: null, messages: [], proposals: [] } }));
+  await page.route("**/api/chat/message", (r) => { sent++; return r.fulfill({ json: { thread: null, user_message: { id: "u", role: "user", content: "ok" }, assistant_message: { id: "a", role: "assistant", content: "ok" }, proposal: null, mutated: false } }); });
+  await page.route("**/api/ai/transcribe", (r) => r.fulfill({ json: { text: "uh move trash to tomorrow" } }));
+  await page.route("**/api/ai/clean-dictation", (r) => r.fulfill({ json: { lines: ["Move trash to tomorrow."] } }));
   await page.goto("/helm");
-  await page.getByRole("button", { name: "Speak to Helm" }).click();
-  await page.getByRole("button", { name: "Stop recording" }).click();
-  await expect(page.getByRole("textbox", { name: "Ask Helm" })).toHaveValue("What should I do first");
-  expect(asked).toBe(0);
+  const scope = mobile ? page : page.getByRole("complementary", { name: "Ask Helm" });
+  await scope.getByRole("button", { name: "Speak to Helm" }).click();
+  const voice = page.getByRole("dialog", { name: "Voice capture" });
+  await expect(voice.getByText("Listening…")).toBeVisible();
+  await voice.getByRole("button", { name: "Stop recording" }).click();
+  const review = page.getByRole("dialog", { name: "Review transcript" });
+  await expect(review.getByRole("textbox", { name: "Voice transcript" })).toHaveValue("Move trash to tomorrow.");
+  await review.getByRole("button", { name: "Show original" }).click();
+  await expect(review.getByRole("textbox", { name: "Voice transcript" })).toHaveValue("uh move trash to tomorrow");
+  expect(sent).toBe(0);
 });
 
 // Ryan, 2026-12-22: say which work is behind the focus card, and let him look at the whole thing.

@@ -14,6 +14,7 @@ import { AboutMe } from "@/components/about-me";
 import { ClaudeSettings } from "@/components/claude-settings";
 import { TeamworkSettings } from "@/components/teamwork-settings";
 import { GoogleCalendarSettings } from "@/components/google-calendar-settings";
+import { AiModelSettings } from "@/components/ai-model-settings";
 import type { HelmContext } from "@/lib/types";
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -27,7 +28,7 @@ export default function SettingsPage() {
   useEffect(() => {
     const h = window.location.hash.slice(1);
     if (h === "context" || h === "instructions") setTab("about"); // the old tabs live in About me now
-    else if (h === "connections" || h === "google") setTab("teamwork");
+    else if (h === "connections" || h === "google" || h === "model") setTab("teamwork");
     else if (h === "about" || h === "capture" || h === "teamwork" || h === "claude") setTab(h);
   }, []);
   // On iPhone the section row scrolls; keep the open section in view.
@@ -53,7 +54,7 @@ export default function SettingsPage() {
       </header>
       {tab === "about" && <AboutMe><Instructions /><ContextDocs /></AboutMe>}
       {tab === "capture" && <CaptureSettings />}
-      {tab === "teamwork" && <div className="space-y-10"><GoogleCalendarSettings /><TeamworkSettings /></div>}
+      {tab === "teamwork" && <div className="space-y-10"><AiModelSettings /><GoogleCalendarSettings /><TeamworkSettings /></div>}
       {tab === "claude" && <ClaudeSettings />}
     </div>
   );

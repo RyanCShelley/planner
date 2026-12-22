@@ -80,6 +80,8 @@ export type UserSettings = {
   user_id: string; daily_prompts: boolean; morning_time: string; evening_time: string; needs_push?: boolean;
   /** His weekday first focus block, shown in Start the day. */
   first_focus?: string;
+  /** Selected AI Gateway model id for Ask Helm (C5). */
+  ai_model?: string | null;
 };
 
 export type Part = "morning" | "afternoon" | "evening";
@@ -408,3 +410,55 @@ export type PlannedTeamwork = {
 /** One handwritten stroke in page units (a page is INK_PAGE_W x INK_PAGE_H). p = [x, y, pressure, x, y, pressure, …]. */
 export type InkStroke = { c: string; w: number; h?: boolean; p: number[] };
 export type InkPage = { strokes: InkStroke[] };
+
+// --- Ask Helm saved chat, actions, proposals & AI models (Part 3, 0058) -----------------------------
+
+export type ChatAction = {
+  kind: "created" | "updated" | "completed" | "deleted";
+  item_id: string;
+  title: string;
+  subtitle?: string;
+  before?: Record<string, unknown>;
+  undone?: boolean;
+};
+
+export type ChatThread = {
+  id: string;
+  kind: "daily" | "topic";
+  day: string | null;
+  title: string;
+  project_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ChatMessageRecord = {
+  id: string;
+  thread_id?: string;
+  role: "user" | "assistant";
+  content: string;
+  original_transcript?: string | null;
+  actions?: ChatAction[];
+  model?: string | null;
+  created_at?: string;
+};
+
+export type ChatProposal = {
+  id: string;
+  thread_id: string;
+  message_id: string | null;
+  kind: "delete_task" | "bulk_update" | "replan_day";
+  title: string;
+  summary: string;
+  operations: Record<string, unknown>[];
+  status: "pending" | "approved" | "cancelled";
+  resolved_at: string | null;
+  created_at: string;
+};
+
+export type AiModelOption = {
+  id: string;
+  label: string;
+  provider: string;
+  note: string;
+};

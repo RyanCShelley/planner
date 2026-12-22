@@ -1480,5 +1480,40 @@ begin
 end $$;
 reset role;
 
+-- 0058: Ask Helm chat threads, messages, proposals, and user_settings.ai_model RLS.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare tid uuid;
+begin
+  insert into public.chat_threads (kind, day, title) values ('daily', '2026-12-22', 'Today') returning id into tid;
+  insert into public.chat_messages (thread_id, role, content, original_transcript) values (tid, 'user', 'Move trash to tomorrow', 'uh move trash to tomorrow');
+  insert into public.chat_proposals (thread_id, kind, title, summary, operations) values (tid, 'delete_task', 'Delete task?', 'Removes it.', '[]'::jsonb);
+  insert into public.user_settings (user_id, ai_model) values (auth.uid(), 'openai/gpt-5')
+    on conflict (user_id) do update set ai_model = excluded.ai_model;
+  if (select ai_model from public.user_settings where user_id = auth.uid()) <> 'openai/gpt-5' then
+    raise exception 'ai_model did not save';
+  end if;
+  perform set_config('test.chat_thread', tid::text, true);
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+begin
+  if exists (select 1 from public.chat_threads where id = current_setting('test.chat_thread')::uuid) then
+    raise exception 'user B saw user A chat thread';
+  end if;
+  begin
+    insert into public.chat_messages (thread_id, role, content) values (current_setting('test.chat_thread')::uuid, 'user', 'hijack');
+    raise exception 'user B wrote into user A chat thread';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.chat_proposals (thread_id, kind, title) values (current_setting('test.chat_thread')::uuid, 'delete_task', 'hijack');
+    raise exception 'user B created proposal in user A thread';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

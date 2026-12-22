@@ -3273,3 +3273,28 @@ async def mcp_endpoint(request: Request):
 def mcp_no_stream() -> JSONResponse:
     # Stateless server: no server-to-client stream to open.
     return JSONResponse({"detail": "Use POST"}, status_code=405, headers={"Allow": "POST"})
+
+
+# --- Part 3: Ask Helm saved chat, task mutations, approvals & AI model picker ---------------
+
+def _load_calendar_safe(token: str, day_iso: str) -> list[dict]:
+    try:
+        res = calendar_events(start=day_iso, end=day_iso, token=token)
+        return res.get("events", []) if res.get("connected") else []
+    except Exception:
+        return []
+
+
+from api.chat import register_chat_routes  # noqa: E402
+
+register_chat_routes(
+    app,
+    ai_token_dep=ai_token,
+    current_token_dep=current_token,
+    rest_fn=rest,
+    today_fn=_today,
+    user_guidance_fn=user_guidance,
+    recent_notebooks_fn=recent_notebook_entries,
+    next_due_fn=next_due,
+    load_calendar_fn=_load_calendar_safe,
+)
