@@ -25,7 +25,7 @@ export function AskHelmDrawer({ open, onClose }: { open: boolean; onClose: () =>
           <AskTitle />
           <button type="button" onClick={onClose} aria-label="Close Ask Helm" className="grid size-11 place-items-center rounded-full text-muted hover:bg-surface-muted hover:text-navy"><X className="size-5" aria-hidden="true" /></button>
         </div>
-        <AskChat inputRef={input} />
+        <AskChat inputRef={input} showHero />
       </aside>
     </div>
   );

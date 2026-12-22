@@ -16,7 +16,7 @@ import { FocusCard } from "@/components/today/focus-card";
 import { PlanCard } from "@/components/today/plan-card";
 import { openAskHelm, useAreas, useCheckins, useDayPicks, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
-import { sendToHelm } from "@/lib/helm-chat";
+import { replanMyDay, sendToHelm } from "@/lib/helm-chat";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import { isListed } from "@/lib/tasks-view";
 import { countLine, headline, todayPlan, todaysEvents } from "@/lib/today";
@@ -101,8 +101,12 @@ function Today() {
       <div className="min-w-0 space-y-3 [grid-area:plan]">
         {ready ? <PlanCard day={t} {...plan} events={calendar.events} connected={calendar.connected} counts={counts} onOpen={setOpenItem} />
           : <div className="min-h-72 rounded-[18px] border border-line bg-white" aria-busy="true" />}
-        <button type="button" onClick={() => { void sendToHelm(WHATS_NEXT); openAskHelm(); }}
-          className="h-10 rounded-full border border-line bg-white px-4 text-[13px] font-semibold text-primary md:hidden">What&apos;s next?</button>
+        <div className="flex flex-wrap gap-2 md:hidden">
+          <button type="button" onClick={() => { void sendToHelm(WHATS_NEXT); openAskHelm(); }}
+            className="h-10 rounded-full border border-line bg-white px-4 text-[13px] font-semibold text-primary">What&apos;s next?</button>
+          <button type="button" onClick={() => { void replanMyDay(); openAskHelm(); }}
+            className="h-10 rounded-full border border-line bg-white px-4 text-[13px] font-semibold text-primary">Replan my day</button>
+        </div>
       </div>
       <div className="min-w-0 pb-2 [grid-area:foot] xl:pb-8"><DailyReviewCard onOpen={() => setClosing(true)} /></div>
 

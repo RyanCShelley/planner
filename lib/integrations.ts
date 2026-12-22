@@ -338,3 +338,102 @@ export async function findCommitments(text: string): Promise<Commitment[]> {
   }
   return ((await res.json()) as { commitments: Commitment[] }).commitments;
 }
+
+// --- Part 3: Ask Helm saved chat, approvals, undo & AI models -----------------------------------
+
+export async function fetchTodayChat(day: string): Promise<{
+  thread: import("./types").ChatThread;
+  messages: import("./types").ChatMessageRecord[];
+  proposals: import("./types").ChatProposal[];
+}> {
+  const res = await fetch(`/api/chat/today?day=${encodeURIComponent(day)}`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function postChatMessage(payload: {
+  text: string;
+  original_transcript?: string | null;
+  day?: string;
+  mode?: "chat" | "replan";
+}): Promise<{
+  thread: import("./types").ChatThread;
+  user_message: import("./types").ChatMessageRecord;
+  assistant_message: import("./types").ChatMessageRecord;
+  proposal: import("./types").ChatProposal | null;
+  mutated: boolean;
+}> {
+  const res = await fetch("/api/chat/message", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((j: { detail?: unknown }) => (typeof j.detail === "string" ? j.detail : ""), () => "");
+    const msg = detail || "Helm can't be reached right now. Try again.";
+    showError(msg);
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+export async function postChatUndo(messageId: string, actionIndex: number): Promise<{
+  message: import("./types").ChatMessageRecord;
+  already_undone: boolean;
+}> {
+  const res = await fetch("/api/chat/undo", {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ message_id: messageId, action_index: actionIndex }),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((j: { detail?: unknown }) => (typeof j.detail === "string" ? j.detail : ""), () => "");
+    const msg = detail || "Couldn't undo that change.";
+    showError(msg);
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+export async function approveProposalApi(proposalId: string): Promise<{
+  proposal: import("./types").ChatProposal;
+  applied: import("./types").ChatAction[];
+}> {
+  const res = await fetch(`/api/chat/proposals/${encodeURIComponent(proposalId)}/approve`, {
+    method: "POST",
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((j: { detail?: unknown }) => (typeof j.detail === "string" ? j.detail : ""), () => "");
+    const msg = detail || "Couldn't apply those changes.";
+    showError(msg);
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+export async function cancelProposalApi(proposalId: string): Promise<{
+  proposal: import("./types").ChatProposal;
+}> {
+  const res = await fetch(`/api/chat/proposals/${encodeURIComponent(proposalId)}/cancel`, {
+    method: "POST",
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    showError("Couldn't dismiss that approval.");
+    throw new Error(await res.text());
+  }
+  return res.json();
+}
+
+export async function fetchAiModels(): Promise<{
+  models: import("./types").AiModelOption[];
+  default_model: string;
+  current_model: string | null;
+}> {
+  const res = await fetch("/api/chat/models", { headers: await authHeaders() });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
