@@ -301,7 +301,7 @@ export const teamworkTasklists = (projectId: string) =>
 /** Makes the task in Teamwork (assigned to Ryan) and removes it from Helm. */
 /** `names` are for Helm's own record of the move (teamwork_moves). */
 export const sendToTeamwork = (itemId: string, tasklistId: string, dueDate: string | null, names: { project?: string; tasklist?: string } = {}) =>
-  teamworkJson<{ task_id: string; url: string; removed: boolean }>("/api/teamwork/send", {
+  teamworkJson<{ task_id: string; url: string; removed: boolean; subtasks_left?: number }>("/api/teamwork/send", {
     method: "POST", body: JSON.stringify({ item_id: itemId, tasklist_id: tasklistId, due_date: dueDate, ...names }),
   });
 

@@ -9,7 +9,7 @@ import type { Area, AreaFocus, AreaRole, Block, CaptureToken, Completion, FocusN
 export const db = () => createClient();
 
 // After any write, every list on screen reloads, even if a realtime update is late or missing.
-const CHANGED = "planner:changed";
+export const CHANGED = "planner:changed";
 export const changed = () => window.dispatchEvent(new Event(CHANGED));
 
 // Errors are shown instead of failing silently.
@@ -63,7 +63,10 @@ export function useAreaRoles() {
   return { roles: rows ?? [], loading: rows === null, reload };
 }
 
-/** `ideas`: include project ideas not yet called Must or Maybe (only the project page wants them). */
+/**
+ * `ideas`: include project ideas not yet called Must or Maybe (only the project page wants them).
+ * A subtask is listed only when it has its own date; otherwise it follows its main task (see lib/subtasks).
+ */
 export type ItemFilter = { inbox?: boolean; areaId?: string; goalId?: string; open?: boolean; ideas?: boolean };
 
 export function useBlocks(from: string, to: string) {
@@ -79,7 +82,7 @@ export function useItems(f: ItemFilter = {}) {
   const { rows, reload } = useTable<Item>(
     "items",
     () => {
-      let q = db().from("items").select("*").order("created_at", { ascending: true });
+      let q = db().from("items").select("*").order("created_at", { ascending: true }).or("parent_id.is.null,due_date.not.is.null");
       if (f.open !== false) q = q.is("done_at", null);
       if (!f.ideas) q = q.eq("idea", false);
       if (f.inbox) q = q.is("due_date", null).is("block_id", null).eq("someday", false).is("project_id", null);
@@ -138,7 +141,9 @@ export function useCompletedItems(todayOnly: boolean | string) {
     },
     [range?.[0]],
   );
-  return { items: rows ?? [], loading: rows === null };
+  // Subtasks finished along with their main task are part of that one line.
+  const items = useMemo(() => (rows ?? []).filter((i) => !i.parent_id || !rows!.some((m) => m.id === i.parent_id && m.done_at === i.done_at)), [rows]);
+  return { items, loading: rows === null };
 }
 
 // Completing goes through the Python API so repeating items get their next instance.

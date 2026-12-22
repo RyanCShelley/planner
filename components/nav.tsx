@@ -10,6 +10,7 @@ import { BarChart3, CalendarCheck2, Compass, Flame, FolderKanban, ListChecks, Me
 import { openAskHelm, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
+import { withoutNested } from "@/lib/tasks-view";
 import type { Item } from "@/lib/types";
 import { HelmCompass, HelmWordmark } from "./brand/helm-compass";
 
@@ -46,7 +47,7 @@ function isActive(path: string, href?: string) {
 function useDueCount() {
   const { items } = useItems();
   const t = today();
-  return useMemo(() => items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t).length, [items, t]);
+  return useMemo(() => withoutNested(items.filter((i) => !i.done_at && Boolean(i.due_date) && i.due_date! <= t)).length, [items, t]);
 }
 
 /** Tasks dragged onto Tasks in the sidebar or rail move to today. */

@@ -62,8 +62,8 @@ ITEM = "11111111-2222-3333-4444-555555555555"
 class FakeRest:
     """rest(token) for the item, and service_rest for the key."""
 
-    def __init__(self, items):
-        self.items, self.deleted, self.moves = items, [], []
+    def __init__(self, items, subtasks=()):
+        self.items, self.subtasks, self.deleted, self.moves, self.patched = items, list(subtasks), [], [], []
 
     def __call__(self, *_a):
         return self
@@ -78,7 +78,7 @@ class FakeRest:
         if path == "/work_brief_settings":
             return FakeResponse(200, [{"site": SITE, "api_key": "k", "teamwork_user_id": ME}])
         if path == "/items":
-            return FakeResponse(200, self.items)
+            return FakeResponse(200, self.subtasks if "parent_id" in params else self.items)
         raise AssertionError(path)
 
     def post(self, path, json=None):
@@ -86,13 +86,17 @@ class FakeRest:
         self.moves.append(json)
         return FakeResponse(201, None)
 
+    def patch(self, path, params=None, json=None):
+        self.patched.append((params["id"], json))
+        return FakeResponse(204, None)
+
     def delete(self, path, params=None):
         self.deleted.append(params["id"])
         return FakeResponse(204, None)
 
 
-def _auth(monkeypatch, items):
-    fake = FakeRest(items)
+def _auth(monkeypatch, items, subtasks=()):
+    fake = FakeRest(items, subtasks)
     monkeypatch.setattr(api, "verify_claims", lambda token: {"sub": "u1"})
     monkeypatch.setattr(api, "rest", fake)
     monkeypatch.setattr(api, "service_rest", fake)
@@ -133,6 +137,42 @@ def test_send_keeps_the_task_when_teamwork_refuses(monkeypatch):
     r = client.post("/api/teamwork/send", json={"item_id": ITEM, "tasklist_id": "4321"}, headers={"Authorization": "Bearer t"})
     assert r.status_code == 502 and "Nothing was sent" in r.json()["detail"]
     assert fake.deleted == [] and fake.moves == []
+
+
+def _sub(id_, title, **k):
+    return {"id": id_, "title": title, "est_min": None, "due_date": None, "notes": None, "attachment_count": 0, **k}
+
+
+def test_send_takes_the_subtasks_along_and_keeps_any_teamwork_refused(monkeypatch):
+    fake = _auth(monkeypatch, [_sub(ITEM, "Launch", due_date="2026-12-22")],
+                 [_sub("s1", "Write copy", due_date="2026-12-21", est_min=15), _sub("s2", "Get sign-off")])
+    sent = []
+
+    def post(url, json=None, **k):
+        sent.append((url, json))
+        if json.get("task", {}).get("name") == "Get sign-off":
+            return FakeResponse(422, {})
+        return FakeResponse(201, {"id": "9876"})
+
+    monkeypatch.setattr(api.httpx, "post", post)
+    monkeypatch.setattr(FakeResponse, "content", b"x", raising=False)
+    monkeypatch.setattr(FakeResponse, "text", "", raising=False)
+    r = client.post("/api/teamwork/send", json={"item_id": ITEM, "tasklist_id": "4321"}, headers={"Authorization": "Bearer t"})
+    assert r.status_code == 200, r.text
+    assert sent[1][0] == f"https://{SITE}/projects/api/v3/tasklists/4321/tasks.json"
+    task = sent[1][1]["task"]
+    assert task["name"] == "Write copy" and task["parentTaskId"] == 9876 and task["assignees"] == {"userIds": [ME]}
+    assert task["dueAt"] == "2026-12-21" and task["estimatedMinutes"] == 15
+    # The refused one becomes its own Helm task on the main task's day, before the main task is deleted.
+    assert fake.patched == [("eq.s2", {"parent_id": None, "due_date": "2026-12-22"})]
+    assert r.json()["subtasks_left"] == 1 and fake.deleted == [f"eq.{ITEM}"]
+
+
+def test_send_stops_when_a_subtask_has_files(monkeypatch):
+    fake = _auth(monkeypatch, [_sub(ITEM, "Launch")], [_sub("s1", "Photo", attachment_count=1)])
+    monkeypatch.setattr(api.httpx, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("sent")))
+    r = client.post("/api/teamwork/send", json={"item_id": ITEM, "tasklist_id": "4321"}, headers={"Authorization": "Bearer t"})
+    assert r.status_code == 409 and fake.deleted == []
 
 
 def test_week_lists_my_tasks_by_project_with_overdue(monkeypatch):

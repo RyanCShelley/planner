@@ -33,7 +33,7 @@ test("a role gets an icon on its area page, and a task can be given that role", 
   await card.getByRole("button", { name: "Save", exact: true }).click();
   expect((await patched).ok()).toBe(true);
   await page.reload();
-  await expect(rowButton(page, task)).toHaveAccessibleDescription(new RegExp(`Family · ${role}`));
+  await expect(page.getByRole("region", { name: "Family", exact: true }).getByRole("button", { name: task, exact: true })).toBeVisible();
   if (info.project.name === "mac") await page.screenshot({ path: "test-results/screens/mac-role-row.png" });
 
   // The card shows the role, and moving the task to another area clears it.
@@ -110,5 +110,6 @@ test("a project goal's role carries to new tasks in the project", async ({ page,
   const task = uid("Book the cabin");
   await call("items", { title: task, project_id: project.id, area_id: family.id, due_date: localToday() });
   await page.goto("/actions?show=today");
-  await expect(rowButton(page, task)).toHaveAccessibleDescription(new RegExp(`Family · ${role}`));
+  await rowButton(page, task).click();
+  await expect(taskPanel(page).getByRole("button", { name: `Role: ${role}` })).toBeVisible();
 });

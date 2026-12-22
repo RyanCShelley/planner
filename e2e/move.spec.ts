@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addTaskOnTasksPage, openCapture } from "./helpers";
+import { addTaskOnTasksPage, openCapture, tasksOption } from "./helpers";
 
 // Moving tasks: drag and drop on a Mac (the Week board's days, Tasks and areas in the sidebar), the row menu as
 // the keyboard alternative, and swipe to schedule or delete on iPhone. Every move and delete offers Undo.
@@ -37,7 +37,7 @@ test.describe("Mac: drag and drop", () => {
   test("drag a task onto a day on the week board, undo it, then back to Not scheduled", async ({ page }) => {
     const title = uid("Draft the newsletter");
     await addToInbox(page, title);
-    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Week" }).click();
+    await tasksOption(page, "Week board");
     const pile = page.getByRole("region", { name: "Not scheduled" });
     const t = await localToday(page);
     const weekday = new Date(`${t}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });

@@ -57,6 +57,7 @@ export function describe(patch: TaskPatch) {
 /** "Moved to Today"; an undated project action goes back to its project, not the Inbox. */
 function moveMessage(item: Item, patch: TaskPatch) {
   const where = describe(patch);
+  if (item.parent_id && where === "No date") return "Back on its main task's day";
   return where === "No date" ? "Date removed" : `Moved to ${where}`;
 }
 
@@ -76,12 +77,18 @@ export async function moveTask(item: Item, patch: TaskPatch, message = moveMessa
 /** The quick choices offered by the swipe sheet and the row menu. */
 export function quickMoves(item: Item): { label: string; patch: TaskPatch }[] {
   const t = today();
+  // A subtask with no date follows its main task, so it can't be undated or parked in Someday by itself.
+  const undated = item.parent_id
+    ? item.due_date ? [{ label: "Same day as main task", patch: INBOX }] : []
+    : [
+        ...(item.due_date || item.block_id || item.someday ? [{ label: "No date", patch: INBOX }] : []),
+        ...(isSomeday(item) ? [] : [{ label: "Someday / Maybe", patch: SOMEDAY }]),
+      ];
   return [
     { label: "Today", patch: onDay(t) },
     { label: "Tomorrow", patch: onDay(addDays(t, 1)) },
     { label: "Next week", patch: onDay(nextMonday(t)) },
-    ...(item.due_date || item.block_id || item.someday ? [{ label: "No date", patch: INBOX }] : []),
-    ...(isSomeday(item) ? [] : [{ label: "Someday / Maybe", patch: SOMEDAY }]),
+    ...undated,
   ];
 }
 
@@ -91,7 +98,7 @@ export function deleteTask(item: Item) {
   setPendingDelete(item.id, true);
   let settled = false;
   notify({
-    message: "Task deleted",
+    message: item.parent_id ? "Subtask deleted" : "Task deleted",
     undo: () => {
       settled = true;
       setPendingDelete(item.id, false);

@@ -173,6 +173,21 @@ def test_another_users_data_is_invisible(mcp):
     assert ok("search", query="Private task for RLS")["tasks"][0]["title"] == "Private task for RLS check"
 
 
+def test_subtasks(mcp):
+    ok = mcp[1]
+    main = ok("add_task", title="Pack for the cabin", date="2030-03-04")["added"]
+    sub = ok("add_task", title="Find the lantern", parent_id=main["id"])["added"]
+    ok("add_task", title="Buy batteries", parent_id=main["id"], date="2030-03-02")
+    day = ok("get_day", date="2030-03-04")["tasks"]
+    task = next(t for t in day if t["id"] == main["id"])
+    assert [s["title"] for s in task["subtasks"]] == ["Find the lantern", "Buy batteries"]
+    # Its own date puts it on that day by itself; one without a date isn't an Inbox task.
+    assert [t["parent_id"] for t in ok("get_day", date="2030-03-02")["tasks"]] == [main["id"]]
+    assert sub["id"] not in [t["id"] for t in ok("get_inbox")]
+    ok("complete_task", id=main["id"])
+    assert ok("get_day", date="2030-03-02")["tasks"] == []
+
+
 def test_delete_task_removes_its_files(mcp):
     call, ok = mcp
     import jwt

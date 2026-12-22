@@ -103,9 +103,10 @@ export async function removeAttachment(a: Attachment) {
   changed();
 }
 
-/** Remove a task's files from storage before the task is deleted (its rows go with the task). */
+/** Remove a task's files, and its subtasks', from storage before the task is deleted (the rows go with it). */
 export async function removeItemFiles(itemId: string) {
-  const { data } = await db().from("item_attachments").select("path").eq("item_id", itemId);
+  const { data: subtasks } = await db().from("items").select("id").eq("parent_id", itemId);
+  const { data } = await db().from("item_attachments").select("path").in("item_id", [itemId, ...(subtasks ?? []).map((s) => s.id)]);
   if (data?.length) await db().storage.from(BUCKET).remove(data.map((row) => row.path));
 }
 

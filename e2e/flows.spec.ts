@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { rest, openCapture } from "./helpers";
+import { rest, openCapture, tasksOption } from "./helpers";
 
 const uid = (p: string) => `${p} ${Date.now().toString(36)}`;
 const noErrors = async (page: Page) => expect(page.getByText("Something went wrong")).toHaveCount(0);
@@ -95,15 +95,12 @@ test("tap an Inbox task to edit, then check it off and find it in completed hist
 
   await complete.check();
   await expect(complete).toHaveCount(0);
-  // Mac: the Completed tab; iPhone: the folded history under the list.
-  const mac = info.project.name === "mac";
-  if (mac) await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Completed" }).click();
-  else await page.getByText("Recently completed", { exact: true }).click();
+  await tasksOption(page, "Completed");
   await expect(task).toBeVisible();
   await expect(page.getByRole("checkbox", { name: `Reopen ${title}`, exact: true })).toBeChecked();
   // Reopen from history (the Undo toast can expire while history loads on a slow runner).
   await page.getByRole("checkbox", { name: `Reopen ${title}`, exact: true }).click();
-  if (mac) await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Active" }).click();
+  await page.getByRole("button", { name: "Back to the list" }).click();
   await expect(complete).toBeVisible();
   await expect(complete).not.toBeChecked();
   await noErrors(page);
@@ -129,5 +126,5 @@ test("capture a due time and edit it from Today", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Task notes" })).toHaveText("Bring the notes");
   await page.getByLabel("Time", { exact: true }).fill("16:45");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("button", { name: title, exact: true }).getByText("4:45pm", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-task-row]").filter({ has: page.getByRole("button", { name: title, exact: true }) }).getByText("4:45pm", { exact: true })).toBeVisible();
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { localToday, makeProject, projectStep, shiftDays, uid } from "./helpers";
+import { localToday, makeProject, projectStep, shiftDays, tasksOption, uid } from "./helpers";
 
 // One-off actions go straight into a project, without the Brain Dump and chunking.
 test("add a single action to a project, with and without a date", async ({ page, context }, info) => {
@@ -44,8 +44,10 @@ test("add a single action to a project, with and without a date", async ({ page,
   expect(rows[0].due_date).toBeNull();
   expect(rows[1].due_date).toBe(shiftDays(localToday(), 1));
 
-  // The undated one is in Tasks > No date, under its project.
+  // The undated one is in Tasks > No date, tagged with its project, and under it when grouped that way.
   await page.goto("/actions?show=nodate");
   await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: plain, exact: true })).toHaveAccessibleDescription(new RegExp(projectName));
+  await tasksOption(page, "Batch and project");
   await expect(page.getByRole("region", { name: projectName }).getByText(plain, { exact: true })).toBeVisible();
 });

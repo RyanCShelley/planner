@@ -9,8 +9,8 @@ test.beforeEach(async ({ context }) => {
   await call(`items?picked_for=eq.${localToday()}`, { picked_for: null, pick_rank: null }, "PATCH");
 });
 
-// Redesign (2026-12-16): Today's top 3 left the hub; it is picked from the task card and shows as #1-#3 in Tasks.
-test("pick three for today from the task card; Tasks marks them 1 to 3", async ({ page }) => {
+// Redesign (2026-12-16): Today's top 3 left the hub; it is picked from the task card.
+test("pick three for today from the task card", async ({ page }) => {
   const today = localToday();
   const call = await rest(page.context());
   const [a, b, c, d] = ["Long run", "Stretch", "Plan meals", "Fold laundry"].map((t) => uid(t));
@@ -19,12 +19,12 @@ test("pick three for today from the task card; Tasks marks them 1 to 3", async (
   await page.goto("/actions?show=today");
   const card = page.getByRole("dialog", { name: "Task", exact: true });
   const close = () => card.getByRole("button", { name: "Close" }).first().click().catch(() => {});
-  for (const [n, title] of [a, b, c].entries()) {
+  for (const title of [a, b, c]) {
     await page.getByRole("button", { name: title }).first().click();
     await card.getByRole("button", { name: "Add to Today's top 3" }).click();
     await expect(card.getByRole("button", { name: "Remove from Today's top 3" })).toBeVisible();
     await close();
-    await expect(page.getByText(`Today's top 3, number ${n + 1}`)).toBeAttached();
+    await expect.poll(async () => (await call(`items?picked_for=eq.${today}&title=eq.${encodeURIComponent(title)}&select=id`)).length).toBe(1);
   }
   // Three picked: the fourth task's card no longer offers it.
   await page.getByRole("button", { name: d }).first().click();

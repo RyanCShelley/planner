@@ -11,8 +11,10 @@ import { completeItem, db, mutate, useBatches, useGoals, useProjects, useTeamwor
 import type { CalendarEvent } from "@/lib/integrations";
 import { fmtFullDate } from "@/lib/fmt";
 import { notify } from "@/lib/task-moves";
+import { useMainTitles, useSubtasks, type Subtask } from "@/lib/subtasks";
 import { projectIdOf } from "@/lib/tasks-view";
 import type { Item } from "@/lib/types";
+import { SubtaskCount, SubtaskList, useUnfold } from "../subtask-list";
 import { SendToTeamwork } from "../send-to-teamwork";
 import { useMobileDialog } from "../use-mobile-dialog";
 
@@ -26,13 +28,17 @@ async function removeFromTeamwork(item: Item, day: string) {
     notify({ message: item.due_date && item.due_date <= day ? "Moved to Personal" : "Kept in Tasks as your own", undo: () => void work(true) });
 }
 
-function TaskRow({ item, day, onOpen, children }: { item: Item; day: string; onOpen: (i: Item) => void; children?: React.ReactNode }) {
+function TaskRow({ item, day, onOpen, subtasks = [], mainTitle, children }: {
+  item: Item; day: string; onOpen: (i: Item) => void; subtasks?: Subtask[]; mainTitle?: string; children?: React.ReactNode;
+}) {
+  // A subtask due by itself today must not hide behind a folded main task.
+  const fold = useUnfold(subtasks.some((s) => !s.done_at && !!s.due_date && s.due_date <= day));
   const { projects } = useProjects();
   const { goals } = useGoals();
   const { batches } = useBatches();
   const [checked, setChecked] = useState(false);
   const pid = projectIdOf(item, goals);
-  const tag = projects.find((p) => p.id === pid)?.title ?? batches.find((b) => b.id === item.batch_id)?.name;
+  const tag = mainTitle ? `Part of ${mainTitle}` : projects.find((p) => p.id === pid)?.title ?? batches.find((b) => b.id === item.batch_id)?.name;
   const late = !!item.due_date && item.due_date < day;
   const when = late ? `Late · ${fmtFullDate(item.due_date!)}` : item.due_date && item.due_date > day ? fmtFullDate(item.due_date) : item.due_time ? fmtTime(toHours(item.due_time)) : null;
   async function finish() {
@@ -41,20 +47,26 @@ function TaskRow({ item, day, onOpen, children }: { item: Item; day: string; onO
     setChecked(false);
   }
   return (
-    <li className="flex min-h-12 items-center gap-1.5 border-b border-line/70 py-1 last:border-0">
+    <li className="border-b border-line/70 py-1 last:border-0">
+      <div className="flex min-h-12 items-center gap-1.5">
       <button type="button" role="checkbox" aria-checked={checked} aria-label={`Complete ${item.title}`} onClick={() => void finish()} className="-ml-3 grid size-11 shrink-0 place-items-center">
         <span className={`size-[19px] rounded-full border-[1.5px] ${checked ? "border-primary bg-primary" : "border-line-strong hover:border-primary"}`} />
       </button>
-      <button type="button" onClick={() => onOpen(item)} className="min-w-0 flex-1 py-1 text-left">
+      <div className="min-w-0 flex-1 py-1">
+      <button type="button" onClick={() => onOpen(item)} className="block w-full text-left">
         <span className="line-clamp-3 break-words text-[13px] font-medium leading-snug text-navy md:text-sm">{item.title}</span>
         {(tag || when) && (
           <span className="mt-0.5 flex min-w-0 gap-1.5 text-[11px] text-muted">
             {when && <span className={`shrink-0 ${late ? "font-semibold text-danger" : ""}`}>{when}</span>}
-            {tag && <span className="truncate rounded-md bg-surface-muted px-1.5">{tag}</span>}
+            {tag && <span className="min-w-0 truncate rounded-md bg-surface-muted px-1.5">{tag}</span>}
           </span>
         )}
       </button>
+      {subtasks.length > 0 && <SubtaskCount subtasks={subtasks} open={fold.open} onToggle={() => fold.setOpen(!fold.open)} title={item.title} />}
+      </div>
       {children}
+      </div>
+      {fold.open && <SubtaskList main={item} subtasks={subtasks} onOpen={onOpen} adding={fold.adding} onAdding={fold.setAdding} />}
     </li>
   );
 }
@@ -91,6 +103,8 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
   day: string; teamwork: Item[]; personal: Item[]; events: CalendarEvent[] | null; connected: boolean; counts: string; onOpen: (i: Item) => void;
 }) {
   const [moving, setMoving] = useState<Item | null>(null);
+  const subtasks = useSubtasks();
+  const mainTitles = useMainTitles();
   return (
     <section aria-labelledby="today-plan" className="rounded-[18px] border border-line bg-white px-4 pb-3 pt-4 md:px-5">
       <div className="mb-3 flex items-baseline justify-between gap-3 max-md:sr-only">
@@ -105,7 +119,7 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
           </div>
           <ul>
             {teamwork.map((i) => (
-              <TaskRow key={i.id} item={i} day={day} onOpen={onOpen}>
+              <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} subtasks={subtasks.get(i.id)} mainTitle={mainTitles.get(i.id)}>
                 <button type="button" onClick={() => setMoving(i)} aria-label={`Move ${i.title} to Teamwork`} className={`${pill} bg-primary-soft text-primary hover:bg-[#D8E6F8]`}>Move</button>
                 <button type="button" onClick={() => void removeFromTeamwork(i, day)} aria-label={`Remove ${i.title} from Teamwork`} className={`${pill} -mr-1 border border-line text-muted hover:text-navy`}>Remove</button>
               </TaskRow>
@@ -116,7 +130,7 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
       <section aria-labelledby="plan-personal">
         <h3 id="plan-personal" className={h3}>Personal</h3>
         {personal.length === 0 ? <p className="py-2 text-[13px] text-muted">Nothing left for today.</p> : (
-          <ul>{personal.map((i) => <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} />)}</ul>
+          <ul>{personal.map((i) => <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} subtasks={subtasks.get(i.id)} mainTitle={mainTitles.get(i.id)} />)}</ul>
         )}
         <AddTask day={day} />
       </section>
