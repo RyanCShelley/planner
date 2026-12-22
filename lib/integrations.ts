@@ -22,6 +22,8 @@ export type CalendarEvent = {
   /** "<calendar_id>:<recurring event id>" for an occurrence of a repeating event. */
   series_id?: string | null;
   color?: string | null;
+  /** I said no to this one. */
+  declined?: boolean;
   /** Timed event with at least one other person that I have not declined (see is_meeting in api/index.py). */
   meeting?: boolean;
   /** My own solo event on a calendar I can edit: Helm may delete it (never a meeting with others). */
