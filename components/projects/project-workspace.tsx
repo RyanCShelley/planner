@@ -417,14 +417,6 @@ export function ProjectWorkspace({
                 <option value="paused">Paused</option>
                 <option value="done">Done</option>
               </select>
-              {goal && (
-                <RoleSelect
-                  areaId={project.area_id}
-                  value={goal.role_id}
-                  onChange={(role_id) => void updateGoal({ role_id })}
-                  className="h-8 rounded-full border border-line bg-white px-3 text-xs font-medium text-navy outline-none focus:border-primary"
-                />
-              )}
               <label className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-white px-3 text-xs text-muted">
                 <span>Started</span>
                 <input
@@ -442,18 +434,18 @@ export function ProjectWorkspace({
               >
                 Export PDF
               </Link>
-              <button
-                type="button"
-                onClick={() => setSharing(true)}
-                className={`h-8 rounded-full px-3 text-xs font-semibold ${
-                  project.coach_shared
-                    ? "border border-[var(--success)] bg-[var(--success-bg)] text-[var(--success)]"
-                    : "border border-line bg-white text-navy hover:border-primary"
-                }`}
-              >
-                {project.coach_shared ? "✓ Shared with coach" : "Share with coach"}
-              </button>
             </div>
+            <button
+              type="button"
+              onClick={() => setSharing(true)}
+              className={`h-8 rounded-full px-3 text-xs font-semibold ${
+                project.coach_shared
+                  ? "border border-[var(--success)] bg-[var(--success-bg)] text-[var(--success)]"
+                  : "border border-line bg-white text-navy hover:border-primary"
+              }`}
+            >
+              {project.coach_shared ? "✓ Shared with coach" : "Share with coach"}
+            </button>
           </div>
         </div>
 
@@ -622,17 +614,29 @@ export function ProjectWorkspace({
             </>
           )}
 
-          {totalCount > 0 && (
+          {(totalCount > 0 || goal) && (
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <div className="h-2 min-w-36 flex-1 overflow-hidden rounded-full bg-white">
-                <div
-                  className="h-full rounded-full bg-primary transition-all duration-300"
-                  style={{ width: `${pct}%` }}
+              {totalCount > 0 && (
+                <>
+                  <div className="h-2 min-w-36 flex-1 overflow-hidden rounded-full bg-white">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <span className="text-xs font-semibold text-primary">
+                    {doneCount} of {totalCount} musts done ({pct}%)
+                  </span>
+                </>
+              )}
+              {goal && (
+                <RoleSelect
+                  areaId={project.area_id}
+                  value={goal.role_id}
+                  onChange={(role_id) => void updateGoal({ role_id })}
+                  className="h-8 rounded-full border border-line bg-white px-3 text-xs font-medium text-navy outline-none focus:border-primary"
                 />
-              </div>
-              <span className="text-xs font-semibold text-primary">
-                {doneCount} of {totalCount} musts done ({pct}%)
-              </span>
+              )}
             </div>
           )}
         </section>
