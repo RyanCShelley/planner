@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { localToday, openCapture, rest, shiftDays } from "./helpers";
+import { localToday, openCapture, rest, shiftDays, tasksOption } from "./helpers";
 
 // Ryan, 2026-12-15: Helm is the hub (no Inbox), Tasks is a Teamwork-style list with date chips and no calendar,
 // Capture asks when, and the week is planned on days (Mon to Sun), not time slots.
@@ -43,20 +43,19 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await expect(page.getByRole("textbox", { name: "Today's focus" })).toHaveValue(focusText);
     await shot(page, info.project.name, "helm");
 
-    // Tasks (2026-12-16, batches): Tasks opens on Today (overdue included), grouped by project and part on a
-    // Mac; on iPhone the same tasks sit in one list under Today's top 3. No calendar on the page.
-    await page.goto("/actions");
+    // Tasks (new design, 2026-12-22): grouped by area; by project and part when he asks. No calendar on the page.
+    await page.goto("/actions?show=today");
+    await expect(page.getByRole("button", { name: "3 tasks. Change what shows" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Family", exact: true }).getByText("Pick a demo weekend", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "General", exact: true }).getByText("Order filters", { exact: true })).toBeVisible();
+    await tasksOption(page, "Batch and project");
     await expect(page.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
     await expect(page.getByText("Order filters", { exact: true })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Today's top 3" })).toBeVisible();
-    if (!mobile) {
-      const group = page.getByRole("region", { name: `Kitchen ${suffix}` });
-      await expect(group.getByRole("heading", { name: "Part 2 · Demo" })).toBeVisible();
-      await expect(group.getByText("Get two counter quotes", { exact: true })).toBeVisible();
-      await expect(group.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
-      await expect(page.getByRole("region", { name: "Unbatched" }).getByText("Order filters", { exact: true })).toBeVisible();
-      await expect(page.getByText("You're viewing 3 filtered results")).toBeVisible();
-    }
+    const group = page.getByRole("region", { name: `Kitchen ${suffix}` });
+    await expect(group.getByRole("heading", { name: "Part 2 · Demo" })).toBeVisible();
+    await expect(group.getByText("Get two counter quotes", { exact: true })).toBeVisible();
+    await expect(group.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Unbatched" }).getByText("Order filters", { exact: true })).toBeVisible();
     await expect(page.getByText("Call the plumber", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("region", { name: /calendar/i })).toHaveCount(0);
     await shot(page, info.project.name, "tasks");
@@ -79,7 +78,7 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     expect(sarah.due_date).toBe(day(1));
 
     // Week view: Mon to Sun, a task dragged onto a day (Mac).
-    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Week" }).click();
+    await tasksOption(page, "Week board");
     await expect(page.getByRole("region", { name: "Not scheduled" })).toBeVisible();
     const weekdayName = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
     const target = day(1);

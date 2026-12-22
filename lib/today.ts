@@ -1,4 +1,5 @@
 import type { Item } from "./types";
+import { withoutNested } from "./tasks-view.ts";
 import type { CalendarEvent } from "./integrations";
 
 // What goes on Today (Ryan, 2026-12-22): Teamwork = everything captured for work that still has to be moved,
@@ -20,8 +21,9 @@ export function todayPlan(items: Item[], day: string) {
     rank(a) - rank(b) || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") ||
     (a.due_time ?? "99").localeCompare(b.due_time ?? "99") || a.created_at.localeCompare(b.created_at);
   return {
-    teamwork: isWeekday(day) ? open.filter((i) => i.work).sort(order) : [],
-    personal: open.filter((i) => !i.work && ((!!i.due_date && i.due_date <= day) || i.picked_for === day)).sort(order),
+    // A work subtask moves with its main task, so the group lists main tasks only.
+    teamwork: isWeekday(day) ? open.filter((i) => i.work && !i.parent_id).sort(order) : [],
+    personal: withoutNested(open.filter((i) => !i.work && ((!!i.due_date && i.due_date <= day) || i.picked_for === day))).sort(order),
   };
 }
 

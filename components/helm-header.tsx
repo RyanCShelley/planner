@@ -19,7 +19,7 @@ export function HelmHeader() {
   const [toast, setToast] = useState<string | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  // Tasks has its own toolbar, so the Mac top bar keeps only Ask Helm + Capture there (Ryan, Dec 16).
+  // Tasks draws its own header: the Mac top bar keeps only Ask Helm + Capture there (Ryan, Dec 16), the iPhone none.
   // "What do I need?" left the header everywhere (Ryan, Dec 16); it opens from Celebrate > Resets.
   const path = usePathname() ?? "";
   const lean = path.startsWith("/actions");
@@ -77,19 +77,19 @@ export function HelmHeader() {
 
   return (
     <>
-      {!onToday && <header className="sticky top-0 z-30 flex min-h-[56px] shrink-0 items-center justify-between border-b border-line bg-white/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur md:h-16 md:min-h-0 md:justify-end md:px-8 md:pt-0">
+      {!onToday && <header className={`${lean ? "max-md:hidden " : ""}sticky top-0 z-30 flex min-h-[56px] shrink-0 items-center justify-between border-b border-line bg-white/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur md:h-16 md:min-h-0 md:justify-end md:px-8 md:pt-0`}>
         <div className="-ml-1 flex items-center gap-2 md:hidden"><MenuButton /><HelmWordmark /></div>
 
         <div className="flex shrink-0 items-center gap-1 md:gap-2">
-          <button
+          {!lean && <button
             type="button"
             onClick={() => setSetupOpen((v) => !v)}
             aria-label="Notifications"
             aria-expanded={setupOpen}
-            className={`relative grid size-11 place-items-center rounded-[var(--radius-control)] text-muted transition-colors hover:bg-surface-muted hover:text-navy md:size-10${lean ? " md:hidden" : ""}`}
+            className="relative grid size-11 place-items-center rounded-[var(--radius-control)] text-muted transition-colors hover:bg-surface-muted hover:text-navy md:size-10"
           >
             <Bell className="size-5" strokeWidth={2} aria-hidden="true" />
-          </button>
+          </button>}
 
           <button
             type="button"

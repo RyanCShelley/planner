@@ -22,13 +22,15 @@ const same = (a: When, b: When) =>
  */
 const NO_SLOTS: Block[] = [];
 
-export function SchedulePicker({ value, onPick, onTime, autoFocus = false, className = "" }: {
+export function SchedulePicker({ value, onPick, onTime, autoFocus = false, subtask = false, className = "" }: {
   value: When;
   /** A choice was made: the caller usually closes the picker. */
   onPick: (when: When) => void;
   /** Shows a Time row; a time with no day (or a week/month) puts the task on today. */
   onTime?: (when: When) => void;
   autoFocus?: boolean;
+  /** A subtask: no date means its main task's day, and Someday belongs to the main task. */
+  subtask?: boolean;
   className?: string;
 }) {
   const t = today();
@@ -54,11 +56,11 @@ export function SchedulePicker({ value, onPick, onTime, autoFocus = false, class
       { key: "tomorrow", label: "Tomorrow", icon: Sunrise, detail: weekday(addDays(t, 1)), when: onDate(addDays(t, 1)) },
       { key: "week", label: "This week", icon: CalendarRange, detail: `W${weekNumber(monday)}, ${weekRange(monday)}`, when: inWeek(monday) },
       { key: "next-week", label: "Next week", icon: CalendarRange, detail: `W${weekNumber(next)}, ${weekRange(next)}`, when: inWeek(next) },
-      { key: "someday", label: "Someday", icon: Anchor, detail: "", when: SOMEDAY_WHEN },
+      ...(subtask ? [] : [{ key: "someday", label: "Someday", icon: Anchor, detail: "", when: SOMEDAY_WHEN }]),
     ];
-    if (value.due_date || value.block_id || value.someday) list.push({ key: "inbox", label: "No date", icon: Inbox, detail: "", when: INBOX_WHEN });
+    if (value.due_date || value.block_id || value.someday) list.push({ key: "inbox", label: subtask ? "Same day as main task" : "No date", icon: Inbox, detail: "", when: INBOX_WHEN });
     return list.map((option) => ({ ...option, selected: !!option.when && option.key !== "inbox" && same(option.when, value) }));
-  }, [text, blocks, t, value]);
+  }, [text, blocks, t, value, subtask]);
 
   const enabled = options.map((option, index) => (option.when ? index : -1)).filter((index) => index >= 0);
   const current = enabled.includes(active) ? active : enabled[0] ?? -1;

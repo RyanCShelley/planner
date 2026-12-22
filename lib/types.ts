@@ -57,6 +57,8 @@ export type Item = {
   inbox_sort?: number | null;
   /** How many files are attached (kept by the database). */
   attachment_count?: number;
+  /** The main task this is a subtask of (0056). With no date of its own it follows that task's day. */
+  parent_id?: string | null;
   done_at: string | null;
   created_at: string;
 };

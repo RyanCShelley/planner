@@ -71,11 +71,17 @@ export async function projectStep(page: Page, step: "Result" | "Ideas" | "Sharpe
   await page.getByRole("navigation", { name: "Plan steps" }).getByRole("button", { name: step, exact: true }).click();
 }
 
-/** Tasks page (2026-12-16): + Add task opens a small dialog; Enter saves (When follows the view, e.g. Today). */
+/** Tasks page: "Add a task" opens a small dialog; Enter saves (When follows the view, e.g. Today). */
 export async function addTaskOnTasksPage(page: Page, title: string) {
-  await page.getByRole("button", { name: "Add task", exact: true }).click();
+  await page.getByRole("button", { name: "Add a task", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add task" });
   await dialog.getByLabel("Task title").fill(title);
   await dialog.getByLabel("Task title").press("Enter");
   await expect(dialog).toHaveCount(0);
+}
+
+/** Tasks page: the count pill ("6 tasks") opens what shows, how it's grouped, the Week board, Completed and batches. */
+export async function tasksOption(page: Page, name: string | RegExp) {
+  await page.getByRole("button", { name: /Change what shows$/ }).click();
+  await page.getByRole("dialog", { name: "What to show" }).getByRole("button", { name, exact: typeof name === "string" }).click();
 }

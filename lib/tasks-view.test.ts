@@ -1,71 +1,74 @@
 // Run with: node --experimental-strip-types --test lib/tasks-view.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { filterCounts, groupTasks, inFilter, isListed } from "./tasks-view.ts";
-import type { Item, Project } from "./types.ts";
+import { DEFAULT_VIEW, factsLine, groupByAreas, groupByHome, homeOf, isListed, suggestBatch, viewFromShow, viewTasks } from "./tasks-view.ts";
+import type { Area, Item, Project } from "./types.ts";
 
 let n = 0;
 const item = (title: string, extra: Partial<Item> = {}) =>
   ({ id: title, title, created_at: `2026-12-15T10:00:${String(n++).padStart(2, "0")}Z`, done_at: null, due_date: null, due_time: null,
-    block_id: null, project_id: null, goal_id: null, chunk: null, someday: false, maybe: false, seq: null, ...extra }) as Item;
+    block_id: null, project_id: null, goal_id: null, area_id: null, chunk: null, someday: false, maybe: false, seq: null, ...extra }) as Item;
 const project = (id: string, title: string, parts: string[] = []) =>
   ({ id, title, chunk_order: parts.map((name) => ({ name })) }) as unknown as Project;
+const area = (id: string, name: string) => ({ id, name }) as Area;
 
 const TODAY = "2026-12-16"; // a Wednesday
 const MON = "2026-12-14";
+const ids = (list: Item[]) => list.map((i) => i.id);
 
-test("filters by when it's due", () => {
-  const t = item("t", { due_date: TODAY });
-  const late = item("late", { due_date: "2026-12-11" });
-  const sun = item("sun", { due_date: "2026-12-20" });
-  const nextTue = item("nextTue", { due_date: "2026-12-22" });
-  const undated = item("undated", { project_id: "p" });
-  const all = [t, late, sun, nextTue, undated];
-  assert.deepEqual(all.filter((i) => inFilter(i, "today", TODAY, MON)).map((i) => i.id), ["t", "late"], "today includes overdue");
-  assert.deepEqual(all.filter((i) => inFilter(i, "tomorrow", TODAY, MON)).map((i) => i.id), []);
-  assert.deepEqual(all.filter((i) => inFilter(i, "nodate", TODAY, MON)).map((i) => i.id), ["undated"]);
-  assert.deepEqual(all.filter((i) => inFilter(i, "overdue", TODAY, MON)).map((i) => i.id), ["late"]);
-  assert.deepEqual(all.filter((i) => inFilter(i, "week", TODAY, MON)).map((i) => i.id), ["t", "sun"]);
-  assert.deepEqual(all.filter((i) => inFilter(i, "next7", TODAY, MON)).map((i) => i.id), ["t", "sun", "nextTue"]);
-  assert.equal(filterCounts(all, TODAY, MON).all, 5);
+test("listed: open, not parked in Someday or on a Maybe shelf", () => {
+  assert.equal(isListed(item("a")), true);
+  assert.equal(isListed(item("b", { done_at: "x" })), false);
+  assert.equal(isListed(item("c", { someday: true })), false);
+  assert.equal(isListed(item("d", { maybe: true })), false);
 });
 
-test("Someday, Maybe-shelf and done tasks aren't listed; an undated capture is", () => {
-  assert.equal(isListed(item("capture")), true);
-  assert.equal(isListed(item("parked", { due_date: TODAY, someday: true })), false);
-  assert.equal(isListed(item("shelf", { project_id: "p", maybe: true })), false);
-  assert.equal(isListed(item("done", { due_date: TODAY, done_at: "x" })), false);
-  assert.equal(isListed(item("undated project action", { project_id: "p" })), true);
-  assert.equal(isListed(item("dated loose task", { due_date: TODAY })), true);
+test("what shows: Today and This week hold what's late, a day is exact, soonest first", () => {
+  const list = [item("none"), item("next", { due_date: "2026-12-22" }), item("sun", { due_date: "2026-12-20" }), item("late", { due_date: "2026-12-11" })];
+  const see = (v: Partial<typeof DEFAULT_VIEW>) => ids(viewTasks(list, { ...DEFAULT_VIEW, ...v }, TODAY, MON));
+  assert.deepEqual(see({}), ["late", "sun", "next", "none"]);
+  assert.deepEqual(see({ show: "today" }), ["late"]);
+  assert.deepEqual(see({ show: "week" }), ["late", "sun"]);
+  assert.deepEqual(see({ show: "day", day: "2026-12-22" }), ["next"]);
+  assert.deepEqual(see({ show: "nodate" }), ["none"]);
+  assert.deepEqual(see({ q: "LAT" }), ["late"]);
 });
 
-test("groups by project, parts in the approved order, loose tasks last", () => {
-  const cabin = project("p1", "Cabin", ["Plan", "Demo", "Plumbing"]);
-  const bible = project("p2", "Bible");
-  const items = [
-    item("pex", { project_id: "p1", chunk: "Plumbing", due_date: "2026-12-18" }),
-    item("dumpster", { project_id: "p1", chunk: "Demo", due_date: "2026-12-19" }),
-    item("quotes", { project_id: "p1", chunk: "Demo", due_date: TODAY }),
-    item("misc", { project_id: "p1" }),
-    item("plan jan", { goal_id: "g2", due_date: "2026-12-17" }),
-    item("registration", { due_date: "2026-12-15" }),
-  ];
-  const groups = groupTasks(items, [cabin, bible], [{ id: "g2", project_id: "p2" }]);
-  assert.deepEqual(groups.map((g) => g.project?.title ?? "none"), ["Cabin", "Bible", "none"]);
-  assert.deepEqual(groups[0].parts.map((p) => p.label), ["", "Part 2 · Demo", "Part 3 · Plumbing"]);
-  assert.deepEqual(groups[0].parts[1].items.map((i) => i.id), ["quotes", "dumpster"], "soonest due first");
-  assert.equal(groups[0].count, 4);
-  assert.equal(groups[1].parts[0].items[0].id, "plan jan", "a goal's task joins its project");
+test("a dated subtask is listed by itself only where its main task isn't", () => {
+  const list = [item("trip", { due_date: "2026-12-30" }), item("book", { parent_id: "trip", due_date: TODAY })];
+  assert.deepEqual(ids(viewTasks(list, DEFAULT_VIEW, TODAY, MON)), ["trip"]);
+  assert.deepEqual(ids(viewTasks(list, { ...DEFAULT_VIEW, show: "today" }, TODAY, MON)), ["book"]);
 });
 
-// --- Batches (2026-12-16) ---
-import { filterCount, groupForList, homeOf, inWhen, showsTopThree, suggestBatch, summaryCounts, viewTasks, whenFromShow, DEFAULT_VIEW } from "./tasks-view.ts";
+test("links from other pages map onto what shows", () => {
+  assert.equal(viewFromShow("overdue", TODAY)?.show, "today");
+  assert.deepEqual([viewFromShow("tomorrow", TODAY)?.show, viewFromShow("tomorrow", TODAY)?.day], ["day", "2026-12-17"]);
+  assert.equal(viewFromShow("next7", TODAY)?.show, "week");
+  assert.equal(viewFromShow("nodate", TODAY)?.show, "nodate");
+  assert.equal(viewFromShow("bogus", TODAY), null);
+});
+
+test("areas in his order; General comes last and takes tasks with no area; empty areas are left out", () => {
+  const areas = [area("gen", "General"), area("faith", "Faith"), area("fam", "Family"), area("fort", "Fortitude")];
+  const groups = groupByAreas([item("dinner", { area_id: "fam" }), item("loose"), item("read", { area_id: "faith" }), item("chore", { area_id: "gen" })], areas);
+  assert.deepEqual(groups.map((g) => [g.name, ids(g.items)]), [["Faith", ["read"]], ["Family", ["dinner"]], ["General", ["loose", "chore"]]]);
+  assert.deepEqual(groupByAreas([item("loose")], [area("faith", "Faith")]).map((g) => g.name), ["General"], "also without a General area");
+});
+
+test("Helm's line counts late, due today and waiting for Teamwork", () => {
+  assert.equal(factsLine([], TODAY), "No open tasks. Add one whenever you're ready.");
+  assert.equal(factsLine([item("a")], TODAY), "Nothing is late or due today.");
+  assert.equal(factsLine([item("a", { due_date: TODAY })], TODAY), "1 is due today.");
+  assert.equal(factsLine([item("a", { due_date: "2026-12-01" }), item("b", { due_date: "2026-12-02" }), item("c", { due_date: TODAY }), item("d", { work: true })], TODAY),
+    "2 are late, 1 is due today, and 1 is waiting to move to Teamwork.");
+  assert.equal(factsLine([item("d", { work: true })], TODAY), "Nothing is late or due today and 1 is waiting to move to Teamwork.");
+});
 
 const B = [
   { id: "home", name: "Home & Errands", subtitle: null, color: "#009E91", sort_order: 1 },
   { id: "family", name: "Family", subtitle: "Husband · Father", color: "#8063BC", sort_order: 2 },
 ];
-const P = [project("book", "Book: AI Model Drift")];
+const P = [project("book", "Book: AI Model Drift", ["Outline", "Draft"])];
 
 test("a task's home: project (own or its goal's) wins, then batch, else Unbatched", () => {
   const goals = [{ id: "g", project_id: "book" }];
@@ -76,65 +79,18 @@ test("a task's home: project (own or its goal's) wins, then batch, else Unbatche
   assert.equal(homeOf(item("e"), goals, P, B), "unbatched");
 });
 
-test("When: Today includes overdue, This week runs to Sunday, Unbatched ignores dates", () => {
-  const late = item("late", { due_date: "2026-12-11" });
-  const sun = item("sun", { due_date: "2026-12-20" });
-  const next = item("next", { due_date: "2026-12-22" });
-  const none = item("none");
-  const pick = (w: Parameters<typeof inWhen>[1], home = "b:x") => [late, sun, next, none].filter((i) => inWhen(i, w, TODAY, MON, home)).map((i) => i.id);
-  assert.deepEqual(pick("today"), ["late"]);
-  assert.deepEqual(pick("week"), ["late", "sun"]);
-  assert.deepEqual(pick("all"), ["late", "sun", "next", "none"]);
-  assert.deepEqual(pick("unbatched", "unbatched"), ["late", "sun", "next", "none"]);
-  assert.deepEqual(pick("unbatched", "b:x"), []);
-});
-
-test("old ?show= links map onto When", () => {
-  assert.equal(whenFromShow("overdue"), "today");
-  assert.equal(whenFromShow("next7"), "week");
-  assert.equal(whenFromShow("nodate"), "all");
-  assert.equal(whenFromShow("bogus"), null);
-});
-
-test("view: batch filter, Today's top 3 only, search; Top 3 shows only on an unnarrowed Today", () => {
-  const items = [item("Lights on the house", { due_date: TODAY, batch_id: "home" }), item("Hockey game", { due_date: TODAY, batch_id: "family" }),
-    item("Outline chapter", { due_date: TODAY, project_id: "book" }), item("Done", { due_date: TODAY, done_at: "x" })];
-  const c = { today: TODAY, monday: MON, goals: [], projects: P, batches: B, picked: new Set(["Hockey game"]) };
-  assert.deepEqual(viewTasks(items, DEFAULT_VIEW, c).map((i) => i.id), ["Lights on the house", "Hockey game", "Outline chapter"]);
-  assert.deepEqual(viewTasks(items, { ...DEFAULT_VIEW, group: "b:home" }, c).map((i) => i.id), ["Lights on the house"]);
-  assert.deepEqual(viewTasks(items, { ...DEFAULT_VIEW, three: true }, c).map((i) => i.id), ["Hockey game"]);
-  assert.deepEqual(viewTasks(items, { ...DEFAULT_VIEW, q: "CHAPTER" }, c).map((i) => i.id), ["Outline chapter"]);
-  assert.equal(showsTopThree(DEFAULT_VIEW), true);
-  assert.equal(showsTopThree({ ...DEFAULT_VIEW, when: "all", three: true }), true);
-  assert.equal(showsTopThree({ ...DEFAULT_VIEW, group: "b:home" }), false);
-  assert.equal(showsTopThree({ ...DEFAULT_VIEW, when: "week" }), false);
-  assert.equal(filterCount(DEFAULT_VIEW), 1);
-  assert.equal(filterCount({ when: "all", group: "", three: false, q: "x" }), 0);
-  assert.deepEqual(summaryCounts(items, c), { today: 3, three: 1, unbatched: 0, all: 3 });
-});
-
-test("groups: batches in his order, projects A–Z, Unbatched last; Today's top 3 first floats picks", () => {
+test("by batch and project: batches in his order, projects with their parts, Unbatched last", () => {
   const items = [item("loose"), item("fam", { batch_id: "family" }), item("h2", { batch_id: "home", due_date: "2026-12-18" }),
-    item("h1", { batch_id: "home", due_date: "2026-12-17" }), item("ch", { project_id: "book" })];
-  const c = { today: TODAY, monday: MON, goals: [], projects: P, batches: B, picked: new Set<string>(), areas: [], ranks: new Map([["h2", 1]]) };
-  const g = groupForList(items, "group", c);
+    item("h1", { batch_id: "home", due_date: "2026-12-17" }), item("write", { project_id: "book", chunk: "Draft" }), item("ch", { project_id: "book" })];
+  const g = groupByHome(items, { goals: [], projects: P, batches: B });
   assert.deepEqual(g.map((x) => x.name), ["Home & Errands", "Family", "Book: AI Model Drift", "Unbatched"]);
-  assert.deepEqual(g[0].parts[0].items.map((i) => i.id), ["h1", "h2"]);
-  assert.deepEqual(groupForList(items, "three", c)[0].parts[0].items.map((i) => i.id), ["h2", "h1"]);
-  assert.equal(groupForList(items, "due", c)[0].name, "Home & Errands");
+  assert.deepEqual(ids(g[0].parts[0].items), ["h1", "h2"]);
+  assert.deepEqual(g[2].parts.map((p) => p.label), ["", "Part 2 · Draft"]);
 });
 
 test("the typing hint learns from where tasks already sit", () => {
   const items = [item("Replace furnace filter", { batch_id: "home" }), item("Date night with wife", { batch_id: "family" })];
   assert.equal(suggestBatch("Order furnace filters", items, B), "home");
   assert.equal(suggestBatch("Plan date night", items, B), "family");
-  assert.equal(suggestBatch("Family photos", items, B), "family");
-  assert.equal(suggestBatch("xyz", items, B), null);
-});
-
-test("a picked day shows only tasks due that day", () => {
-  const a = { id: "a", due_date: "2026-12-17" } as unknown as Parameters<typeof inWhen>[0];
-  const b = { id: "b", due_date: "2026-12-16" } as unknown as Parameters<typeof inWhen>[0];
-  assert.equal(inWhen(a, "day", "2026-12-16", "2026-12-14", "b:x", "2026-12-17"), true);
-  assert.equal(inWhen(b, "day", "2026-12-16", "2026-12-14", "b:x", "2026-12-17"), false);
+  assert.equal(suggestBatch("Zzz", items, B), null);
 });

@@ -723,7 +723,8 @@ def recent_notebook_entries(c: httpx.Client, weeks: int = 8, limit: int = 12) ->
 def ai_ask(payload: AskPayload, token: str = Depends(ai_token)) -> dict:
     """Advisory chat over the user's own tasks, projects, and life plan. Read-only."""
     with rest(token) as c:
-        items = c.get("/items", params={"done_at": "is.null", "select": "title,due_date,notes", "limit": "50"}).json()
+        items = c.get("/items", params={"done_at": "is.null", "limit": "50",
+                                         "select": "title,due_date,notes,subtask_of:parent_id(title,due_date)"}).json()
         projects = c.get("/projects", params={"select": "title,status", "limit": "30"}).json()
         areas = c.get("/areas", params={"select": "name", "limit": "20"}).json()
         guidance = user_guidance(c)
@@ -2499,11 +2500,18 @@ def send_to_teamwork(payload: SendToTeamworkPayload, token: str = Depends(curren
     keeps it."""
     tw = teamwork_creds(verify_claims(token)["sub"])
     c = rest(token)
-    r = c.get("/items", params={"id": f"eq.{payload.item_id}", "select": "id,title,notes,est_min,due_date"})
+    fields = "id,title,notes,est_min,due_date,attachment_count"
+    r = c.get("/items", params={"id": f"eq.{payload.item_id}", "select": fields})
     rows = r.json() if r.is_success else []
     if not rows:
         raise HTTPException(404, "That task isn't in Helm any more.")
     item = rows[0]
+    r = c.get("/items", params={"parent_id": f"eq.{payload.item_id}", "done_at": "is.null", "select": fields, "order": "created_at"})
+    if not r.is_success:
+        raise HTTPException(502, "Helm couldn't read its subtasks. Nothing was sent.")
+    subtasks = r.json()
+    if any(s.get("attachment_count") for s in subtasks):
+        raise HTTPException(409, "A subtask has files, and Teamwork wouldn't get them. Remove the files first.")
     due = payload.due_date or (date.fromisoformat(item["due_date"]) if item.get("due_date") else None)
     todo = {"content": item["title"][:250], "description": teamwork_description(item.get("notes")),
             "responsible-party-id": str(tw["teamwork_user_id"])}
@@ -2516,6 +2524,13 @@ def send_to_teamwork(payload: SendToTeamworkPayload, token: str = Depends(curren
     except TeamworkError as e:
         raise HTTPException(502, str(e)) from e
     task_id = str(made.get("id") or "")
+    left = [] if not subtasks else teamwork_subtasks(tw, payload.tasklist_id, task_id, subtasks)
+    # A subtask Teamwork didn't take stays in Helm as its own task, still waiting to be moved.
+    for s in left:
+        kept = c.patch("/items", params={"id": f"eq.{s['id']}"},
+                       json={"parent_id": None, "due_date": s.get("due_date") or item.get("due_date")})
+        if not kept.is_success:
+            raise HTTPException(502, "Teamwork has the task, but not all of its subtasks. Helm kept everything, so check Teamwork.")
     url = f"https://{tw['site']}/app/tasks/{task_id}" if task_id else f"https://{tw['site']}/app/home"
     noted = c.post("/teamwork_moves", json={"title": item["title"], "project": payload.project,
                                             "tasklist": payload.tasklist, "url": url})
@@ -2524,7 +2539,26 @@ def send_to_teamwork(payload: SendToTeamworkPayload, token: str = Depends(curren
     gone = c.delete("/items", params={"id": f"eq.{payload.item_id}"})
     if not gone.is_success:
         logger.warning("sent to teamwork but delete failed %s", gone.status_code)
-    return {"task_id": task_id, "url": url, "removed": gone.is_success}
+    return {"task_id": task_id, "url": url, "removed": gone.is_success, "subtasks_left": len(left)}
+
+
+def teamwork_subtasks(tw: dict, tasklist_id: str, task_id: str, subtasks: list[dict]) -> list[dict]:
+    """Make the subtasks under the new Teamwork task (v3, parentTaskId); returns the ones that didn't get there."""
+    if not task_id.isdigit():
+        return subtasks
+    left = []
+    for s in subtasks:
+        task = {"name": s["title"][:250], "description": teamwork_description(s.get("notes")), "parentTaskId": int(task_id),
+                "assignees": {"userIds": [int(tw["teamwork_user_id"])]}}
+        if s.get("due_date"):
+            task["dueAt"] = s["due_date"]
+        if s.get("est_min"):
+            task["estimatedMinutes"] = int(s["est_min"])
+        try:
+            teamwork_post(tw["site"], tw["api_key"], f"/projects/api/v3/tasklists/{tasklist_id}/tasks.json", {"task": task})
+        except TeamworkError:
+            left.append(s)
+    return left
 
 
 # --- Helm MCP server (Claude reads and changes Helm) ---------------------------
@@ -2540,7 +2574,8 @@ MCP_NOTE_MAX = 100_000  # a long recording's transcript fits
 MCP_INSTRUCTIONS = (
     "Helm is Ryan's personal planner. Areas (Faith, Fortitude, Family, Field & Function, General) hold "
     "projects, goals and tasks; every project has exactly one goal. A task with no date, no time slot and "
-    "not parked in Someday is in the Inbox. Dates are America/New_York. Use list_areas and search to find "
+    "not parked in Someday is in the Inbox. A task can have subtasks (one level, "
+    "parent_id): one with no date follows its main task's day. Dates are America/New_York. Use list_areas and search to find "
     "ids before changing anything. Note bodies accept plain text or simple Markdown (# headings, - bullets)."
 )
 
@@ -2674,7 +2709,18 @@ def _write(c: httpx.Client, method: str, path: str, params: dict | None = None, 
 
 
 ITEM_FIELDS = ("id,title,notes,area_id,project_id,goal_id,milestone_id,role_id,due_date,due_time,due_window,"
-               "someday,block_id,est_min,repeat,repeat_days,priority,must,picked_for,pick_rank,source,done_at,created_at")
+               "someday,block_id,est_min,repeat,repeat_days,priority,must,picked_for,pick_rank,source,done_at,created_at,parent_id")
+
+
+def _with_subtasks(c, tasks: list[dict]) -> list[dict]:
+    """Adds each task's subtasks (done or not) under it."""
+    ids = [t["id"] for t in tasks if not t.get("parent_id")]
+    if not ids:
+        return tasks
+    by_main: dict[str, list[dict]] = {}
+    for s in _get(c, "/items", {"select": "id,title,due_date,done_at,parent_id", "parent_id": f"in.({','.join(ids)})", "order": "created_at"}):
+        by_main.setdefault(s["parent_id"], []).append(_pick(s, "id", "title", "due_date", "done_at"))
+    return [{**t, "subtasks": by_main[t["id"]]} if t["id"] in by_main else t for t in tasks]
 
 
 def _task_patch(args: dict) -> dict:
@@ -2687,7 +2733,7 @@ def _task_patch(args: dict) -> dict:
         patch["title"] = title[:MAX_LINE]
     if "notes" in args:
         patch["notes"] = (str(args["notes"]).strip()[:MAX_TEXT] or None) if args["notes"] is not None else None
-    for key in ("area_id", "project_id", "goal_id", "milestone_id", "role_id"):
+    for key in ("area_id", "project_id", "goal_id", "milestone_id", "role_id", "parent_id"):
         if key in args:
             patch[key] = _uuid(args[key], key) if args[key] else None
     if "est_min" in args:
@@ -2770,7 +2816,7 @@ def t_search(c, args):
     if not include_done:
         item_params["done_at"] = "is.null"
     return {
-        "tasks": _with_area([_pick(i, "id", "title", "notes", "area_id", "project_id", "due_date", "due_time", "someday", "done_at")
+        "tasks": _with_area([_pick(i, "id", "title", "notes", "area_id", "project_id", "parent_id", "due_date", "due_time", "someday", "done_at")
                              for i in _get(c, "/items", item_params)], areas),
         "projects": _with_area([_pick(p, "id", "title", "area_id", "status", "finish_date") for p in _get(c, "/projects", {
             "select": "id,title,area_id,status,finish_date", "limit": limit,
@@ -2787,10 +2833,10 @@ def t_search(c, args):
 
 def t_get_inbox(c, args):
     rows = _get(c, "/items", {"select": ITEM_FIELDS, "done_at": "is.null", "due_date": "is.null", "block_id": "is.null",
-                              "someday": "is.false", "project_id": "is.null", "order": "created_at",
-                              "limit": MCP_LIST_LIMIT})
-    return _with_area([_pick(i, "id", "title", "notes", "area_id", "project_id", "est_min", "source", "created_at") for i in rows],
-                      _area_names(c))
+                              "someday": "is.false", "project_id": "is.null", "parent_id": "is.null",
+                              "order": "created_at", "limit": MCP_LIST_LIMIT})
+    tasks = [_pick(i, "id", "title", "notes", "area_id", "project_id", "est_min", "source", "created_at") for i in rows]
+    return _with_area(_with_subtasks(c, tasks), _area_names(c))
 
 
 def _local_midnight(day: str) -> str:
@@ -2816,11 +2862,11 @@ def t_get_day(c, args):
     three = _get(c, "/items", {"select": "id,title,pick_rank,done_at", "picked_for": f"eq.{day}", "order": "pick_rank"})
     done = _get(c, "/item_completions", {"select": "item_id,completed_at,items(title)",
                                          "and": f"(completed_at.gte.{_local_midnight(day)},completed_at.lt.{_local_midnight((date.fromisoformat(day) + timedelta(days=1)).isoformat())})"})
-    fields = ("id", "title", "due_time", "due_window", "est_min", "area_id", "project_id", "block_id")
+    fields = ("id", "title", "due_time", "due_window", "est_min", "area_id", "project_id", "block_id", "parent_id")
     return {
         "date": day,
         "todays_three": [_pick(t, "id", "title", "pick_rank", "done_at") for t in three],
-        "tasks": _with_area([_pick(i, *fields) for i in dated + in_slots], areas),
+        "tasks": _with_area(_with_subtasks(c, [_pick(i, *fields) for i in dated + in_slots]), areas),
         "time_slots": _with_area([_pick(b, "id", "name", "start_time", "length_min", "area_id", "project_id") for b in blocks], areas),
         "completed": [{"item_id": d["item_id"], "title": (d.get("items") or {}).get("title"), "at": d["completed_at"]} for d in done],
         "note": "Google Calendar meetings are not included.",
@@ -2840,7 +2886,7 @@ def t_get_week(c, args):
         tasks = [i for i in dated if i["due_date"] == d and not i.get("due_window")]
         tasks += [i for i in in_slots if slot_day.get(i["block_id"]) == d]
         days.append({"date": d, "planned_min": sum(i.get("est_min") or 0 for i in tasks),
-                     "tasks": _with_area([_pick(i, "id", "title", "due_time", "est_min", "area_id") for i in tasks], areas),
+                     "tasks": _with_area([_pick(i, "id", "title", "due_time", "est_min", "area_id", "parent_id") for i in tasks], areas),
                      "time_slots": [_pick(b, "id", "name", "start_time", "length_min") for b in blocks if b["date"] == d]})
     week_tasks = [_pick(i, "id", "title", "due_window", "due_date") for i in dated if i.get("due_window")]
     return {"week_of": start.isoformat(), "days": days, "this_week_or_month_tasks": week_tasks}
@@ -2871,7 +2917,7 @@ def t_get_project(c, args):
         "goal": {**_pick(goal, "id", "goal", "status", "start_date", "target_date", "weekly_target"),
                  "purpose": goal.get("purpose")} if goal else None,
         "milestones": [_pick(m, "id", "title", "due_date", "done_at") for m in milestones],
-        "open_actions": [_pick(i, "id", "title", "due_date", "est_min", "milestone_id") for i in actions if not i["done_at"]],
+        "open_actions": _with_subtasks(c, [_pick(i, "id", "title", "due_date", "est_min", "milestone_id") for i in actions if not i["done_at"]]),
         "done_actions": [_pick(i, "id", "title", "done_at") for i in actions if i["done_at"]],
     }
 
@@ -2970,7 +3016,8 @@ def t_schedule_task(c, args):
 def t_delete_task(c, args):
     tid = _uuid(args.get("id"), "id")
     task = _one(c, "/items", tid, "id,title", "task")
-    files = [f["path"] for f in _get(c, "/item_attachments", {"select": "path", "item_id": f"eq.{tid}"})]
+    ids = [tid] + [s["id"] for s in _get(c, "/items", {"select": "id", "parent_id": f"eq.{tid}"})]  # its subtasks go with it
+    files = [f["path"] for f in _get(c, "/item_attachments", {"select": "path", "item_id": f"in.({','.join(ids)})"})]
     if files:  # same as Helm's own delete: attachments first, so no orphaned files stay in storage
         r = c.request("DELETE", f"{_supabase_url()}/storage/v1/object/attachments", json={"prefixes": files})
         if not r.is_success:
@@ -3071,6 +3118,7 @@ _TASK_FIELDS = {
     "repeat": {"type": "string", "enum": ["none", "daily", "weekdays", "weekly", "days"]},
     "repeat_days": {"type": "array", "items": {"type": "integer"}, "description": "For repeat=days: 0 = Sunday ... 6 = Saturday"},
     "must": {"type": "boolean"},
+    "parent_id": {**_ID, "description": "The main task this is a subtask of. It takes that task's area; leave out project, goal and repeat"},
 }
 _WHEN = {
     "when": {"type": "string", "enum": ["inbox", "someday", "this_week", "next_week", "this_month"],
@@ -3104,10 +3152,10 @@ MCP_TOOLS: dict[str, tuple] = {
                  {**_TASK_FIELDS, **_WHEN}, ["title"], WRITE, t_add_task),
     "update_task": ("Change a task's title, notes, area, project, goal, milestone, role, estimate or repeat.",
                     {"id": _ID, **_TASK_FIELDS}, ["id"], {**WRITE, "idempotentHint": True}, t_update_task),
-    "complete_task": ("Mark a task done (a repeating task gets its next date).", {"id": _ID}, ["id"], WRITE, t_complete_task),
+    "complete_task": ("Mark a task and its open subtasks done (a repeating task gets its next date).", {"id": _ID}, ["id"], WRITE, t_complete_task),
     "schedule_task": ("Set when a task happens: a date (and time), this/next week, this month, Someday, or back to the Inbox.",
                       {"id": _ID, **_WHEN}, ["id"], {**WRITE, "idempotentHint": True}, t_schedule_task),
-    "delete_task": ("Delete a task and its attachments.", {"id": _ID}, ["id"], DELETE, t_delete_task),
+    "delete_task": ("Delete a task with its subtasks and attachments.", {"id": _ID}, ["id"], DELETE, t_delete_task),
     "create_project": ("Create a project in an area, with its goal and why (Helm makes the project's goal).",
                        {"title": {"type": "string"}, "area_id": _ID, "goal": {"type": "string"}, "why": {"type": "string"},
                         "start_date": _DATE, "finish_date": _DATE}, ["title", "area_id"], WRITE, t_create_project),

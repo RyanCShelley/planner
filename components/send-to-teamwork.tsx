@@ -52,7 +52,7 @@ export function SendToTeamwork({ item, onSent, onCancel }: { item: Item; onSent:
       window.localStorage.setItem(LAST_PROJECT, projectId);
       window.localStorage.setItem(lastList(projectId), listId);
       changed();
-      notify({ message: "Moved to Teamwork", actionLabel: "Open", undo: () => window.open(sent.url, "_blank", "noopener") });
+      notify({ message: sent.subtasks_left ? `Moved to Teamwork, but ${sent.subtasks_left === 1 ? "1 subtask" : `${sent.subtasks_left} subtasks`} didn't go. Helm kept ${sent.subtasks_left === 1 ? "it" : "them"} as your own to move.` : "Moved to Teamwork", actionLabel: "Open", undo: () => window.open(sent.url, "_blank", "noopener") });
       onSent();
     } catch (e) {
       showError((e as Error).message);
@@ -82,7 +82,7 @@ export function SendToTeamwork({ item, onSent, onCancel }: { item: Item; onSent:
         <span className="text-[11px] font-bold uppercase tracking-wider text-muted">Due</span>
         <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className={field} />
       </label>
-      <p className="text-xs text-muted">Assigned to you. Notes and links go in the description. It leaves Helm once Teamwork has it.</p>
+      <p className="text-xs text-muted">Assigned to you. Notes and links go in the description, and open subtasks go with it. It leaves Helm once Teamwork has it.</p>
       <div className="flex gap-2">
         <button type="button" disabled={!listId || busy} onClick={() => void send()}
           className="h-10 flex-1 rounded-lg bg-primary px-4 text-sm font-semibold text-white disabled:opacity-40">

@@ -42,3 +42,11 @@ test("counts, and a different picture each day", () => {
   assert.notEqual(artOf(TUE).src, artOf("2026-12-23").src);
   assert.equal(artOf(TUE).src, artOf(TUE).src);
 });
+
+test("a dated subtask shows by itself, unless its main task is on today too", () => {
+  const list = [item("Trip", { due_date: TUE }), item("Book", { parent_id: "Trip", due_date: TUE }), item("Call", { parent_id: "Later", due_date: TUE }),
+    item("Later", { due_date: "2026-12-30" }), item("Work sub", { parent_id: "Work", work: true, due_date: TUE }), item("Work", { work: true })];
+  const plan = todayPlan(list, TUE);
+  assert.deepEqual(names(plan.personal), ["Trip", "Call"]);
+  assert.deepEqual(names(plan.teamwork), ["Work"]);
+});

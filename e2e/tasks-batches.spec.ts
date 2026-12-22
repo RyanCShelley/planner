@@ -1,15 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
-import { localToday, rest, shiftDays } from "./helpers";
+import { localToday, rest, shiftDays, tasksOption } from "./helpers";
 
-// Tasks page redesign (Ryan, 2026-12-16, docs/helm-redesign): batches for loose personal tasks, projects for longer
-// work, Today's top 3 pinned on top of Today with no duplicates below, Help me batch, and light-mode controls.
-test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ page, context }, info) => {
+// Tasks (Ryan's design, 2026-12-22): grouped by his areas, General last, one tag per task. Batches (2026-12-16) for
+// loose personal tasks stay behind the count pill, with Help me batch, New batch and grouping by batch and project.
+test("Tasks: areas, tags, grouping by batch, Help me batch, add task", async ({ page, context }, info) => {
   const call = await rest(context);
   const t = localToday();
   const mobile = info.project.name === "iphone";
   const suffix = `${info.project.name}-${Date.now() % 100000}`;
   await call("items?done_at=is.null", { someday: true }, "PATCH"); // other specs' open tasks out of the way
-  await call("items?picked_for=not.is.null", { picked_for: null, pick_rank: null }, "PATCH");
   await call("rpc/seed_task_batches", {});
   const batches = await call<{ id: string; name: string }>("task_batches?select=id,name&order=sort_order");
   const batch = (name: string) => batches.find((b) => b.name === name)!.id;
@@ -23,10 +22,10 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
   const church = `Look into Church Trac ${suffix}`;
   const filters = `Order furnace air filters ${suffix}`;
   await add(lights, { batch_id: batch("Home & Errands"), due_date: shiftDays(t, -2) });
-  const [boysRow] = await add(boys, { batch_id: batch("Money & Admin"), due_date: t });
+  await add(boys, { batch_id: batch("Money & Admin"), due_date: t, due_time: "17:30" });
   await add(hockey, { batch_id: batch("Family"), due_date: t });
-  await add(outline, { project_id: book.id, due_date: shiftDays(t, -1) });
-  const [churchRow] = await add(church, { due_date: t });
+  await add(outline, { project_id: book.id, area_id: growth.id, due_date: shiftDays(t, -1) });
+  const [churchRow] = await add(church, { due_date: t, due_time: "14:00" });
   const [filtersRow] = await add(filters);
   const deer = `Deer recognition model ${suffix}`;
   const gameid = `GameID updates ${suffix}`;
@@ -38,59 +37,49 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
   const newBatch = `GameID Development q${Math.random().toString(36).slice(2, 8)}`;
 
   try {
+    // Everything open, by area: the project's task under its area, the rest under General, which comes last.
     await page.goto("/actions");
-    const top = page.getByRole("region", { name: "Today's top 3" });
-    await expect(top).toBeVisible();
-    await expect(top.getByText("0 of 3")).toBeVisible();
+    const pill = (n: number) => page.getByRole("button", { name: `${n} tasks. Change what shows` });
+    await expect(pill(9)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Fortitude", exact: true }).getByRole("button", { name: outline, exact: true })).toBeVisible();
+    const general = page.getByRole("region", { name: "General", exact: true });
+    await expect(general.getByRole("button", { name: filters, exact: true })).toBeVisible();
+    const names = await page.locator("main section[aria-label]").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+    expect(names).toEqual(["Fortitude", "General"]);
+    await expect(page.getByText("2 are late and 3 are due today.")).toBeVisible();
+    // The tag: project or batch, else the time. A batched task keeps its time beside the date.
+    const row = (title: string) => page.locator("[data-task-row]").filter({ has: page.getByRole("button", { name: title, exact: true }) });
+    await expect(row(outline).getByText(`Book: AI Model Drift ${suffix}`, { exact: true })).toBeVisible();
+    await expect(row(outline).getByText("Late · Yesterday")).toBeVisible();
+    await expect(row(lights).getByText("Home & Errands", { exact: true })).toBeVisible();
+    await expect(row(boys).getByText("Money & Admin", { exact: true })).toBeVisible();
+    await expect(row(boys).getByText("Today at 5:30pm")).toBeVisible();
+    await expect(row(church).getByText("2pm", { exact: true })).toBeVisible();
+    await shot(page, info.project.name, "1-by-area");
 
-    // Pin one into Today's top 3: it leaves the list below (no duplicates).
-    const pinButton = page.getByRole("button", { name: `Pin ${boys} to Today's top 3` });
-    if (!mobile) await page.getByText(boys, { exact: true }).hover();
-    await pinButton.click();
-    await expect(top.getByText(boys, { exact: true })).toBeVisible();
-    await expect(top.getByText("1 of 3")).toBeVisible();
-    await expect(page.getByText(boys, { exact: true })).toHaveCount(1);
+    // Narrowed to today (late included); Show all widens it again.
+    await tasksOption(page, "Today");
+    await expect(pill(5)).toBeVisible();
+    await expect(page.getByText("Showing what's due today or late.")).toBeVisible();
+    await expect(page.getByText(filters, { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Show all" }).click();
+    await expect(page.getByText(filters, { exact: true })).toBeVisible();
 
-    if (mobile) {
-      // iPhone: 2x2 summary, the top 3, then "Also today" with each task's batch.
-      const show = page.getByRole("group", { name: "Show" });
-      await expect(show.getByRole("button", { name: /Today\s*5/ })).toHaveAttribute("aria-pressed", "true");
-      await expect(show.getByRole("button", { name: /Unbatched\s*5/ })).toBeVisible();
-      await expect(page.getByText("Also today", { exact: true })).toBeVisible();
-      await expect(page.getByText(lights, { exact: true })).toBeVisible();
-      await shot(page, info.project.name, "1-today");
-      await show.getByRole("button", { name: /Unbatched/ }).click();
-      await expect(page.getByText(filters, { exact: true })).toBeVisible();
-      await expect(top).toHaveCount(0);
-    } else {
-      // Mac: groups by batch, then project, then Unbatched with Auto-batch.
-      await expect(page.getByRole("region", { name: "Home & Errands" }).getByText(lights, { exact: true })).toBeVisible();
-      await expect(page.getByRole("region", { name: "Family" }).getByText(hockey, { exact: true })).toBeVisible();
-      await expect(page.getByRole("region", { name: `Book: AI Model Drift ${suffix}` }).getByText(outline, { exact: true })).toBeVisible();
-      const loose = page.getByRole("region", { name: "Unbatched" });
-      await expect(loose.getByText(church, { exact: true })).toBeVisible();
-      await expect(loose.getByRole("button", { name: "Auto-batch these 1" })).toBeVisible();
-      await expect(page.getByText("You're viewing 5 filtered results")).toBeVisible();
-      await page.getByText(hockey, { exact: true }).hover();
-      await shot(page, info.project.name, "1-today");
+    // Grouped by batch, then project, then Unbatched with Auto-batch.
+    await tasksOption(page, "Batch and project");
+    await expect(page.getByRole("region", { name: "Home & Errands" }).getByText(lights, { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Family" }).getByText(hockey, { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: `Book: AI Model Drift ${suffix}` }).getByText(outline, { exact: true })).toBeVisible();
+    const loose = page.getByRole("region", { name: "Unbatched" });
+    await expect(loose.getByText(church, { exact: true })).toBeVisible();
+    await expect(loose.getByRole("button", { name: "Auto-batch these 5" })).toBeVisible();
+    await shot(page, info.project.name, "2-by-batch");
 
-      // Filter to one batch: the top 3 steps aside while narrowed.
-      await page.getByRole("button", { name: /^Filter/ }).click();
-      const filter = page.getByRole("dialog", { name: "Filter tasks" });
-      await filter.getByRole("combobox").selectOption({ label: "Family" });
-      await shot(page, info.project.name, "2-filter");
-      await expect(page.getByRole("button", { name: "Filter (2 on)" })).toBeVisible();
-      await page.keyboard.press("Escape");
+    if (!mobile) {
+      await page.getByRole("searchbox", { name: "Search tasks" }).fill("Hockey game");
       await expect(page.getByText(hockey, { exact: true })).toBeVisible();
       await expect(page.getByText(lights, { exact: true })).toHaveCount(0);
-      await expect(top).toHaveCount(0);
-      await page.getByRole("button", { name: "Clear filter" }).click();
-      await expect(page.getByText(filters, { exact: true })).toBeVisible();
-
-      // Sort popover is styled, not a native select.
-      await page.getByRole("button", { name: /Sort by/ }).click();
-      await page.getByRole("menuitemradio", { name: "Due date" }).click();
-      await expect(page.getByRole("button", { name: /Sort by: Due date/ })).toBeVisible();
+      await page.getByRole("button", { name: "Clear search" }).click();
     }
 
     // Help me batch: Helm groups by shared context. Existing batch only when it fits, a NEW batch for a cluster
@@ -102,7 +91,7 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
       { taskId: gameRow.id, suggestedBatchId: null, suggestedNewBatch: newBatch, reason: "GameID app work" },
       { taskId: oneoffRow.id, suggestedBatchId: null, suggestedNewBatch: null, reason: "One-off errand" },
     ] } }));
-    await page.getByRole("button", { name: /Help me batch|^Batch/ }).first().click();
+    await tasksOption(page, /^Help me batch/);
     const drawer = page.getByRole("dialog", { name: "Help me batch" });
     const cluster = drawer.getByRole("region", { name: newBatch });
     await expect(cluster.getByText("New", { exact: true })).toBeVisible();
@@ -126,15 +115,12 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
     await expect.poll(async () => (await call<{ batch_id: string }>(`items?id=eq.${filtersRow.id}&select=batch_id`))[0].batch_id).toBe(batch("Home & Errands"));
     expect((await call<{ batch_id: string | null }>(`items?id=eq.${oneoffRow.id}&select=batch_id`))[0].batch_id).toBeNull();
     // The new batch shows on the Tasks page under its own header.
-    if (!mobile) {
-      await page.goto("/actions?show=all");
-      await expect(page.getByRole("region", { name: newBatch })).toBeVisible();
-    }
+    await expect(page.getByRole("region", { name: newBatch })).toBeVisible();
     // Out of the way of the Add task hint below (it matches on shared words, and these share the run suffix).
     await call(`items?id=in.(${deerRow.id},${gameRow.id},${oneoffRow.id})`, {}, "DELETE");
 
     // Add task: Helm hints the batch from where similar tasks sit.
-    await page.getByRole("button", { name: "Add task", exact: true }).click();
+    await page.getByRole("button", { name: "Add a task", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add task" });
     const newTitle = `Replace furnace filters ${suffix}`;
     await dialog.getByLabel("Task title").fill(newTitle);
@@ -152,14 +138,6 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
     await expect.poll(async () => (await call<{ batch_id: string }>(`items?title=eq.${encodeURIComponent(newTitle)}&select=batch_id`))[0]?.batch_id).toBe(batch("Home & Errands"));
     const added = (await call<{ due_date: string; due_time: string }>(`items?title=eq.${encodeURIComponent(newTitle)}&select=due_date,due_time`))[0];
     expect(added).toEqual({ due_date: later, due_time: "09:30:00" });
-
-    // The top 3 slot unpins.
-    if (mobile) await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^Today\s*\d/ }).click();
-    else await page.goto("/actions?show=today");
-    await page.getByRole("button", { name: `Unpin ${boys} from Today's top 3` }).click();
-    await expect(page.getByRole("region", { name: "Today's top 3" }).getByText("0 of 3")).toBeVisible();
-    await expect(page.getByText(boys, { exact: true })).toHaveCount(1);
-    void boysRow;
   } finally {
     await call(`items?title=like.*${suffix}*`, {}, "DELETE");
     await call(`projects?id=eq.${book.id}`, {}, "DELETE");
@@ -171,8 +149,7 @@ test("Tasks: batches, Today's top 3, filter, Help me batch, add task", async ({ 
 test("native controls stay light when the OS is in dark mode", async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/actions");
-  if (info.project.name === "iphone") await page.getByRole("button", { name: "Add task", exact: true }).click();
-  else await page.getByRole("button", { name: /^Filter/ }).click();
+  await page.getByRole("button", { name: "Add a task", exact: true }).click();
   const select = page.getByRole("combobox").first();
   await expect(select).toBeVisible();
   const style = await select.evaluate((el) => { const s = getComputedStyle(el); return [s.colorScheme, s.backgroundColor, s.color]; });
@@ -188,7 +165,7 @@ async function shot(page: Page, project: string, name: string) {
   await page.screenshot({ path: `test-results/screens/tasks-${project}-${name}.png`, fullPage: true });
 }
 
-// Ryan (Dec 16): on iPhone he must see Tomorrow or any day he picks, not only Today. Mac has the same in Filter.
+// Ryan (Dec 16): on iPhone he must see Tomorrow or any day he picks, not only Today. Both are in the count pill.
 test("look at tomorrow or any picked day", async ({ page, context }, info) => {
   const call = await rest(context);
   const t = localToday();
@@ -202,31 +179,21 @@ test("look at tomorrow or any picked day", async ({ page, context }, info) => {
   try {
     await page.goto("/actions");
     await expect(page.getByText(now, { exact: true })).toBeVisible();
-    if (info.project.name === "iphone") {
-      const strip = page.getByRole("group", { name: "Day" });
-      await strip.getByRole("button", { name: /^Tomorrow/ }).click();
-      await expect(page.getByRole("heading", { name: "Tomorrow" })).toBeVisible();
-      await expect(page.getByText(soon, { exact: true })).toBeVisible();
-      await expect(page.getByText(now, { exact: true })).toHaveCount(0);
-      await page.screenshot({ path: `test-results/screens/tasks-iphone-6-tomorrow.png` });
-      await strip.getByLabel("Pick a day").fill(shiftDays(t, 12));
-      await expect(page.getByText(later, { exact: true })).toBeVisible();
-      await expect(page.getByText(soon, { exact: true })).toHaveCount(0);
-      await page.screenshot({ path: `test-results/screens/tasks-iphone-7-picked-day.png` });
-      // It sticks after a reload, and Add task starts on that day.
-      await page.reload();
-      await expect(page.getByText(later, { exact: true })).toBeVisible();
-      await page.getByRole("button", { name: "Add task", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: "Add task" }).getByLabel("Due date")).toHaveValue(shiftDays(t, 12));
-    } else {
-      await page.getByRole("button", { name: /^Filter/ }).click();
-      await page.getByRole("dialog", { name: "Filter tasks" }).getByRole("button", { name: "Tomorrow" }).click();
-      await expect(page.getByText(soon, { exact: true })).toBeVisible();
-      await expect(page.getByText(now, { exact: true })).toHaveCount(0);
-      await page.getByRole("dialog", { name: "Filter tasks" }).getByLabel("Pick a day").fill(shiftDays(t, 12));
-      await expect(page.getByText(later, { exact: true })).toBeVisible();
-      await page.screenshot({ path: `test-results/screens/tasks-mac-6-picked-day.png` });
-    }
+    await tasksOption(page, "Tomorrow");
+    await expect(page.getByText(`Showing what's due Tomorrow.`)).toBeVisible();
+    await expect(page.getByText(soon, { exact: true })).toBeVisible();
+    await expect(page.getByText(now, { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: /Change what shows$/ }).click();
+    await page.getByLabel("Pick a day").fill(shiftDays(t, 12));
+    await page.keyboard.press("Escape");
+    await expect(page.getByText(later, { exact: true })).toBeVisible();
+    await expect(page.getByText(soon, { exact: true })).toHaveCount(0);
+    await shot(page, info.project.name, "6-picked-day");
+    // It sticks after a reload, and Add a task starts on that day.
+    await page.reload();
+    await expect(page.getByText(later, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Add a task", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Add task" }).getByLabel("Due date")).toHaveValue(shiftDays(t, 12));
   } finally {
     await call(`items?title=like.*${suffix}*`, {}, "DELETE");
   }
@@ -257,7 +224,7 @@ test("Help me batch shows new clusters first, then batches, then loose", async (
   ] } }));
   try {
     await page.goto("/actions?show=all");
-    await page.getByRole("button", { name: /Help me batch|^Batch/ }).first().click();
+    await tasksOption(page, /^Help me batch/);
     const drawer = page.getByRole("dialog", { name: "Help me batch" });
     await expect(drawer.getByText("House chore")).toBeVisible();
     const names = await drawer.locator("section").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
@@ -278,7 +245,6 @@ test("add tasks right under a batch", async ({ page, context }, info) => {
   const call = await rest(context);
   const t = localToday();
   await call("items?done_at=is.null", { someday: true }, "PATCH");
-  await call("items?picked_for=not.is.null", { picked_for: null, pick_rank: null }, "PATCH");
   const tag = `w${Math.random().toString(36).slice(2, 7)}`;
   const [b] = await call<{ id: string }>("task_batches", { name: `AI Tool Research ${tag}`, color: "#B42332", sort_order: 0 });
   await call("items", { title: `Use my thesis to write a book on AI model drift ${tag}`, batch_id: b.id, due_date: t });
@@ -286,6 +252,7 @@ test("add tasks right under a batch", async ({ page, context }, info) => {
   const two = `Read the drift benchmark paper ${tag}`;
   try {
     await page.goto("/actions?show=all");
+    await tasksOption(page, "Batch and project");
     const group = page.getByRole("region", { name: `AI Tool Research ${tag}` });
     await group.getByRole("button", { name: `Add task to AI Tool Research ${tag}` }).click();
     const box = group.getByLabel(`New task in AI Tool Research ${tag}`);
@@ -304,17 +271,15 @@ test("add tasks right under a batch", async ({ page, context }, info) => {
     const saved = await call<{ title: string; batch_id: string; due_date: string | null }>(`items?title=like.*${tag}*&select=title,batch_id,due_date`);
     expect(saved.filter((r) => r.batch_id === b.id)).toHaveLength(3);
     expect(saved.find((r) => r.title === one)!.due_date).toBeNull();
-    if (info.project.name === "mac") {
-      // From Today, a task added under a batch is due today so it stays in view.
-      await page.goto("/actions?show=today");
-      const today = page.getByRole("region", { name: `AI Tool Research ${tag}` });
-      await today.getByRole("button", { name: `Add task to AI Tool Research ${tag}` }).click();
-      await today.getByLabel(`New task in AI Tool Research ${tag}`).fill(`Due today ${tag}`);
-      await today.getByLabel(`New task in AI Tool Research ${tag}`).press("Enter");
-      await expect(today.getByText(`Due today ${tag}`, { exact: true })).toBeVisible();
-      const [row] = await call<{ due_date: string }>(`items?title=eq.${encodeURIComponent(`Due today ${tag}`)}&select=due_date`);
-      expect(row.due_date).toBe(t);
-    }
+    // From Today, a task added under a batch is due today so it stays in view.
+    await tasksOption(page, "Today");
+    await expect(page.getByText(one, { exact: true })).toHaveCount(0);
+    await group.getByRole("button", { name: `Add task to AI Tool Research ${tag}` }).click();
+    await box.fill(`Due today ${tag}`);
+    await box.press("Enter");
+    await expect(group.getByText(`Due today ${tag}`, { exact: true })).toBeVisible();
+    const [row] = await call<{ due_date: string }>(`items?title=eq.${encodeURIComponent(`Due today ${tag}`)}&select=due_date`);
+    expect(row.due_date).toBe(t);
   } finally {
     await call(`items?title=like.*${tag}*`, {}, "DELETE");
     await call(`task_batches?id=eq.${b.id}`, {}, "DELETE");

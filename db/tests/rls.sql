@@ -1367,5 +1367,84 @@ begin
 end $$;
 reset role;
 
+-- Subtasks (0056): one level, your own; they follow the main task when it is finished, reopened, repeated or merged.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+do $$
+declare fam uuid; fun uuid; m uuid; s1 uuid; s2 uuid; other uuid; nxt uuid; b uuid; p uuid; n int; r public.items;
+begin
+  select id into fam from public.areas where name = 'Family';
+  select id into fun from public.areas where name = 'Faith';
+  insert into public.task_batches (name, color) values ('Trips', '#009E91') returning id into b;
+  insert into public.items (title, area_id, batch_id, due_date, repeat) values ('Plan the trip', fam, b, '2030-01-07', 'weekly') returning id into m;
+  insert into public.items (title, parent_id, batch_id, repeat, someday) values ('Book the cabin', m, b, 'daily', true) returning id into s1;
+  insert into public.items (title, parent_id, due_date) values ('Call the park', m, '2030-01-05') returning id into s2;
+  select * into r from public.items where id = s1;
+  if r.area_id is distinct from fam or r.batch_id is not null or r.repeat <> 'never' or r.someday or r.due_date is not null then
+    raise exception 'subtask kept its own area, batch, repeat or someday: %', row_to_json(r);
+  end if;
+  update public.items set area_id = fun, work = true where id = m;
+  if (select count(*) from public.items where parent_id = m and area_id = fun and work) <> 2 then raise exception 'subtasks did not follow the area'; end if;
+
+  begin
+    insert into public.items (title, parent_id) values ('Too deep', s1);
+    raise exception 'a subtask got a subtask';
+  exception when invalid_parameter_value then null;
+  end;
+  insert into public.items (title) values ('Other') returning id into other;
+  begin
+    update public.items set parent_id = other where id = m;
+    raise exception 'a task with subtasks became a subtask';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    update public.items set parent_id = id where id = other;
+    raise exception 'a task became its own subtask';
+  exception when invalid_parameter_value or check_violation then null;
+  end;
+  begin
+    perform public.convert_item_to_note(m, 'n', '', null);
+    raise exception 'a task with subtasks became a note' using errcode = 'P0099';
+  exception when raise_exception then null;
+  end;
+
+  -- One finished by itself first, then the main task finishes the other.
+  perform public.finish_item(s2, (select updated_at from public.items where id = s2), null);
+  perform public.finish_item(m, (select updated_at from public.items where id = m), '2030-01-14');
+  if exists (select 1 from public.items where parent_id = m and done_at is null) then raise exception 'an open subtask outlived its task'; end if;
+  select count(*) into n from public.item_completions where item_id in (m, s1, s2);
+  if n <> 2 then raise exception 'expected 2 logged completions, got %', n; end if;
+  select * into r from public.items where previous_occurrence_id = m;
+  nxt := r.id;
+  if r.batch_id is distinct from b or not r.work then raise exception 'the next round lost its batch or Teamwork mark'; end if;
+  select count(*) into n from public.items where parent_id = nxt and done_at is null and due_date is null;
+  if n <> 2 then raise exception 'the next round has % open subtasks, expected 2', n; end if;
+  begin
+    perform public.undo_item_completion(s1);
+    raise exception 'a subtask reopened under a finished task' using errcode = 'P0099';
+  exception when raise_exception then null;
+  end;
+  perform public.undo_item_completion(m);
+  if exists (select 1 from public.items where id = nxt or parent_id = nxt) then raise exception 'undo kept the next round'; end if;
+  if (select done_at from public.items where id = s1) is not null then raise exception 'undo left the subtask done'; end if;
+  if (select done_at from public.items where id = s2) is null then raise exception 'undo reopened a subtask he had finished himself'; end if;
+
+  perform public.merge_items(other, array[m], 'Merged', null);
+  select count(*) into n from public.items where parent_id = other;
+  if n <> 2 then raise exception 'merging lost subtasks: %', n; end if;
+  delete from public.items where id = other;
+  if exists (select 1 from public.items where id in (s1, s2)) then raise exception 'subtasks outlived a deleted task'; end if;
+  insert into public.items (title) values ('Mine') returning id into m;
+  perform set_config('test.their_item', m::text, true);
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+begin
+  insert into public.items (title, parent_id) values ('Sneaky', current_setting('test.their_item')::uuid);
+  raise exception 'a task joined another user''s task';
+exception when foreign_key_violation then null;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

@@ -57,9 +57,9 @@ test("filing a task to a project links it to the project's goal, which opens the
   await card.getByRole("button", { name: "Save", exact: true }).click();
   expect((await patched).ok()).toBe(true);
 
-  // Filed to a project with no date, it sits under that project in Tasks > No date.
+  // Filed to a project with no date, it carries that project's tag in Tasks > No date.
   await page.reload();
-  await expect(page.getByRole("region", { name: projectTitle }).getByRole("button", { name: task, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: task, exact: true })).toHaveAccessibleDescription(new RegExp(projectTitle));
   // Dated for today, it opens from Today, and its goal link leads to the project.
   await call(`items?title=eq.${encodeURIComponent(task)}`, { due_date: localToday() }, "PATCH");
   await page.goto("/actions?show=today");

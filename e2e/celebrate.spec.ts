@@ -48,7 +48,7 @@ test("finishing Today's top 3 plays the short moment, once", async ({ page, cont
   await expect(moment).toHaveCount(0, { timeout: 5000 });
   // Logged once: a reload doesn't play it again.
   await page.reload();
-  await expect(page.getByRole("region", { name: "Today's top 3" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(moment).toHaveCount(0);
   expect(await call(`wins?kind=eq.three&ref_key=eq.${today}`)).toHaveLength(1);

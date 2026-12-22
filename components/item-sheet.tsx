@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Area, Item, Repeat } from "@/lib/types";
 import { REPEATS, WD } from "@/lib/repeat";
 import { makeDiscipline } from "@/lib/disciplines";
-import { completeItem, convertItemToNote, db, goalHref, mutate, pickForDay, undoItemCompletion, unpick, useAreaRoles, useBatches, useBlocks, useDayPicks, useGoals, useProjects, useTeamworkConnection } from "@/lib/data";
+import { makeOwnTask, makeSubtask, useSubtasksOf } from "@/lib/subtasks";
+import { isListed } from "@/lib/tasks-view";
+import { completeItem, convertItemToNote, db, goalHref, mutate, pickForDay, showError, undoItemCompletion, unpick, useAreaRoles, useBatches, useBlocks, useDayPicks, useGoals, useItems, useProjects, useTeamworkConnection } from "@/lib/data";
 import { addDays, dayLabel, today } from "@/lib/dates";
 import { fmtLen, PARTS } from "@/lib/blocks";
 import { SchedulePicker } from "./schedule-picker";
@@ -16,7 +18,8 @@ import { AttachButton, AttachmentList, useAttachUpload } from "./attachments";
 import { removeItemFiles, useAttachments } from "@/lib/attachments";
 import { AreaIcon } from "@/lib/icons";
 import { SendToTeamwork } from "./send-to-teamwork";
-import { CalendarDays, Ellipsis, Layers, Flag, Flame, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Send, Shapes, Target, Timer, Trash2, UserRound, X } from "lucide-react";
+import { SubtaskList } from "./subtask-list";
+import { CalendarDays, CornerLeftUp, Ellipsis, ListTree, Layers, Flag, Flame, FolderKanban, NotebookPen, Repeat as RepeatIcon, Pin, Send, Shapes, Target, Timer, Trash2, UserRound, X } from "lucide-react";
 
 const field = "min-h-10 min-w-0 w-full rounded-[var(--radius-control)] border border-line bg-white px-3 py-1.5 text-sm outline-none focus:border-primary";
 const label = "mb-1 block text-xs font-medium text-muted";
@@ -26,10 +29,19 @@ export function ItemSheet({ item, areas, onClose }: {
   areas: Area[];
   onClose: () => void;
 }) {
-  return item ? <TaskEditor key={item.id} item={item} areas={areas} onClose={onClose} /> : null;
+  // From a task to one of its subtasks and back, in the same card.
+  const [jump, setJump] = useState<{ from: string; to: Item } | null>(null);
+  if (!item) return null;
+  const shown = jump?.from === item.id ? jump.to : item;
+  async function go(id: string) {
+    const { data, error } = await db().from("items").select("*").eq("id", id).single();
+    if (error) showError(error.message);
+    else setJump({ from: item!.id, to: data as Item });
+  }
+  return <TaskEditor key={shown.id} item={shown} areas={areas} onGo={go} onClose={() => { setJump(null); onClose(); }} />;
 }
 
-type Panel = "plan" | "duration" | "repeat" | "area" | "role" | "project" | "batch" | "slot" | "teamwork" | "more" | null;
+type Panel = "plan" | "duration" | "repeat" | "area" | "role" | "project" | "batch" | "slot" | "teamwork" | "parent" | "more" | null;
 
 const chip = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-xs font-medium transition-colors";
 const chipOff = "border-line bg-white text-muted hover:text-navy hover:border-line-strong";
@@ -44,9 +56,10 @@ function ChipButton({ on, active, onClick, label, children }: { on?: boolean; ac
   );
 }
 
-function TaskEditor({ item, areas, onClose }: {
+function TaskEditor({ item, areas, onGo, onClose }: {
   item: Item;
   areas: Area[];
+  onGo: (id: string) => Promise<void>;
   onClose: () => void;
 }) {
   const [d, setD] = useState(item);
@@ -69,7 +82,11 @@ function TaskEditor({ item, areas, onClose }: {
   const [dropping, setDropping] = useState(false);
   const teamwork = useTeamworkConnection().settings;
   // Send to Teamwork moves the task there; a task with files stays in Helm (Teamwork would lose them).
-  const canSend = !!teamwork && !d.done_at && !attachments.length;
+  const canSend = !!teamwork && !d.done_at && !attachments.length && !item.parent_id;
+  const subtasks = useSubtasksOf(item.id);
+  const [adding, setAdding] = useState(false);
+  const main = useMainTask(item.parent_id);
+  const isSub = !!item.parent_id;
 
   // A role belongs to the task's area; linking a goal brings the goal's role when none is set.
   function fitRole(next: Item, prev: Item): Item {
@@ -93,6 +110,8 @@ function TaskEditor({ item, areas, onClose }: {
     const { notes, area_id, goal_id, project_id, role_id, due_date, due_time, repeat, repeat_days, must, block_id, est_min } = d;
     const due_window = d.due_window ?? null;
     const someday = !!d.someday;
+    // The rest of a subtask comes from its main task.
+    if (isSub) return mutate(db().from("items").update({ title, notes, due_date, due_time, due_window, must, est_min: est_min ?? null }).eq("id", d.id));
     // A batch is for tasks outside a project; filing it to a project takes it out of its batch.
     const batch_id = project_id ? null : d.batch_id ?? null;
     return mutate(db().from("items").update({
@@ -120,6 +139,14 @@ function TaskEditor({ item, areas, onClose }: {
     });
   }
 
+  /** Opens a subtask or the main task, saving this one first. */
+  async function go(id: string) {
+    if (busy) return;
+    setBusy(true);
+    if (await persist()) await onGo(id);
+    setBusy(false);
+  }
+
   const toggleDay = (n: number) => {
     const days = new Set(d.repeat_days ?? []);
     if (days.has(n)) days.delete(n);
@@ -127,7 +154,8 @@ function TaskEditor({ item, areas, onClose }: {
     set("repeat_days", [...days].sort());
   };
 
-  const planLabel = whenLabel(whenOf(d)) ?? "Plan";
+  const noPlan = isSub ? "Main task's day" : "Plan";
+  const planLabel = whenLabel(whenOf(d)) ?? noPlan;
   const repeatName = REPEATS.find(([value]) => value === d.repeat)?.[1];
   const estimates = [...new Set([15, 30, 45, 60, 90, 120, 180, ...(d.est_min ? [d.est_min] : [])])].sort((x, y) => x - y);
   const panelBox = "rounded-[var(--radius-card)] border border-line bg-surface-muted/50 p-3";
@@ -148,15 +176,15 @@ function TaskEditor({ item, areas, onClose }: {
       <form onSubmit={(event) => { event.preventDefault(); void run(persist); }} className="flex min-h-0 flex-1 flex-col">
         <header className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-2">
           <div role="group" aria-label="When" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-            <ChipButton on={planLabel !== "Plan"} active={panel === "plan"} onClick={() => toggle("plan")} label={planLabel !== "Plan" ? `Plan: ${planLabel}` : "Plan"}>
+            <ChipButton on={planLabel !== noPlan} active={panel === "plan"} onClick={() => toggle("plan")} label={planLabel !== noPlan ? `Plan: ${planLabel}` : isSub ? "Plan: same day as main task" : "Plan"}>
               <CalendarDays className="size-3.5" aria-hidden="true" />{planLabel}
             </ChipButton>
             <ChipButton on={!!d.est_min} active={panel === "duration"} onClick={() => toggle("duration")} label={d.est_min ? `Duration: ${fmtLen(d.est_min)}` : "Duration"}>
               <Timer className="size-3.5" aria-hidden="true" />{d.est_min ? fmtLen(d.est_min) : "Duration"}
             </ChipButton>
-            <ChipButton on={d.repeat !== "never"} active={panel === "repeat"} onClick={() => toggle("repeat")} label={d.repeat !== "never" ? `Repeats: ${repeatName}` : "Repeat"}>
+            {!isSub && <ChipButton on={d.repeat !== "never"} active={panel === "repeat"} onClick={() => toggle("repeat")} label={d.repeat !== "never" ? `Repeats: ${repeatName}` : "Repeat"}>
               <RepeatIcon className="size-3.5" aria-hidden="true" />{d.repeat !== "never" && <span>{repeatName}</span>}
-            </ChipButton>
+            </ChipButton>}
           </div>
           <button type="button" aria-pressed={d.must} aria-label="Must do" title="Must do" onClick={() => set("must", !d.must)}
             className={`grid size-8 place-items-center rounded-[var(--radius-control)] ${d.must ? "text-[var(--sun-strong)]" : "text-muted hover:text-navy"} hover:bg-surface-muted`}>
@@ -171,9 +199,9 @@ function TaskEditor({ item, areas, onClose }: {
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 md:min-h-[16rem]">
           {panel === "plan" && (
             <div className={panelBox + " space-y-3"}>
-              <SchedulePicker autoFocus value={whenOf(d)} onPick={(when) => { setD((draft) => ({ ...draft, ...when })); setPanel(null); }}
+              <SchedulePicker autoFocus subtask={isSub} value={whenOf(d)} onPick={(when) => { setD((draft) => ({ ...draft, ...when })); setPanel(null); }}
                 onTime={(when) => setD((draft) => ({ ...draft, ...when }))} />
-              <BlockPicker value={d.block_id} date={d.due_date} onChange={(block_id, date) => setD({ ...d, block_id, due_date: date ?? d.due_date, due_window: block_id ? null : d.due_window })} />
+              {!isSub && <BlockPicker value={d.block_id} date={d.due_date} onChange={(block_id, date) => setD({ ...d, block_id, due_date: date ?? d.due_date, due_window: block_id ? null : d.due_window })} />}
             </div>
           )}
           {panel === "duration" && (
@@ -198,7 +226,7 @@ function TaskEditor({ item, areas, onClose }: {
                   {WD.map((day, index) => <Chip key={day} on={!!d.repeat_days?.includes(index)} onClick={() => toggleDay(index)}>{day}</Chip>)}
                 </div>
               )}
-              {d.repeat !== "never" && !d.done_at && (
+              {d.repeat !== "never" && !d.done_at && subtasks.length === 0 && (
                 <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
                   <button type="button" disabled={busy} onClick={() => void makeDiscipline(d).then((ok) => { if (ok) onClose(); })}
                     className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-[13px] font-medium text-navy hover:bg-surface-muted">
@@ -210,10 +238,15 @@ function TaskEditor({ item, areas, onClose }: {
             </div>
           )}
 
+          {main && (
+            <button type="button" disabled={busy} onClick={() => void go(main.id)} className="-mb-1 flex min-h-8 max-w-full items-center gap-1.5 pl-10 text-left text-xs font-semibold text-primary hover:underline">
+              <CornerLeftUp className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">Subtask of {main.title}</span>
+            </button>
+          )}
           <div className="flex items-start gap-2">
             <label className="grid size-8 shrink-0 cursor-pointer place-items-center pt-1">
               <input type="checkbox" aria-label={d.done_at ? "Reopen task" : "Mark complete"} checked={!!d.done_at} disabled={busy}
-                className="size-[18px] accent-[var(--primary)]" onChange={() => void toggleComplete()} />
+                className="task-circle" onChange={() => void toggleComplete()} />
             </label>
             <textarea value={d.title} rows={1} onChange={(e) => set("title", e.target.value)} aria-label="Title"
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
@@ -222,6 +255,12 @@ function TaskEditor({ item, areas, onClose }: {
           <div className="pl-10">
             <GoalSection item={d} areas={areas} />
           </div>
+          {!isSub && (subtasks.length > 0 || !d.done_at) && (
+            <section aria-label="Subtasks" className="pl-7">
+              {subtasks.length > 0 && <h3 className="pl-3 text-xs font-semibold text-muted">Subtasks · {subtasks.filter((s) => s.done_at).length} of {subtasks.length} done</h3>}
+              <SubtaskList main={d} subtasks={subtasks} onOpen={(s) => void go(s.id)} adding={adding} onAdding={setAdding} menu={false} />
+            </section>
+          )}
           <div className="pl-10">
             <RichText value={d.notes ?? ""} onChange={(notes) => set("notes", notes || null)} label="Task notes" placeholder="Description" minimal />
           </div>
@@ -287,20 +326,33 @@ function TaskEditor({ item, areas, onClose }: {
               <SendToTeamwork item={{ ...d, title }} onSent={onClose} onCancel={() => setPanel(null)} />
             </div>
           )}
+          {panel === "parent" && (
+            <div className={panelBox}>
+              <MainTaskPicker item={d} onPick={(m) => void run(async () => (await persist()) && makeSubtask({ ...d, title }, m))} />
+            </div>
+          )}
           {panel === "more" && (
             <div className={panelBox + " space-y-2"}>
               <div className="flex flex-wrap gap-1.5">
-                {!d.done_at && !attachments.length && (
+                {!d.done_at && isSub && (
+                  <button type="button" disabled={busy} className={`${chip} ${chipOff}`} onClick={() => void run(async () => (await persist()) && makeOwnTask({ ...d, title }))}>
+                    <CornerLeftUp className="size-3.5" aria-hidden="true" />Make it its own task</button>
+                )}
+                {!d.done_at && !isSub && subtasks.length === 0 && (
+                  <button type="button" disabled={busy} className={`${chip} ${chipOff}`} onClick={() => setPanel("parent")}>
+                    <ListTree className="size-3.5" aria-hidden="true" />Make it a subtask of…</button>
+                )}
+                {!d.done_at && !isSub && !attachments.length && subtasks.length === 0 && (
                   <button type="button" disabled={busy} className={`${chip} ${chipOff}`}
                     onClick={() => void run(() => convertItemToNote(d.id, title, d.notes, d.area_id))}><NotebookPen className="size-3.5" aria-hidden="true" />Convert to note</button>
                 )}
                 <button type="button" disabled={busy} className={`${chip} ${chipOff} text-danger hover:text-danger`} onClick={() => setConfirmDelete(true)}>
-                  <Trash2 className="size-3.5" aria-hidden="true" />Delete task
+                  <Trash2 className="size-3.5" aria-hidden="true" />Delete {isSub ? "subtask" : "task"}
                 </button>
               </div>
               {confirmDelete && (
                 <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span>Delete this task permanently?</span>
+                  <span>{subtasks.length ? `Delete this task and its ${subtasks.length === 1 ? "subtask" : `${subtasks.length} subtasks`} permanently?` : `Delete this ${isSub ? "subtask" : "task"} permanently?`}</span>
                   <button type="button" className={`${chip} ${chipOff}`} onClick={() => setConfirmDelete(false)}>Cancel</button>
                   <button type="button" disabled={busy} className={`${chip} border-transparent bg-danger text-white`}
                     onClick={() => void run(async () => { await removeItemFiles(d.id); return mutate(db().from("items").delete().eq("id", d.id)); })}>Delete</button>
@@ -314,11 +366,11 @@ function TaskEditor({ item, areas, onClose }: {
           {error && <p role="alert" className="mb-2 text-sm text-danger">{error}</p>}
           <div className="flex items-center gap-1.5">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-              <ChipButton on={!!area} active={panel === "area"} onClick={() => toggle("area")} label={area ? `Area: ${area.name}` : "Area"}>
+              {!isSub && <ChipButton on={!!area} active={panel === "area"} onClick={() => toggle("area")} label={area ? `Area: ${area.name}` : "Area"}>
                 {area ? <AreaIcon icon={area.icon} color={area.color} className="size-3.5" /> : <Shapes className="size-3.5" aria-hidden="true" />}
                 <span className="max-w-28 truncate">{area ? area.name : "Area"}</span>
-              </ChipButton>
-              {!d.done_at && (picked || picks.length < 3) && (
+              </ChipButton>}
+              {!d.done_at && !isSub && (picked || picks.length < 3) && (
                 <ChipButton on={picked} onClick={async () => {
                   if (picked) return void unpick(d);
                   // Picking moves the task to today; the draft follows so Save doesn't move it back.
@@ -328,22 +380,22 @@ function TaskEditor({ item, areas, onClose }: {
                   <span className="hidden sm:inline">Today&apos;s top 3</span>
                 </ChipButton>
               )}
-              {areaRoles.length > 0 && (
+              {!isSub && areaRoles.length > 0 && (
                 <ChipButton on={!!role} active={panel === "role"} onClick={() => toggle("role")} label={role ? `Role: ${role.name}` : "Role"}>
                   {role ? <AreaIcon icon={role.icon} color={area?.color} className="size-3.5" /> : <UserRound className="size-3.5" aria-hidden="true" />}
                   <span className="max-w-24 truncate">{role ? role.name : "Role"}</span>
                 </ChipButton>
               )}
-              {!project && batches.length > 0 && (
+              {!isSub && !project && batches.length > 0 && (
                 <ChipButton on={!!batch} active={panel === "batch"} onClick={() => toggle("batch")} label={batch ? `Batch: ${batch.name}` : "Batch"}>
                   {batch ? <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: batch.color }} /> : <Layers className="size-3.5" aria-hidden="true" />}
                   <span className="max-w-24 truncate">{batch ? batch.name : "Batch"}</span>
                 </ChipButton>
               )}
-              <ChipButton on={!!project} active={panel === "project"} onClick={() => toggle("project")} label={project ? `Project: ${project.title}` : "Project"}>
+              {!isSub && <ChipButton on={!!project} active={panel === "project"} onClick={() => toggle("project")} label={project ? `Project: ${project.title}` : "Project"}>
                 <FolderKanban className="size-3.5" aria-hidden="true" />
                 {project && <span className="max-w-28 truncate">{project.title}</span>}
-              </ChipButton>
+              </ChipButton>}
               {canSend && (
                 <ChipButton active={panel === "teamwork"} onClick={() => toggle("teamwork")} label="Send to Teamwork">
                   <Send className="size-3.5" aria-hidden="true" />
@@ -360,6 +412,43 @@ function TaskEditor({ item, areas, onClose }: {
         </footer>
       </form>
     </dialog>
+  );
+}
+
+/** The task a subtask belongs to. */
+function useMainTask(id: string | null | undefined) {
+  const [main, setMain] = useState<Pick<Item, "id" | "title"> | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    void db().from("items").select("id, title").eq("id", id).maybeSingle().then(({ data }) => { if (live) setMain(data); });
+    return () => { live = false; };
+  }, [id]);
+  return id ? main : null;
+}
+
+/** Pick the task this one goes under. */
+function MainTaskPicker({ item, onPick }: { item: Item; onPick: (main: Item) => void }) {
+  const { items } = useItems();
+  const [q, setQ] = useState("");
+  const words = q.trim().toLowerCase();
+  const found = items.filter((i) => isListed(i) && !i.parent_id && i.id !== item.id && (!words || i.title.toLowerCase().includes(words)))
+    // Tasks in the same area first: most steps sit beside the task they belong to.
+    .sort((a, b) => Number(b.area_id === item.area_id) - Number(a.area_id === item.area_id));
+  return (
+    <div className="space-y-2">
+      <label className="block">
+        <span className={label}>Make it a subtask of</span>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+          placeholder="Search your open tasks" className={`${field} text-base md:text-sm`} />
+      </label>
+      <ul aria-label="Open tasks" className="max-h-48 overflow-y-auto">
+        {found.slice(0, 30).map((i) => (
+          <li key={i.id}><button type="button" onClick={() => onPick(i)} className="min-h-10 w-full rounded-[var(--radius-control)] px-2 py-1.5 text-left text-sm text-navy hover:bg-white">{i.title}</button></li>
+        ))}
+        {!found.length && <li className="px-2 py-2 text-sm text-muted">No open task matches.</li>}
+      </ul>
+    </div>
   );
 }
 
