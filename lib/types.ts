@@ -384,7 +384,7 @@ export type DeckCard = {
   last_shown: string | null;
 };
 
-export type StartStep = "devotional" | "growth" | "review";
+export type StartStep = "life_plan" | "financial" | "core4" | "devotional" | "personal_dev" | "growth" | "review";
 
 /** One day's Start the day / End the day record. */
 export type DayCheckin = {
@@ -400,6 +400,14 @@ export type DayCheckin = {
   closed_at: string | null;
   /** The hub's one-line Focus for the Day. */
   daily_focus?: string | null;
+  /** Helm-written daily brief for Today's hero card and Morning preview (Part 4, 0059). */
+  daily_brief?: string | null;
+  /** Up to 4 task ids picked for Up next in Morning preview / Open story (Part 4, 0059). */
+  up_next_ids?: string[];
+  /** Morning check-off for Personal development (Part 4, 0059). */
+  personal_dev_done?: boolean;
+  /** When the 5-step Morning ritual was finished (Part 4, 0059). */
+  morning_completed_at?: string | null;
 };
 
 /** A Teamwork task planned into one of his work blocks (Plan the week). Teamwork itself is not changed. */

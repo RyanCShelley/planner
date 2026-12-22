@@ -63,6 +63,38 @@ export function buildStack({ cards, values, chosenValueId, core, day }: {
   return [...(mission ? [{ kind: "card", card: mission } as const] : []), ...dayShuffle(middle, day), { kind: "finish" }];
 }
 
+export type LifePlanCardItem =
+  | { kind: "mission"; label: string; card: DeckCard }
+  | { kind: "value"; label: string; value: LifeValue }
+  | { kind: "resolution"; label: string; card: DeckCard };
+
+/**
+ * Step 1 of the Morning ritual (D1): Purpose (mission), today's Value, and 3 rotating Resolutions.
+ * Financial vision and Core 4 live in their own Morning steps (2 and 3).
+ */
+export function buildLifePlanCards({ cards, values, chosenValueId, day }: {
+  cards: DeckCard[]; values: LifeValue[]; chosenValueId?: string | null; day: string;
+}): LifePlanCardItem[] {
+  const sorted = [...cards].sort((a, b) => a.sort - b.sort);
+  const mission = pick(sorted.filter((c) => c.kind === "mission"), day);
+  const value = valueOfDay(values, day, chosenValueId);
+  const resolutions = resolutionsFor(cards, day, RESOLUTIONS_PER_DAY);
+  return [
+    ...(mission ? [{ kind: "mission" as const, label: "Purpose", card: mission }] : []),
+    ...(value ? [{ kind: "value" as const, label: "Value", value }] : []),
+    ...resolutions.map((card, i) => ({
+      kind: "resolution" as const,
+      label: `Resolution ${String(i + 1).padStart(2, "0")}`,
+      card,
+    })),
+  ];
+}
+
+/** Financial vision cards in configured order for Morning step 2. */
+export function financialCardsFor(cards: DeckCard[]): DeckCard[] {
+  return cards.filter((c) => c.kind === "financial").sort((a, b) => a.sort - b.sort);
+}
+
 /** Days in a row the deck was read, up to today (today not read yet doesn't break it), and the best run. */
 export function deckStreak(checkins: Pick<DayCheckin, "day" | "deck_read_at">[], day: string) {
   const read = new Set(checkins.filter((c) => c.deck_read_at).map((c) => dayNumber(c.day)));

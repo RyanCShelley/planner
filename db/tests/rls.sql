@@ -1515,5 +1515,34 @@ begin
 end $$;
 reset role;
 
+-- 0059: Morning ritual columns on day_checkins (daily_brief, up_next_ids max 4, personal_dev_done, morning_completed_at)
+-- and updated Devotional prompt 3 ("How does this apply to me?").
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+begin
+  insert into public.day_checkins (day, daily_brief, up_next_ids, personal_dev_done, morning_completed_at)
+  values (
+    '2026-12-24',
+    'Calm morning. Focus on the update before lunch.',
+    array['00000000-0000-0000-0000-000000000001'::uuid, '00000000-0000-0000-0000-000000000002'::uuid],
+    true,
+    now()
+  )
+  on conflict (user_id, day) do update set daily_brief = excluded.daily_brief, up_next_ids = excluded.up_next_ids;
+  begin
+    update public.day_checkins set up_next_ids = array[
+      '00000000-0000-0000-0000-000000000001'::uuid,
+      '00000000-0000-0000-0000-000000000002'::uuid,
+      '00000000-0000-0000-0000-000000000003'::uuid,
+      '00000000-0000-0000-0000-000000000004'::uuid,
+      '00000000-0000-0000-0000-000000000005'::uuid
+    ] where day = '2026-12-24';
+    raise exception 'allowed more than 4 up_next_ids';
+  exception when check_violation then null;
+  end;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

@@ -21,12 +21,10 @@ test("devotional from Start the day, coaching commitments to Tasks, notebook set
   await call(`day_checkins?day=eq.${day}`, {}, "DELETE");
   await call(`notes?entry_date=eq.${day}`, {}, "DELETE");
 
-  // Start the day: Devotional has a Write button that opens today's page.
-  await page.goto("/helm");
-  await page.getByRole("button", { name: "Morning ritual" }).click();
-  await page.getByRole("link", { name: "Write Devotional" }).click();
+  // Devotional notebook: ?write=devotional opens today's page with the four prompts.
+  await page.goto("/notebooks?write=devotional");
   await expect(page).toHaveURL(/\/notebooks$/);
-  for (const q of ["What did I just read?", "What stuck out?", "What do I need to change?", "Prayer"]) {
+  for (const q of ["What did I just read?", "What stuck out?", "How does this apply to me?", "Prayer"]) {
     await expect(page.getByRole("textbox", { name: q, exact: true })).toBeVisible();
   }
   await page.getByRole("textbox", { name: "What did I just read?", exact: true }).fill("Psalm 119:105. A lamp lights the next step, not the whole road.");

@@ -1,7 +1,7 @@
 // Run with: node --experimental-strip-types --test lib/deck.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildStack, dayShuffle, deckStreak, resolutionsFor, valueOfDay } from "./deck.ts";
+import { buildLifePlanCards, buildStack, dayShuffle, deckStreak, financialCardsFor, resolutionsFor, valueOfDay } from "./deck.ts";
 import type { DeckCard, LifeValue } from "./types.ts";
 
 const card = (id: string, kind: DeckCard["kind"], sort: number, last_shown: string | null = null) =>
@@ -48,4 +48,23 @@ test("streak counts days in a row; today unread doesn't break it", () => {
   assert.deepEqual(deckStreak(rows, "2026-12-15"), { current: 5, best: 5 });
   assert.deepEqual(deckStreak([...rows, c("2026-12-15")], "2026-12-15"), { current: 6, best: 6 });
   assert.deepEqual(deckStreak([c("2026-12-12")], "2026-12-15"), { current: 0, best: 1 });
+});
+
+test("buildLifePlanCards returns Purpose, Value, and 3 Resolutions (excluding financial)", () => {
+  const cards = [
+    card("m", "mission", 1),
+    card("f1", "financial", 1),
+    card("f2", "financial", 2),
+    ...[1, 2, 3, 4].map((n) => card(`r${n}`, "resolution", n)),
+  ];
+  const out = buildLifePlanCards({ cards, values, chosenValueId: "Joy", day: "2026-12-22" });
+  assert.equal(out.length, 5);
+  assert.equal(out[0].kind, "mission");
+  assert.equal(out[1].kind, "value");
+  assert.equal(out[1].kind === "value" ? out[1].value.name : "", "Joy");
+  assert.deepEqual(
+    out.slice(2).map((c) => c.label),
+    ["Resolution 01", "Resolution 02", "Resolution 03"],
+  );
+  assert.deepEqual(financialCardsFor(cards).map((c) => c.id), ["f1", "f2"]);
 });
