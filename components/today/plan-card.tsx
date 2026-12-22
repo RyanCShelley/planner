@@ -23,28 +23,28 @@ const h3 = "text-[13px] font-bold text-navy";
 
 /** Taken out of the Teamwork group: it stays in Helm as his own task. */
 async function removeFromTeamwork(item: Item, day: string) {
-  const work = (on: boolean) => mutate(db().from("items").update({ work: on }).eq("id", item.id));
+  const work = (on: boolean) => mutate(db().from("items").update({ work: on }).eq("id", item.id), "items");
   if (await work(false))
     notify({ message: item.due_date && item.due_date <= day ? "Moved to Personal" : "Kept in Tasks as your own", undo: () => void work(true) });
 }
 
-function TaskRow({ item, day, onOpen, subtasks = [], mainTitle, children }: {
-  item: Item; day: string; onOpen: (i: Item) => void; subtasks?: Subtask[]; mainTitle?: string; children?: React.ReactNode;
+function TaskRow({ item, day, onOpen, subtasks = [], tag, children }: {
+  item: Item; day: string; onOpen: (i: Item) => void; subtasks?: Subtask[]; tag?: string; children?: React.ReactNode;
 }) {
   // A subtask due by itself today must not hide behind a folded main task.
   const fold = useUnfold(subtasks.some((s) => !s.done_at && !!s.due_date && s.due_date <= day));
-  const { projects } = useProjects();
-  const { goals } = useGoals();
-  const { batches } = useBatches();
   const [checked, setChecked] = useState(false);
-  const pid = projectIdOf(item, goals);
-  const tag = mainTitle ? `Part of ${mainTitle}` : projects.find((p) => p.id === pid)?.title ?? batches.find((b) => b.id === item.batch_id)?.name;
   const late = !!item.due_date && item.due_date < day;
   const when = late ? `Late · ${fmtFullDate(item.due_date!)}` : item.due_date && item.due_date > day ? fmtFullDate(item.due_date) : item.due_time ? fmtTime(toHours(item.due_time)) : null;
   async function finish() {
     setChecked(true);
-    await completeItem(item.id);
-    setChecked(false);
+    try {
+      await completeItem(item.id);
+    } catch {
+      // completeItem already shows the error toast.
+    } finally {
+      setChecked(false);
+    }
   }
   return (
     <li className="border-b border-line/70 py-1 last:border-0">
@@ -98,6 +98,8 @@ function AddTask({ day }: { day: string }) {
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
+const CALENDAR_HIDDEN = "helm:today:calendar-hidden";
+
 /** `events`: null while the calendar loads. */
 export function PlanCard({ day, teamwork, personal, events, connected, counts, onOpen }: {
   day: string; teamwork: Item[]; personal: Item[]; events: CalendarEvent[] | null; connected: boolean; counts: string; onOpen: (i: Item) => void;
@@ -105,6 +107,21 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
   const [moving, setMoving] = useState<Item | null>(null);
   const subtasks = useSubtasks();
   const mainTitles = useMainTitles();
+  const { projects } = useProjects();
+  const { goals } = useGoals();
+  const { batches } = useBatches();
+  // Kept on this device, so a hidden calendar stays hidden tomorrow.
+  const [calendarOpen, setCalendarOpen] = useState(() => typeof window === "undefined" || window.localStorage.getItem(CALENDAR_HIDDEN) !== "1");
+  const foldCalendar = (open: boolean) => {
+    setCalendarOpen(open);
+    if (typeof window !== "undefined") window.localStorage.setItem(CALENDAR_HIDDEN, open ? "0" : "1");
+  };
+  const tagOf = (item: Item) => {
+    const mainTitle = mainTitles.get(item.id);
+    if (mainTitle) return `Part of ${mainTitle}`;
+    const pid = projectIdOf(item, goals);
+    return projects.find((p) => p.id === pid)?.title ?? batches.find((b) => b.id === item.batch_id)?.name;
+  };
   return (
     <section aria-labelledby="today-plan" className="rounded-[18px] border border-line bg-white px-4 pb-3 pt-4 md:px-5">
       <div className="mb-3 flex items-baseline justify-between gap-3 max-md:sr-only">
@@ -119,7 +136,7 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
           </div>
           <ul>
             {teamwork.map((i) => (
-              <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} subtasks={subtasks.get(i.id)} mainTitle={mainTitles.get(i.id)}>
+              <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} subtasks={subtasks.get(i.id)} tag={tagOf(i)}>
                 <button type="button" onClick={() => setMoving(i)} aria-label={`Move ${i.title} to Teamwork`} className={`${pill} bg-primary-soft text-primary hover:bg-[#D8E6F8]`}>Move</button>
                 <button type="button" onClick={() => void removeFromTeamwork(i, day)} aria-label={`Remove ${i.title} from Teamwork`} className={`${pill} -mr-1 border border-line text-muted hover:text-navy`}>Remove</button>
               </TaskRow>
@@ -130,21 +147,25 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
       <section aria-labelledby="plan-personal">
         <h3 id="plan-personal" className={h3}>Personal</h3>
         {personal.length === 0 ? <p className="py-2 text-[13px] text-muted">Nothing left for today.</p> : (
-          <ul>{personal.map((i) => <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} subtasks={subtasks.get(i.id)} mainTitle={mainTitles.get(i.id)} />)}</ul>
+          <ul>{personal.map((i) => <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} subtasks={subtasks.get(i.id)} tag={tagOf(i)} />)}</ul>
         )}
         <AddTask day={day} />
       </section>
       <section aria-labelledby="plan-calendar" className="mt-2 border-t border-line pt-3">
-        <h3 id="plan-calendar" className={h3}>Calendar</h3>
-        {events === null ? <p className="py-2 text-[13px] text-muted">Reading your calendar…</p>
+        <div className="flex items-center justify-between gap-2">
+          <h3 id="plan-calendar" className={h3}>Calendar</h3>
+          <button type="button" aria-expanded={calendarOpen} aria-label={calendarOpen ? "Hide the calendar" : "Show the calendar"} onClick={() => foldCalendar(!calendarOpen)}
+            className="-my-2 -mr-2 min-h-11 px-2 text-xs font-semibold text-primary hover:underline">{calendarOpen ? "Hide" : "Show"}</button>
+        </div>
+        {!calendarOpen ? null : events === null ? <p className="py-2 text-[13px] text-muted">Reading your calendar…</p>
           : !connected ? <p className="py-2 text-[13px] text-muted"><Link href="/settings#connections" className="font-semibold text-primary underline">Connect Google Calendar</Link> to see today&apos;s events.</p>
-          : events.length === 0 ? <p className="py-2 text-[13px] text-muted">No events today.</p> : (
+          : events.length === 0 ? <p className="py-2 text-[13px] text-muted">No meetings or timed events today.</p> : (
             <ul className="py-1">
               {events.map((e) => {
-                const past = !e.all_day && Date.parse(e.end) < Date.now();
+                const past = Date.parse(e.end) < Date.now();
                 return (
                   <li key={e.id} className={`flex min-h-9 items-baseline gap-3 py-1.5 ${past ? "opacity-55" : ""}`}>
-                    <span className="w-[62px] shrink-0 text-xs font-semibold text-primary">{e.all_day ? "All day" : clock(e.start)}</span>
+                    <span className="w-[62px] shrink-0 text-xs font-semibold text-primary">{clock(e.start)}</span>
                     <span className="min-w-0 break-words text-[13px] text-navy">{e.title}</span>
                   </li>
                 );
@@ -152,7 +173,7 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
             </ul>
           )}
       </section>
-      <MoveSheet item={moving} onClose={() => setMoving(null)} />
+      {moving && <MoveSheet item={moving} onClose={() => setMoving(null)} />}
     </section>
   );
 }

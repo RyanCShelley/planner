@@ -113,12 +113,12 @@ function Today() {
 
       <ItemSheet item={openItem} areas={areas} onClose={() => setOpenItem(null)} />
       {morning && <MorningSheet onClose={() => setMorning(false)} onPlayDeck={() => setPlaying(true)} covered={playing} />}
-      <DeckPlayer open={playing} onClose={() => setPlaying(false)} />
-      <EndDay open={closing} openItems={endItems}
+      {playing && <DeckPlayer open onClose={() => setPlaying(false)} />}
+      {closing && <EndDay open openItems={endItems}
         onClose={() => {
           setClosing(false);
           if (window.location.search.includes("close=1")) window.history.replaceState(null, "", "/helm");
-        }} />
+        }} />}
     </div>
   );
 }

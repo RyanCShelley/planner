@@ -69,8 +69,8 @@ export async function moveTask(item: Item, patch: TaskPatch, message = moveMessa
   const unchanged = keys.every((key) => key === "due_time" ? sameTime(item[key], patch[key]) : (item[key] ?? null) === (patch[key] ?? null));
   if (unchanged) return true;
   const before = Object.fromEntries(keys.map((key) => [key, item[key] ?? null])) as TaskPatch;
-  const ok = await mutate(db().from("items").update(patch).eq("id", item.id));
-  if (ok) notify({ message, undo: () => void mutate(db().from("items").update(before).eq("id", item.id)) });
+  const ok = await mutate(db().from("items").update(patch).eq("id", item.id), "items");
+  if (ok) notify({ message, undo: () => void mutate(db().from("items").update(before).eq("id", item.id), "items") });
   return ok;
 }
 
@@ -112,7 +112,7 @@ export function deleteTask(item: Item) {
           showError(error.message);
           setPendingDelete(item.id, false);
         }
-        changed();
+        changed("items");
       });
     },
   });

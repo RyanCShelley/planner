@@ -46,12 +46,12 @@ export async function fileAreas(ids: string[]): Promise<void> {
     }
   }
   if (!filed.length && !workIds.length) return;
-  changed();
+  changed("items");
   const areaNames = [...byArea.values()].filter((g) => g.ids.some((id) => filed.includes(id))).map((g) => g.name);
   const { data: areas } = await db().from("areas").select("id, name, sort").order("sort");
   if (workIds.length) {
     const n = workIds.length;
-    const personal = (patch: Partial<Item> = {}) => () => void mutate(db().from("items").update({ work: false, ...patch }).in("id", workIds));
+    const personal = (patch: Partial<Item> = {}) => () => void mutate(db().from("items").update({ work: false, ...patch }).in("id", workIds), "items");
     notify({
       message: n === 1 ? "Helm put it with your Teamwork tasks" : `Helm put ${n} tasks with your Teamwork tasks`,
       choices: [{ label: "Not work", pick: personal() }, ...(areas ?? []).map((a: { id: string; name: string }) => ({ label: a.name, pick: personal({ area_id: a.id }) }))],
@@ -60,7 +60,7 @@ export async function fileAreas(ids: string[]): Promise<void> {
   }
   const message = filed.length === 1 ? `Helm filed it under ${areaNames[0]}`
     : areaNames.length === 1 ? `Helm filed ${filed.length} tasks under ${areaNames[0]}` : `Helm filed ${filed.length} tasks into areas`;
-  const moveTo = (area_id: string | null) => () => void mutate(db().from("items").update({ area_id }).in("id", filed));
+  const moveTo = (area_id: string | null) => () => void mutate(db().from("items").update({ area_id }).in("id", filed), "items");
   notify({
     message,
     choices: [...(areas ?? []).map((a: { id: string; name: string }) => ({ label: a.name, pick: moveTo(a.id) })), { label: "No area", pick: moveTo(null) }],
@@ -74,7 +74,7 @@ export async function addTasks(rows: Partial<Item> | Partial<Item>[]): Promise<b
     showError(error.message);
     return false;
   }
-  changed();
+  changed("items");
   void fileAreas((data ?? []).filter((row: { area_id: string | null }) => !row.area_id).map((row: { id: string }) => row.id));
   return true;
 }

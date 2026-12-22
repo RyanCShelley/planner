@@ -14,12 +14,12 @@ export type Win = {
 /** The celebration menu. The first load seeds the starter items once (Ryan edits them). */
 export function useCelebrations() {
   const { rows } = useTableRows<Celebration>("celebrations", () =>
-    db().from("celebrations").select("id,title,need,size,sort,archived_at").is("archived_at", null).order("sort").order("created_at"));
+    db().from("celebrations").select("id,title,need,size,sort,archived_at").is("archived_at", null).order("sort").order("created_at"), [], "celebrations:active");
   const seeded = useRef(false);
   useEffect(() => {
     if (rows && rows.length === 0 && !seeded.current) {
       seeded.current = true;
-      void mutate(db().rpc("seed_celebrations"));
+      void mutate(db().rpc("seed_celebrations"), "celebrations");
     }
   }, [rows]);
   return { celebrations: rows ?? [], loading: rows === null };
@@ -28,7 +28,7 @@ export function useCelebrations() {
 /** Every win, newest first. A year of wins is a few hundred rows. */
 export function useWins() {
   const { rows } = useTableRows<Win>("wins", () =>
-    db().from("wins").select("id,kind,ref_key,title,mark,celebration_id,need,celebrated_at,created_at").eq("prior", false).order("created_at", { ascending: false }).limit(1000));
+    db().from("wins").select("id,kind,ref_key,title,mark,celebration_id,need,celebrated_at,created_at").eq("prior", false).order("created_at", { ascending: false }).limit(1000), [], "wins:all");
   return { wins: rows ?? [], loading: rows === null };
 }
 

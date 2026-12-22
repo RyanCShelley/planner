@@ -69,9 +69,8 @@ function Row({ n, path, count, onPick, tall }: { n: NavItem; path: string; count
     : <button type="button" onClick={() => { onPick?.(); openAskHelm(); }} className={cls}>{inside}</button>;
 }
 
-function Sections({ onPick, tall, drop }: { onPick?: () => void; tall?: boolean; drop?: boolean }) {
+function Sections({ onPick, tall, drop, due }: { onPick?: () => void; tall?: boolean; drop?: boolean; due: number }) {
   const path = usePathname();
-  const due = useDueCount();
   return (
     <nav aria-label="Primary" className="space-y-5">
       {SECTIONS.map((s) => (
@@ -100,7 +99,7 @@ export function Sidebar() {
       {/* Mac */}
       <aside className="hidden w-[217px] shrink-0 flex-col border-r border-line bg-white xl:sticky xl:top-0 xl:flex xl:h-dvh">
         <Link href="/helm" aria-label="Helm home" className="flex h-[72px] shrink-0 items-center px-5"><HelmWordmark /></Link>
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4"><Sections drop /></div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4"><Sections due={due} drop /></div>
         <div className="shrink-0 border-t border-line p-3"><Row n={SETTINGS} path={path} /></div>
       </aside>
       {/* iPad and small windows */}
@@ -142,23 +141,15 @@ export function MenuButton() {
   );
 }
 
-/** The drawer itself, once per page. */
-export function MenuDrawer() {
+function DrawerContent({ onClose }: { onClose: () => void }) {
   const path = usePathname();
-  const [open, setOpen] = useState(false);
+  const due = useDueCount();
   const panel = useRef<HTMLDivElement>(null);
-  const close = () => setOpen(false);
   useEffect(() => {
-    const on = () => setOpen(true);
-    window.addEventListener(OPEN_MENU, on);
-    return () => window.removeEventListener(OPEN_MENU, on);
-  }, []);
-  useEffect(() => {
-    if (!open) return;
     const opener = document.activeElement as HTMLElement | null;
     panel.current?.querySelector<HTMLElement>("button")?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return setOpen(false);
+      if (e.key === "Escape") return onClose();
       if (e.key !== "Tab" || !panel.current) return;
       // Keep Tab inside the open menu.
       const stops = [...panel.current.querySelectorAll<HTMLElement>("a, button")];
@@ -173,21 +164,32 @@ export function MenuDrawer() {
       window.removeEventListener("keydown", key);
       if (opener?.isConnected) opener.focus();
     };
-  }, [open]);
-  if (!open) return null;
+  }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 bg-navy/40 xl:hidden" onClick={close}>
+    <div className="fixed inset-0 z-50 bg-navy/40 xl:hidden" onClick={onClose}>
       <div ref={panel} role="dialog" aria-modal="true" aria-label="Menu" onClick={(e) => e.stopPropagation()}
         className="flex h-dvh w-[290px] max-w-[84vw] flex-col rounded-r-3xl bg-white pt-[env(safe-area-inset-top)] shadow-2xl">
         <div className="flex h-[72px] shrink-0 items-center justify-between pl-5 pr-3">
           <HelmWordmark />
-          <button type="button" onClick={close} aria-label="Close menu" className="grid size-11 place-items-center rounded-full text-muted hover:bg-surface-muted"><X className="size-5" aria-hidden="true" /></button>
+          <button type="button" onClick={onClose} aria-label="Close menu" className="grid size-11 place-items-center rounded-full text-muted hover:bg-surface-muted"><X className="size-5" aria-hidden="true" /></button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4"><Sections onPick={close} tall /></div>
-        <div className="shrink-0 border-t border-line p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"><Row n={SETTINGS} path={path} onPick={close} tall /></div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4"><Sections due={due} onPick={onClose} tall /></div>
+        <div className="shrink-0 border-t border-line p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"><Row n={SETTINGS} path={path} onPick={onClose} tall /></div>
       </div>
     </div>
   );
+}
+
+/** The drawer itself, once per page. */
+export function MenuDrawer() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const on = () => setOpen(true);
+    window.addEventListener(OPEN_MENU, on);
+    return () => window.removeEventListener(OPEN_MENU, on);
+  }, []);
+  if (!open) return null;
+  return <DrawerContent onClose={() => setOpen(false)} />;
 }
 
 /** Wraps a menu link so a task dragged onto it (Mac) is moved there. */

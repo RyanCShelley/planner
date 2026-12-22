@@ -18,21 +18,21 @@ export const resetKind = (k: ResetKind) => RESET_KINDS.find((x) => x.key === k)!
 /** The resets menu; the first load seeds Ryan's list once. */
 export function useResets() {
   const { rows } = useTableRows<Reset>("resets", () =>
-    db().from("resets").select("id,kind,title,minutes,sort").is("archived_at", null).order("sort").order("created_at"));
+    db().from("resets").select("id,kind,title,minutes,sort").is("archived_at", null).order("sort").order("created_at"), [], "resets:active");
   const seeded = useRef(false);
   useEffect(() => {
     if (rows && rows.length === 0 && !seeded.current) {
       seeded.current = true;
-      void mutate(db().rpc("seed_resets"));
+      void mutate(db().rpc("seed_resets"), "resets");
     }
   }, [rows]);
   return { resets: rows ?? [], loading: rows === null };
 }
 
 export const addReset = (kind: ResetKind, title: string, minutes: number) =>
-  mutate(db().from("resets").insert({ kind, title: title.trim().slice(0, 200), minutes, sort: Date.now() % 1_000_000_000 }));
+  mutate(db().from("resets").insert({ kind, title: title.trim().slice(0, 200), minutes, sort: Date.now() % 1_000_000_000 }), "resets");
 export const updateReset = (id: string, patch: Partial<Pick<Reset, "title" | "minutes">>) =>
-  mutate(db().from("resets").update(patch).eq("id", id));
+  mutate(db().from("resets").update(patch).eq("id", id), "resets");
 export const archiveReset = (id: string) =>
   mutate(db().from("resets").update({ archived_at: new Date().toISOString() }).eq("id", id));
 

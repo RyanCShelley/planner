@@ -12,14 +12,14 @@ import type { Discipline, DisciplineCheck, Item } from "./types";
 
 export function useDisciplines() {
   const { rows } = useTableRows<Discipline>("disciplines", () =>
-    db().from("disciplines").select("*").is("archived_at", null).order("sort").order("created_at"));
+    db().from("disciplines").select("*").is("archived_at", null).order("sort").order("created_at"), [], "disciplines:active");
   return { disciplines: rows ?? [], loading: rows === null };
 }
 
 /** Every check-in, grouped by discipline. A year of five disciplines is under 2,000 small rows. */
 export function useDisciplineChecks() {
   const { rows } = useTableRows<DisciplineCheck>("discipline_checks", () =>
-    db().from("discipline_checks").select("id,discipline_id,day,status").order("day").limit(10000));
+    db().from("discipline_checks").select("id,discipline_id,day,status").order("day").limit(10000), [], "discipline_checks:all");
   return useMemo(() => {
     const by = new Map<string, Map<string, CheckStatus>>();
     for (const c of rows ?? []) {
@@ -35,8 +35,8 @@ export const ruleOf = (d: Discipline): Rule => ({ cadence: d.cadence, days: d.da
 
 /** Sets a day's check-in, or clears it with null. */
 export function setCheck(d: Discipline, day: string, status: CheckStatus | null) {
-  if (status === null) return mutate(db().from("discipline_checks").delete().eq("discipline_id", d.id).eq("day", day));
-  return mutate(db().from("discipline_checks").upsert({ discipline_id: d.id, day, status }, { onConflict: "discipline_id,day" }));
+  if (status === null) return mutate(db().from("discipline_checks").delete().eq("discipline_id", d.id).eq("day", day), "discipline_checks");
+  return mutate(db().from("discipline_checks").upsert({ discipline_id: d.id, day, status }, { onConflict: "discipline_id,day" }), "discipline_checks");
 }
 
 export const CADENCES: [Discipline["cadence"], string][] = [

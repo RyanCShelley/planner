@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Moon, Sunrise, X } from "lucide-react";
-import { completeItem, db, mutate, pickForDay, saveCheckin, saveUserSettings, useAreas, useCompletedItems, useDayPicks, useUserSettings } from "@/lib/data";
+import { completeItem, db, mutate, pickForDay, saveCheckin, saveUserSettings, useAreas, useCheckins, useCompletedItems, useDayPicks, useUserSettings } from "@/lib/data";
 import { addDays, nextMonday, today } from "@/lib/dates";
 import { deleteTask } from "@/lib/task-moves";
 import { isWeekday } from "@/lib/today";
@@ -101,7 +101,9 @@ const clock = (hhmm: string) => {
 
 /** The foot of Today: the evening Daily Review (End the day). One quiet line until it is due, then the full card. */
 export function DailyReviewCard({ onOpen }: { onOpen: () => void }) {
-  const { day, checkin } = useDeckToday();
+  const day = today();
+  const { checkins } = useCheckins(day);
+  const checkin = checkins.find((c) => c.day === day) ?? null;
   const settings = useUserSettings();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
