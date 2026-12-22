@@ -1,11 +1,11 @@
 {
   "name": "Helm",
   "short_name": "Helm",
-  "description": "Set your course.",
+  "description": "Your planner, in conversation.",
   "start_url": "/helm",
   "display": "standalone",
-  "background_color": "#F4F7FB",
-  "theme_color": "#0B2436",
+  "background_color": "#0A223D",
+  "theme_color": "#0D2F59",
   "icons": [
     {
       "src": "/brand/icon-192.png",
