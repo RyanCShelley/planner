@@ -15,6 +15,7 @@ import re
 import logging
 import os
 import secrets
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
@@ -28,6 +29,7 @@ import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, Path, Query, Request, UploadFile
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.concurrency import run_in_threadpool
@@ -58,6 +60,17 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("Cache-Control", "no-store")
     return response
+
+
+# The iPhone app's pages run at this address, so the browser rules treat its API calls as cross-site. Only that
+# address is let in, and only with the sign-in token it sends itself (never cookies).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["capacitor://localhost"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+    allow_credentials=False,
+)
 
 
 def _capture_error(request: Request, status: int, detail: str):
@@ -2225,6 +2238,59 @@ def push_test(payload: PushTestPayload, token: str = Depends(current_token)) -> 
             elif result == "expired":
                 c.delete("/push_subscriptions", params={"id": f"eq.{subscription['id']}"})
     return {"sent": sent, "devices": len(subscriptions)}
+
+
+# --- Apple notifications (the iPhone app) ------------------------------------
+
+APNS_TOPIC = "app.holdthehelm.ios"  # the app's bundle id
+# Builds from Xcode get addresses on Apple's test service; TestFlight and App Store builds on the live one.
+APNS_HOSTS = ("https://api.push.apple.com", "https://api.sandbox.push.apple.com")
+
+
+class ApplePushTestPayload(BaseModel):
+    device_token: str = Field(pattern=r"^[0-9a-fA-F]{64,200}$")
+
+
+@lru_cache(maxsize=1)
+def _apns_jwt(half_hour: int, key: str, key_id: str, team_id: str) -> str:
+    """Apple wants one token reused for 20 to 60 minutes, hence the cache on the half hour."""
+    return jwt.encode({"iss": team_id, "iat": half_hour * 1800}, key, algorithm="ES256", headers={"kid": key_id})
+
+
+def send_apple_push(device_token: str, title: str, body: str, transport: httpx.BaseTransport | None = None) -> str | None:
+    """Send one notification. None when Apple took it, else Apple's reason."""
+    key, key_id, team_id = (os.environ.get(k) for k in ("APNS_KEY", "APNS_KEY_ID", "APNS_TEAM_ID"))
+    if not (key and key_id and team_id):
+        raise HTTPException(503, "Apple notifications aren't set up on the server yet")
+    signed = _apns_jwt(int(time.time()) // 1800, key.replace("\\n", "\n"), key_id, team_id)
+    reason = "BadDeviceToken"
+    with httpx.Client(http2=True, timeout=5, transport=transport) as c:
+        for host in APNS_HOSTS:
+            r = c.post(
+                f"{host}/3/device/{device_token}",
+                headers={"authorization": f"bearer {signed}", "apns-topic": APNS_TOPIC, "apns-push-type": "alert"},
+                json={"aps": {"alert": {"title": title, "body": body}, "sound": "default"}},
+            )
+            if r.status_code == 200:
+                return None
+            reason = (r.json() if r.content else {}).get("reason", f"HTTP {r.status_code}")
+            if reason != "BadDeviceToken":  # that one means "ask the other service"
+                break
+    return reason
+
+
+@app.post("/api/push/apple/test")
+def apple_push_test(payload: ApplePushTestPayload, token: str = Depends(current_token)) -> dict:
+    """One fixed test notification to the iPhone that asked for it."""
+    try:
+        reason = send_apple_push(payload.device_token, "Helm", "Notifications work on this iPhone.")
+    except (ValueError, httpx.HTTPError, jwt.PyJWTError) as error:
+        logger.warning("Apple notification failed (%s)", type(error).__name__)
+        raise HTTPException(502, "Helm couldn't reach Apple") from error
+    if reason:
+        logger.warning("Apple refused a notification (%s)", reason)
+        raise HTTPException(502, f"Apple refused the notification: {reason}")
+    return {"sent": True}
 
 
 @app.get("/api/push/reminders")

@@ -1,12 +1,25 @@
 "use client";
 
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { IN_APP } from "@/lib/app-shell";
 import { createClient } from "@/lib/supabase/client";
 import { GOOGLE_SCOPES } from "@/lib/integrations";
 import { HelmLockup } from "@/components/brand/helm-logo";
 import { Lighthouse } from "@/components/brand/lighthouse";
 
 export default function LoginPage() {
+  const router = useRouter();
+  const [problem, setProblem] = useState<string | null>(null);
+
   async function signInWithGoogle() {
+    if (IN_APP) {
+      setProblem(null);
+      const failed = await (await import("@/lib/app-native")).signInFromApp(GOOGLE_SCOPES);
+      if (failed) setProblem(failed);
+      else router.replace("/helm");
+      return;
+    }
     const supabase = createClient();
     await supabase.auth.signInWithOAuth({
       provider: "google",
@@ -26,7 +39,7 @@ export default function LoginPage() {
       email: String(f.get("email")),
       password: String(f.get("password")),
     });
-    if (!error) window.location.href = "/helm";
+    if (!error) { if (IN_APP) router.replace("/helm"); else window.location.href = "/helm"; }
   }
 
   return (
@@ -66,6 +79,7 @@ export default function LoginPage() {
             </svg>
             <span>Continue with Google</span>
           </button>
+          {problem && <p role="alert" className="mt-3 text-center text-sm text-[var(--danger)]">{problem}</p>}
           <p className="mt-3 text-center text-xs text-muted">Helm reads your Google Calendar so your plan sits beside your day.</p>
 
           {process.env.NEXT_PUBLIC_E2E === "1" && (

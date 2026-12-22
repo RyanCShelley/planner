@@ -45,7 +45,10 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(self), geolocation=(), microphone=(self), payment=(), usb=()" },
 ];
 
-const nextConfig: NextConfig = {
+// The iPhone app: plain files, no server (scripts/build-app.mjs runs this from a copy one folder down).
+const appConfig: NextConfig = { output: "export", images: { unoptimized: true }, turbopack: { root: `${process.cwd()}/..` } };
+
+const nextConfig: NextConfig = process.env.NEXT_PUBLIC_HELM_APP === "1" ? appConfig : {
   async rewrites() {
     return apiUrl ? [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }] : [];
   },

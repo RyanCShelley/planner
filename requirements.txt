@@ -40,12 +40,18 @@ frozenlist==1.8.0
     #   aiosignal
 h11==0.16.0
     # via httpcore
+h2==4.4.1
+    # via httpx
+hpack==4.2.0
+    # via h2
 http-ece==1.2.1
     # via pywebpush
 httpcore==1.0.9
     # via httpx
 httpx==0.29.0
     # via -r requirements.in
+hyperframe==6.2.1
+    # via h2
 idna==3.21
     # via
     #   anyio

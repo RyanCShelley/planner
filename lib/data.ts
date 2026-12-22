@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "./app-shell";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { usePendingDeletes } from "./pending-deletes";
@@ -163,7 +164,7 @@ export async function convertItemToNote(id: string, title: string, body: string 
 
 export async function completeItem(id: string) {
   const { data } = await db().auth.getSession();
-  const res = await fetch(`/api/items/${id}/complete`, {
+  const res = await fetch(api(`/api/items/${id}/complete`), {
     method: "POST",
     headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` },
   }).catch((error) => {

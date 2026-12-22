@@ -1,3 +1,4 @@
+import { AppGuard } from "@/components/app-guard";
 import { HelmHeader } from "@/components/helm-header";
 import { MenuDrawer, Sidebar } from "@/components/nav";
 import { PhoneAskBar } from "@/components/ask-helm";
@@ -7,7 +8,7 @@ import { ResetsSheet } from "@/components/resets-sheet";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh bg-bg text-text overflow-x-clip">
+    <AppGuard><div className="flex min-h-dvh bg-bg text-text overflow-x-clip">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <HelmHeader />
@@ -18,6 +19,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <Toast />
       <CelebrateHost />
       <ResetsSheet />
-    </div>
+    </div></AppGuard>
   );
 }

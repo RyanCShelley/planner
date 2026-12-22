@@ -8,6 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Sparkles, X } from "lucide-react";
+import { api } from "@/lib/app-shell";
 import { ensureBatch, setBatch, showError } from "@/lib/data";
 import { authHeaders } from "@/lib/integrations";
 import { BATCH_COLORS } from "./task-groups";
@@ -33,7 +34,7 @@ function ink(hex: string) {
 const tint = (hex: string, a = "1A") => (/^#[0-9a-f]{6}$/i.test(hex) ? `${hex}${a}` : "#EEF2F6");
 
 async function suggest(ids: string[]): Promise<Suggestion[]> {
-  const res = await fetch("/api/ai/batch-assign", {
+  const res = await fetch(api("/api/ai/batch-assign"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ ids: ids.slice(0, MAX) }),

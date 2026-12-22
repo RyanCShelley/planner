@@ -1,5 +1,6 @@
 "use client";
 
+import { api, IN_APP } from "./app-shell";
 import { db, showError } from "./data";
 import type { ActionKind, ActionSpec, Repeat } from "./types";
 
@@ -37,6 +38,12 @@ export const GOOGLE_SCOPES = "https://www.googleapis.com/auth/calendar.readonly"
 
 /** Google sign-in again with calendar access; comes back to the page it started on. */
 export async function connectGoogleCalendar() {
+  if (IN_APP) {
+    const problem = await (await import("./app-native")).signInFromApp(GOOGLE_SCOPES);
+    if (problem) showError(problem);
+    else window.location.reload();
+    return;
+  }
   const supabase = db();
   const back = encodeURIComponent(window.location.pathname);
   await supabase.auth.signInWithOAuth({
@@ -50,7 +57,7 @@ export async function connectGoogleCalendar() {
 }
 
 export async function fetchCalendarEvents(start: string, end: string): Promise<{ connected: boolean; can_write?: boolean; events: CalendarEvent[] }> {
-  const res = await fetch(`/api/calendar/events?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, {
+  const res = await fetch(api(`/api/calendar/events?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`), {
     headers: await authHeaders(),
   });
   if (!res.ok) return { connected: false, events: [] };
@@ -58,7 +65,7 @@ export async function fetchCalendarEvents(start: string, end: string): Promise<{
 }
 
 export async function askHelm(question: string): Promise<string> {
-  const res = await fetch("/api/ai/ask", {
+  const res = await fetch(api("/api/ai/ask"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ question }),
@@ -75,7 +82,7 @@ export async function askHelm(question: string): Promise<string> {
 /** Tidy a raw dictation into clean capture lines. Returns null when the cleanup call fails (the caller keeps the raw text). */
 export async function cleanDictation(text: string): Promise<string[] | null> {
   try {
-    const res = await fetch("/api/ai/clean-dictation", {
+    const res = await fetch(api("/api/ai/clean-dictation"), {
       method: "POST",
       headers: { ...(await authHeaders()), "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
@@ -90,7 +97,7 @@ export async function cleanDictation(text: string): Promise<string[] | null> {
 
 /** Make a capture token for the Apple Shortcut. The token comes back this once; Helm keeps only its hash. */
 export async function createCaptureToken(label: string): Promise<{ id: string; label: string; token: string }> {
-  const res = await fetch("/api/capture/tokens", {
+  const res = await fetch(api("/api/capture/tokens"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ label }),
@@ -103,7 +110,7 @@ export async function createCaptureToken(label: string): Promise<{ id: string; l
 export async function transcribeAudio(blob: Blob, filename = "capture.webm"): Promise<string> {
   const form = new FormData();
   form.append("file", blob, filename);
-  const res = await fetch("/api/ai/transcribe", {
+  const res = await fetch(api("/api/ai/transcribe"), {
     method: "POST",
     headers: await authHeaders(),
     body: form,
@@ -116,7 +123,7 @@ export async function transcribeAudio(blob: Blob, filename = "capture.webm"): Pr
 export async function extractImageList(file: File): Promise<string[]> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch("/api/ai/extract-image", {
+  const res = await fetch(api("/api/ai/extract-image"), {
     method: "POST",
     headers: await authHeaders(),
     body: form,
@@ -130,7 +137,7 @@ export async function extractImageList(file: File): Promise<string[]> {
 export async function transcribeInk(pages: Blob[]): Promise<{ title: string; html: string }> {
   const form = new FormData();
   pages.forEach((b, i) => form.append("files", b, `page-${i + 1}.png`));
-  const res = await fetch("/api/ai/transcribe-ink", { method: "POST", headers: await authHeaders(), body: form });
+  const res = await fetch(api("/api/ai/transcribe-ink"), { method: "POST", headers: await authHeaders(), body: form });
   if (!res.ok) {
     showError("Helm couldn't read those pages. Try again.");
     throw new Error(await res.text());
@@ -146,6 +153,11 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 }
 
 export async function enablePushNotifications(): Promise<boolean> {
+  if (IN_APP) {
+    const problem = await (await import("./app-native")).enableApplePush();
+    if (problem) showError(problem);
+    return !problem;
+  }
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
     showError("Push notifications are not supported in this browser. On iPhone, add Helm to your Home Screen first.");
     return false;
@@ -167,7 +179,7 @@ export async function enablePushNotifications(): Promise<boolean> {
     applicationServerKey: urlBase64ToUint8Array(vapidKey) as BufferSource,
   }));
   const json = sub.toJSON();
-  const res = await fetch("/api/push/subscribe", {
+  const res = await fetch(api("/api/push/subscribe"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -185,7 +197,8 @@ export async function enablePushNotifications(): Promise<boolean> {
 }
 
 export async function sendTestNotification(): Promise<{ sent: number; devices: number }> {
-  const res = await fetch("/api/push/test", {
+  if (IN_APP) return (await import("./app-native")).sendAppleTest(await authHeaders());
+  const res = await fetch(api("/api/push/test"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -200,7 +213,7 @@ export async function sendTestNotification(): Promise<{ sent: number; devices: n
 
 /** Check a Teamwork API key and save it server-side (the browser never reads it back). */
 export async function connectTeamwork(site: string, apiKey: string): Promise<{ site: string; name: string | null }> {
-  const res = await fetch("/api/teamwork/connect", {
+  const res = await fetch(api("/api/teamwork/connect"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ site, api_key: apiKey }),
@@ -215,7 +228,7 @@ export async function connectTeamwork(site: string, apiKey: string): Promise<{ s
 // suggests actions for a part. Nothing is saved by these calls; the page saves what Ryan keeps.
 
 async function projectAi<T>(path: string, body: object, fallback: string): Promise<T> {
-  const res = await fetch(`/api/ai/project/${path}`, {
+  const res = await fetch(api(`/api/ai/project/${path}`), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -272,7 +285,7 @@ export type DeckDraft = {
 };
 
 export async function draftDeck(): Promise<DeckDraft> {
-  const res = await fetch("/api/ai/deck/draft", { method: "POST", headers: await authHeaders() });
+  const res = await fetch(api("/api/ai/deck/draft"), { method: "POST", headers: await authHeaders() });
   if (!res.ok) {
     const detail = await res.json().then((j: { detail?: unknown }) => (typeof j.detail === "string" ? j.detail : ""), () => "");
     showError(detail || "Helm couldn't draft the cards.");
@@ -289,7 +302,7 @@ export type TeamworkTask = {
 export type TeamworkRef = { id: string; name: string };
 
 async function teamworkJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { ...init, headers: { ...(await authHeaders()), ...(init?.body ? { "Content-Type": "application/json" } : {}) } });
+  const res = await fetch(api(path), { ...init, headers: { ...(await authHeaders()), ...(init?.body ? { "Content-Type": "application/json" } : {}) } });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(typeof body?.detail === "string" ? body.detail : "Helm couldn't reach Teamwork. Try again.");
   return body as T;
@@ -311,7 +324,7 @@ export const sendToTeamwork = (itemId: string, tasklistId: string, dueDate: stri
 export type AboutDraft = { section: "who" | "matters" | "work" | "lately"; body: string };
 
 export async function draftAbout(sections?: AboutDraft["section"][]): Promise<AboutDraft[]> {
-  const res = await fetch("/api/ai/about/draft", {
+  const res = await fetch(api("/api/ai/about/draft"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify(sections ? { sections } : {}),
@@ -327,7 +340,7 @@ export async function draftAbout(sections?: AboutDraft["section"][]): Promise<Ab
 export type Commitment = { title: string; when: "today" | "tomorrow" | "week" | "next_week" | null };
 
 export async function findCommitments(text: string): Promise<Commitment[]> {
-  const res = await fetch("/api/ai/commitments", {
+  const res = await fetch(api("/api/ai/commitments"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
