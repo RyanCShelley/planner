@@ -283,7 +283,7 @@ export type Note = {
 
 export type NoteField = { q: string; a: string };
 
-export type NotebookKey = "devotional" | "growth" | "coaching";
+export type NotebookKey = "devotional" | "growth" | "coaching" | "sunday";
 
 export type Notebook = {
   id: string;
@@ -295,6 +295,8 @@ export type Notebook = {
   ai_read: boolean;
   /** Helm looks for commitments in its entries (Coaching). */
   find_commitments: boolean;
+  /** Entries open on a full-screen Pencil page (Sunday, 0054). */
+  ink: boolean;
   sort: number;
   created_at: string;
   updated_at: string;
@@ -400,3 +402,7 @@ export type DayCheckin = {
 export type PlannedTeamwork = {
   id: string; teamwork_task_id: number; block_id: string; name: string; project: string; est_min: number | null; url: string;
 };
+
+/** One handwritten stroke in page units (a page is INK_PAGE_W x INK_PAGE_H). p = [x, y, pressure, x, y, pressure, …]. */
+export type InkStroke = { c: string; w: number; h?: boolean; p: number[] };
+export type InkPage = { strokes: InkStroke[] };

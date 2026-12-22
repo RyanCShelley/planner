@@ -1266,7 +1266,10 @@ begin
   perform public.seed_notebooks_for_me();
   perform public.seed_notebooks_for_me();
   select count(*) into n from public.notebooks;
-  if n <> 3 then raise exception 'expected 3 seeded notebooks, got %', n; end if;
+  if n <> 4 then raise exception 'expected 4 seeded notebooks, got %', n; end if;
+  if not (select ink and ai_read and find_commitments from public.notebooks where key = 'sunday') then
+    raise exception 'Sunday should be an ink notebook Helm reads';
+  end if;
   -- No Recordings notebook since 0052: a recording stays under Other notes.
   if not exists (select 1 from public.notes where title = 'Plaud call' and notebook_id is null) then
     raise exception 'recording was filed into a notebook';
@@ -1294,6 +1297,26 @@ begin
   if n <> 0 then raise exception 'another user can read % notebooks', n; end if;
   select count(*) into n from public.helm_context where kind = 'about';
   if n <> 0 then raise exception 'another user can read About me'; end if;
+end $$;
+reset role;
+
+-- Sunday ink (0054): strokes are private and can only hang off your own note.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+insert into public.notes (id, title) values ('00000000-0000-0000-0000-00000000ee01', 'Sunday ink');
+insert into public.note_ink (note_id, pages) values ('00000000-0000-0000-0000-00000000ee01', '[{"strokes":[]}]');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.note_ink;
+  if n <> 0 then raise exception 'another user can read ink'; end if;
+  insert into public.notes (id, title) values ('00000000-0000-0000-0000-00000000ee02', 'mine');
+  begin
+    insert into public.note_ink (note_id) values ('00000000-0000-0000-0000-00000000ee01');
+    raise exception 'ink attached to someone else''s note';
+  exception when insufficient_privilege or unique_violation then null;
+  end;
 end $$;
 reset role;
 
