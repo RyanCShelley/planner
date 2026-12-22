@@ -46,21 +46,3 @@ export function countLine(tasks: number, events: number | null) {
   const n = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
   return [n(tasks, "task"), ...(events === null ? [] : [n(events, "event")])].join(" · ");
 }
-
-export type TodayArt = { src: string; portrait?: boolean; focus?: string };
-
-/** Open-access art by museum object number, cropped and tinted blue, a new piece each day (Ryan: the men who inspire him, the sea and old ships). */
-export const ART: TodayArt[] = [
-  { src: "/brand/today/ships.jpg", focus: "50% 55%" }, // Van de Velde, ships in a gale: NGA 112264
-  { src: "/brand/today/paul.jpg", portrait: true, focus: "50% 25%" }, // Rembrandt, Paul: NGA 1198
-  { src: "/brand/today/captain.jpg", portrait: true, focus: "50% 20%" }, // Sheffield, sea captain: NGA 50303
-  { src: "/brand/today/galilee.jpg", focus: "50% 45%" }, // Tintoretto circle, Christ at the Sea of Galilee, mirrored: NGA 41637
-  { src: "/brand/today/lee.jpg", portrait: true, focus: "50% 20%" }, // Brady, Robert E. Lee: Met 286582
-  { src: "/brand/today/david.jpg", portrait: true, focus: "50% 15%" }, // Castagno, David: NGA 1145
-  { src: "/brand/today/philosopher.jpg", portrait: true, focus: "50% 25%" }, // Rembrandt, philosopher: NGA 1205
-];
-
-export function artOf(day: string): TodayArt {
-  const [y, m, d] = day.split("-").map(Number);
-  return ART[Math.round(Date.UTC(y, m - 1, d) / 86_400_000) % ART.length];
-}
