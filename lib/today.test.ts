@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ART, artOf } from "./art.ts";
+import { ART, artFor, artOf } from "./art.ts";
 import { countLine, headline, todaysEvents, todayPlan } from "./today.ts";
 import type { Item } from "./types.ts";
 import type { CalendarEvent } from "./integrations.ts";
@@ -32,21 +32,27 @@ test("the headline is his focus, then the first task, then nothing", () => {
   assert.equal(headline(null, []), "");
 });
 
-test("events: only what has a time and isn't declined, in order, once each", () => {
+test("events: only what has a time on that day and isn't declined, in order, once each", () => {
   const e = (title: string, start: string, more: Partial<CalendarEvent> = {}) => ({ id: title + start, title, start, end: start, all_day: false, ...more }) as CalendarEvent;
   const got = todaysEvents([
-    e("Late", "2026-12-22T15:00:00-05:00"), e("Early", "2026-12-22T14:00:00Z"), e("Early", "2026-12-22T09:00:00-05:00"),
+    e("Yesterday", "2026-12-21T16:00:00-05:00", { end: "2026-12-21T17:00:00-05:00" }),
+    e("Late", "2026-12-22T15:00:00-05:00", { end: "2026-12-22T16:00:00-05:00" }),
+    e("Early", "2026-12-22T14:00:00Z", { end: "2026-12-22T15:00:00Z" }),
+    e("Early", "2026-12-22T09:00:00-05:00", { end: "2026-12-22T10:00:00-05:00" }),
+    e("Tomorrow", "2026-12-23T09:00:00-05:00", { end: "2026-12-23T10:00:00-05:00" }),
     e("Home", TUE, { all_day: true }), e("Said no", "2026-12-22T16:00:00Z", { declined: true }),
     e("Trip", "2026-12-21T09:00:00-05:00", { end: "2026-12-23T09:00:00-05:00" }),
-  ]);
+  ], TUE);
   assert.deepEqual(got.map((x) => x.title), ["Early", "Late"]);
 });
 
-test("counts, and a different picture each day", () => {
+test("counts, and a different picture each day and per screen slot", () => {
   assert.equal(countLine(1, 3), "1 task · 3 events");
   assert.equal(countLine(6, null), "6 tasks");
   assert.notEqual(artOf(TUE).name, artOf("2026-12-23").name);
   assert.equal(artOf(TUE).name, artOf(TUE).name);
+  const slots = new Set(["today", "morning", "devotional", "wrap", "review"].map((s) => artFor(TUE, s as "today").name));
+  assert.equal(slots.size, 5);
 });
 
 test("a dated subtask shows by itself, unless its main task is on today too", () => {

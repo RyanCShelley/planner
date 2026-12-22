@@ -99,13 +99,15 @@ def parse_wrap_suggestions(raw: str, *, valid_ids: set[str], min_day: str) -> di
     return out
 
 
-def extract_evening_events(events: list[dict]) -> list[dict]:
-    """Timed, non-declined events starting at or after 17:00 local clock time."""
+def extract_evening_events(events: list[dict], day_iso: str | None = None) -> list[dict]:
+    """Timed, non-declined events on `day_iso` starting at or after 17:00 local clock time."""
     out: list[dict] = []
     for e in events:
         if e.get("all_day") or e.get("declined"):
             continue
         start = str(e.get("start") or "")
+        if day_iso and start[:10] != day_iso:
+            continue
         m = re.search(r"T(\d{2}):(\d{2})", start)
         if not m:
             continue
@@ -263,7 +265,7 @@ def register_wrap_routes(
             user_model = settings_r.json()[0].get("ai_model") if (settings_r.is_success and settings_r.json()) else None
 
         events = load_calendar_fn(token, day_iso)
-        evening = extract_evening_events(events)
+        evening = extract_evening_events(events, day_iso)
         line = fallback_tonight_line(evening)
 
         if evening:

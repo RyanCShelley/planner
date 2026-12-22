@@ -36,23 +36,24 @@ test("E4: days off covers ranges, weekends, and nextWorkday skips both", () => {
   assert.equal(nextWorkday("2026-12-24", list), "2026-12-28");
 });
 
-test("E4: detectHolidayEvent flags holiday/vacation/PTO and ignores normal meetings or declined", () => {
+test("E4: detectHolidayEvent flags holiday/vacation/PTO on that day and ignores tomorrow or declined", () => {
   assert.equal(
     detectHolidayEvent([
-      { title: "Team sync", all_day: false, declined: false },
-      { title: "Christmas Day", all_day: true, declined: true },
-    ]),
+      { title: "Team sync", start: "2026-12-22T10:00:00-05:00", end: "2026-12-22T11:00:00-05:00", all_day: false, declined: false },
+      { title: "Christmas Day", start: "2026-12-22", end: "2026-12-23", all_day: true, declined: true },
+      { title: "Christmas Eve Holiday", start: "2026-12-24", end: "2026-12-25", all_day: true, declined: false },
+    ], "2026-12-22"),
     null,
   );
   const found = detectHolidayEvent([
-    { title: "Weekly sync", all_day: false, declined: false },
-    { title: "Family Vacation", all_day: true, declined: false },
-  ]);
+    { title: "Weekly sync", start: "2026-12-22T10:00:00-05:00", end: "2026-12-22T11:00:00-05:00", all_day: false, declined: false },
+    { title: "Family Vacation", start: "2026-12-22", end: "2026-12-25", all_day: true, declined: false },
+  ], "2026-12-22");
   assert.equal(found?.title, "Family Vacation");
 
   const calHoliday = detectHolidayEvent([
-    { title: "Boxing Day", calendar_name: "Holidays in United States", all_day: true, declined: false },
-  ]);
+    { title: "Boxing Day", calendar_name: "Holidays in United States", start: "2026-12-26", end: "2026-12-27", all_day: true, declined: false },
+  ], "2026-12-26");
   assert.equal(calHoliday?.title, "Boxing Day");
 });
 

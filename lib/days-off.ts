@@ -16,10 +16,24 @@ export function isDayOff(day: string, daysOff: DayOff[]): boolean {
   return !isWeekday(day) || Boolean(isInDaysOff(day, daysOff));
 }
 
-/** Finds a holiday, vacation, or out-of-office event on today's raw calendar (including all-day events). */
-export function detectHolidayEvent(events: Pick<CalendarEvent, "title" | "calendar_name" | "declined" | "all_day">[]): Pick<CalendarEvent, "title" | "calendar_name" | "declined" | "all_day"> | null {
+/** Finds a holiday, vacation, or out-of-office event on `day`'s raw calendar (including all-day events). */
+export function detectHolidayEvent(
+  events: Pick<CalendarEvent, "title" | "calendar_name" | "declined" | "all_day" | "start" | "end">[],
+  day?: string,
+): Pick<CalendarEvent, "title" | "calendar_name" | "declined" | "all_day" | "start" | "end"> | null {
   for (const ev of events) {
     if (ev.declined) continue;
+    if (day && ev.start) {
+      if (ev.all_day) {
+        const s = ev.start.slice(0, 10);
+        const e = (ev.end ?? "").slice(0, 10);
+        // Google Calendar all-day end dates are exclusive (e.g. start=Dec 25, end=Dec 26).
+        const inRange = e && e > s ? s <= day && day < e : s === day;
+        if (!inRange) continue;
+      } else if (ev.start.slice(0, 10) !== day) {
+        continue;
+      }
+    }
     const title = (ev.title ?? "").trim();
     const cal = (ev.calendar_name ?? "").trim();
     if (HOLIDAY_PATTERN.test(title) || (ev.all_day && /holiday/i.test(cal))) {
