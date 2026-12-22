@@ -349,8 +349,11 @@ export async function openTodaysEntry(book: Notebook, today: string, label: stri
   const found = await db().from("notes").select("id").eq("notebook_id", book.id).eq("entry_date", today).limit(1);
   if (found.error) { showError(found.error.message); return null; }
   if (found.data?.[0]) return found.data[0].id as string;
+  const defaultPrompts = book.key === "devotional" && book.prompts.length < 4
+    ? ["What did I just read?", "What stuck out?", "How does this apply to me?", "Prayer"]
+    : book.prompts.map((q) => (book.key === "devotional" && q === "What do I need to change?" ? "How does this apply to me?" : q));
   const { data, error } = await db().from("notes")
-    .insert({ notebook_id: book.id, entry_date: today, title: `${book.name} · ${label}`, body: "", fields: book.prompts.map((q) => ({ q, a: "" })) })
+    .insert({ notebook_id: book.id, entry_date: today, title: `${book.name} · ${label}`, body: "", fields: defaultPrompts.map((q) => ({ q, a: "" })) })
     .select("id").single();
   if (error) showError(error.message);
   changed("notes");

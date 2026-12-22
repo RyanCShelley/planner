@@ -16,6 +16,40 @@ import { htmlLines, stripHtml } from "@/lib/text";
 import type { Note, NoteField, NoteKind, Notebook } from "@/lib/types";
 
 const OTHER = "other";
+const MORNING_DEVOTIONAL_PROMPTS = [
+  "What did I just read?",
+  "What stuck out?",
+  "How does this apply to me?",
+  "Prayer",
+] as const;
+const LEGACY_DEVOTIONAL_PROMPT_3 = "What do I need to change?";
+
+/** Keep Devotional notebook entries aligned with all four Morning ritual prompts, preserving saved answers. */
+function normalizeEntryFields(existing: NoteField[] | null | undefined, book: Notebook | null): NoteField[] {
+  const saved = existing ?? [];
+  if (book?.key !== "devotional") return saved;
+  const byQ = new Map<string, string>();
+  const extras: NoteField[] = [];
+  const coreSet = new Set<string>([...MORNING_DEVOTIONAL_PROMPTS, LEGACY_DEVOTIONAL_PROMPT_3]);
+  for (const f of saved) {
+    if (f.q === LEGACY_DEVOTIONAL_PROMPT_3) {
+      if (!byQ.get("How does this apply to me?")) byQ.set("How does this apply to me?", f.a);
+    } else if (coreSet.has(f.q)) {
+      byQ.set(f.q, f.a);
+    } else if (f.q.trim()) {
+      extras.push(f);
+    }
+  }
+  const basePrompts = book.prompts.length >= MORNING_DEVOTIONAL_PROMPTS.length
+    ? book.prompts.map((p) => (p === LEGACY_DEVOTIONAL_PROMPT_3 ? "How does this apply to me?" : p))
+    : [...MORNING_DEVOTIONAL_PROMPTS];
+  const ordered = basePrompts.map((q) => ({ q, a: byQ.get(q) ?? "" }));
+  const seen = new Set(ordered.map((f) => f.q));
+  for (const extra of extras) {
+    if (!seen.has(extra.q)) ordered.push(extra);
+  }
+  return ordered;
+}
 const shortDate = (iso: string) => {
   const d = new Date(`${iso}T12:00:00`);
   return `${d.toLocaleDateString("en-US", { weekday: "short" })} ${d.getDate()}`;
@@ -276,7 +310,7 @@ function Entry({ note, book, allNotes, onBack }: { note: Note; book: Notebook | 
   const { areas } = useAreas();
   const [title, setTitle] = useState(note.title);
   const [body, setBody] = useState(note.body);
-  const [fields, setFields] = useState<NoteField[]>(note.fields ?? []);
+  const [fields, setFields] = useState<NoteField[]>(() => normalizeEntryFields(note.fields, book));
   const [kind, setKind] = useState<NoteKind>(note.kind);
   const [areaId, setAreaId] = useState(note.area_id ?? "");
   const [status, setStatus] = useState<"saved" | "saving" | null>(null);
