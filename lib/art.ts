@@ -77,7 +77,23 @@ export const ART: TodayArt[] = [
   },
 ];
 
+export type ArtSlot = "today" | "morning" | "devotional" | "wrap" | "review";
+
+const SLOT_OFFSET: Record<ArtSlot, number> = {
+  today: 0,
+  morning: 1,
+  devotional: 2,
+  wrap: 3,
+  review: 4,
+};
+
 export function artOf(day: string): TodayArt {
+  return artFor(day, "today");
+}
+
+/** Distinct rotating classical artwork per screen slot so Morning, Today, Wrap, and Review each feel fresh. */
+export function artFor(day: string, slot: ArtSlot): TodayArt {
   const [y, m, d] = day.split("-").map(Number);
-  return ART[Math.round(Date.UTC(y, m - 1, d) / 86_400_000) % ART.length];
+  const idx = (Math.round(Date.UTC(y, m - 1, d) / 86_400_000) + SLOT_OFFSET[slot]) % ART.length;
+  return ART[(idx + ART.length) % ART.length];
 }

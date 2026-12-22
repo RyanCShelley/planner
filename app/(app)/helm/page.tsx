@@ -43,7 +43,7 @@ function useTodaysCalendar(day: string) {
     const load = () => {
       if (document.visibilityState !== "visible") return;
       fetchCalendarEvents(day, day).then(
-        (r) => live && setState({ connected: r.connected, events: todaysEvents(r.events), rawEvents: r.events }),
+        (r) => live && setState({ connected: r.connected, events: todaysEvents(r.events, day), rawEvents: r.events }),
         () => live && setState((s) => ({ ...s, events: s.events ?? [] })),
       );
     };
@@ -93,8 +93,8 @@ function Today() {
     : "";
 
   const holidayEvent = useMemo(
-    () => (!dayOff && !todayCheckin?.day_off_dismissed ? detectHolidayEvent(calendar.rawEvents) : null),
-    [dayOff, todayCheckin?.day_off_dismissed, calendar.rawEvents],
+    () => (!dayOff && !todayCheckin?.day_off_dismissed ? detectHolidayEvent(calendar.rawEvents, t) : null),
+    [dayOff, todayCheckin?.day_off_dismissed, calendar.rawEvents, t],
   );
 
   // Deep links from notifications: ?morning=1, ?wrap=1, ?review=1, ?close=1.

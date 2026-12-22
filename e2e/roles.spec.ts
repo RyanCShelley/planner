@@ -27,6 +27,7 @@ test("a role gets an icon on its area page, and a task can be given that role", 
   await page.goto("/actions?show=today");
   await rowButton(page, task).click();
   const card = taskPanel(page);
+  await card.getByRole("button", { name: "More actions" }).click();
   await card.getByRole("button", { name: "Role", exact: true }).click();
   await card.getByRole("group", { name: "Role" }).getByRole("button", { name: role }).click();
   const patched = page.waitForResponse((r) => r.url().includes("/rest/v1/items") && r.request().method() === "PATCH");

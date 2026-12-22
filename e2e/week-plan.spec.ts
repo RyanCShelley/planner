@@ -114,6 +114,7 @@ test("plan the week: capture, batch, Teamwork, plan the days and Send to Teamwor
     // The work email goes to Teamwork from its card.
     await pile.getByRole("button", { name: mark }).click();
     const card = page.getByRole("dialog", { name: "Task", exact: true });
+    await card.getByRole("button", { name: "More actions" }).click();
     await card.getByRole("button", { name: "Send to Teamwork" }).click();
     const form = card.getByRole("region", { name: "Send to Teamwork" });
     await form.getByRole("combobox").first().selectOption("1");

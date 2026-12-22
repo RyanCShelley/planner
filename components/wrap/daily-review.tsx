@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Moon, Pencil, Play, RefreshCw, Star, X } from "lucide-react";
 import { PromptSettings } from "@/components/prompt-settings";
+import { artFor } from "@/lib/art";
 import { recordWin } from "@/lib/celebrations";
 import {
   changed,
@@ -54,6 +55,7 @@ export function DailyReview({ open, onClose }: { open: boolean; onClose: () => v
 
 function DailyReviewBody({ onClose }: { onClose: () => void }) {
   const day = today();
+  const art = artFor(day, "review");
   const tomorrow = addDays(day, 1);
 
   const { areas } = useAreas();
@@ -309,10 +311,11 @@ function DailyReviewBody({ onClose }: { onClose: () => void }) {
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/brand/today/paul.jpg"
+              src={`/brand/today/${art.name}.jpg`}
               alt=""
               draggable={false}
-              className="absolute inset-0 -z-20 size-full object-cover object-[72%_25%]"
+              style={{ objectPosition: art.focus }}
+              className="absolute inset-0 -z-20 size-full object-cover"
             />
             <div
               aria-hidden="true"

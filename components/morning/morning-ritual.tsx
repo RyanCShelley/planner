@@ -10,7 +10,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, Heart, Play, RefreshCw, X } from "lucide-react";
 import { HelmCompass } from "@/components/brand/helm-compass";
 import { UpNextList, fallbackUpNextIds } from "@/components/morning/up-next-list";
-import { artOf } from "@/lib/art";
+import { artFor } from "@/lib/art";
 import {
   changed,
   db,
@@ -69,7 +69,8 @@ export function MorningRitual({ open, onClose }: { open: boolean; onClose: () =>
 
 function MorningRitualBody({ onClose }: { onClose: () => void }) {
   const day = today();
-  const art = artOf(day);
+  const art = artFor(day, "morning");
+  const devArt = artFor(day, "devotional");
 
   const { cards, loading: cardsLoading } = useDeckCards();
   const { values, loading: valuesLoading } = useLifeValues();
@@ -751,7 +752,7 @@ function MorningRitualBody({ onClose }: { onClose: () => void }) {
             eyebrow="Take a moment"
             title="Devotional"
             subtitle="Reflect before the day picks up."
-            heroArt="/brand/today/paul.jpg"
+            heroArt={`/brand/today/${devArt.name}.jpg`}
             onClose={onClose}
             onJump={jumpToStep}
             closeBtnRef={closeBtnRef}

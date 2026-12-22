@@ -44,9 +44,10 @@ def test_extract_evening_events_and_fallback_tonight():
         {"title": "Standup", "start": "2026-12-22T09:00:00-05:00", "all_day": False, "declined": False},
         {"title": "Holiday", "start": "2026-12-22", "all_day": True, "declined": False},
         {"title": "Declined dinner", "start": "2026-12-22T18:30:00-05:00", "all_day": False, "declined": True},
+        {"title": "Tomorrow dinner", "start": "2026-12-23T18:00:00-05:00", "all_day": False, "declined": False},
         {"title": "Family dinner", "start": "2026-12-22T18:00:00-05:00", "all_day": False, "declined": False},
     ]
-    evening = extract_evening_events(events)
+    evening = extract_evening_events(events, "2026-12-22")
     assert [e["title"] for e in evening] == ["Family dinner"]
     assert "Family dinner at 6 PM" in fallback_tonight_line(evening)
     assert "No events" in fallback_tonight_line([])
