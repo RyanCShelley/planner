@@ -190,7 +190,7 @@ function Ring({ read, small }: { read: boolean; small?: boolean }) {
 
 /** The full-screen player. */
 export function DeckPlayer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { day, cards, values, checkin, stack, streak, value } = useDeckToday();
+  const { day, cards, values, checkin, stack, streak, value, loading } = useDeckToday();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [finished, setFinished] = useState(false);
@@ -198,12 +198,15 @@ export function DeckPlayer({ open, onClose }: { open: boolean; onClose: () => vo
   const [slides, setSlides] = useState<Slide[]>([]);
   useEffect(() => {
     if (open) {
-      setSlides(stack);
+      setSlides(loading ? [] : stack);
       setIndex(0);
       setFinished(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  useEffect(() => {
+    if (open && !loading && slides.length === 0 && stack.length > 0) setSlides(stack);
+  }, [open, loading, slides.length, stack]);
 
   const slide = slides[index];
   const last = index === slides.length - 1;

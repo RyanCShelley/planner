@@ -91,7 +91,7 @@ export async function attachFile(itemId: string, original: File): Promise<boolea
     showError(error.message);
     return false;
   }
-  changed();
+  changed(["item_attachments", "items"]);
   return true;
 }
 
@@ -100,7 +100,7 @@ export async function removeAttachment(a: Attachment) {
   if (error) return void showError(error.message);
   const res = await db().from("item_attachments").delete().eq("id", a.id);
   if (res.error) showError(res.error.message);
-  changed();
+  changed(["item_attachments", "items"]);
 }
 
 /** Remove a task's files, and its subtasks', from storage before the task is deleted (the rows go with it). */
@@ -116,6 +116,7 @@ export function useAttachments(itemId: string) {
     "item_attachments",
     () => db().from("item_attachments").select("*").eq("item_id", itemId).order("created_at"),
     [itemId],
+    `item_attachments:${itemId}`,
   );
   const [urls, setUrls] = useState<Record<string, string>>({});
   const key = (rows ?? []).map((row) => row.path).join("|");

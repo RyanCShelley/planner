@@ -26,7 +26,11 @@ const client = new pg.Client({
 });
 await client.connect();
 
+const LOCK_KEY = "helm_migrations";
+let locked = false;
 try {
+  await client.query("select pg_advisory_lock(hashtext($1))", [LOCK_KEY]);
+  locked = true;
   await client.query(`create schema if not exists private;
     create table if not exists private.migrations (name text primary key, applied_at timestamptz not null default now())`);
 
@@ -60,5 +64,6 @@ try {
   }
   console.log("migrate: up to date.");
 } finally {
+  if (locked) await client.query("select pg_advisory_unlock(hashtext($1))", [LOCK_KEY]).catch(() => {});
   await client.end();
 }

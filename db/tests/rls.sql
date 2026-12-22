@@ -1446,5 +1446,39 @@ exception when foreign_key_violation then null;
 end $$;
 reset role;
 
+-- 0057: hot-path indexes exist, anon cannot call item helper RPCs, and missing user_settings defaults evening prompt to 16:00.
+do $$
+declare idx text;
+begin
+  foreach idx in array array['items_open_due', 'items_user_project', 'items_open_area', 'items_prev_occurrence', 'item_completions_user_at'] loop
+    if to_regclass('public.' || idx) is null then raise exception 'expected index public.%', idx; end if;
+  end loop;
+end $$;
+set local role anon;
+do $$
+begin
+  perform public.reorder_items(array[]::uuid[]);
+  raise exception 'anon could execute reorder_items';
+exception when insufficient_privilege then null;
+end $$;
+do $$
+begin
+  perform public.merge_items('00000000-0000-0000-0000-000000000001'::uuid, array[]::uuid[], 'x', null);
+  raise exception 'anon could execute merge_items';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+delete from public.user_settings where user_id = '00000000-0000-0000-0000-0000000000a0';
+set local role service_role;
+do $$
+declare p record;
+begin
+  select * into p from public.claim_daily_prompts('2026-12-01 16:05');
+  if p.kind is distinct from 'evening' then
+    raise exception 'expected default 16:00 evening prompt without user_settings row, got %', p.kind;
+  end if;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

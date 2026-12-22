@@ -4,7 +4,7 @@
 // one with its own date also shows on that day by itself. Every list on screen reads the same loaded set.
 
 import { useMemo, useSyncExternalStore } from "react";
-import { CHANGED, db, mutate, showError, useTableRows } from "./data";
+import { db, mutate, showError, subscribeTable, useTableRows } from "./data";
 import { usePendingDeletes } from "./pending-deletes";
 import { notify } from "./task-moves";
 import type { Item } from "./types";
@@ -33,12 +33,7 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   if (!stop) {
     void load();
-    const channel = db().channel("subtasks").on("postgres_changes", { event: "*", schema: "public", table: "items" }, () => void load()).subscribe();
-    window.addEventListener(CHANGED, load);
-    stop = () => {
-      window.removeEventListener(CHANGED, load);
-      void db().removeChannel(channel);
-    };
+    stop = subscribeTable("items", () => void load());
   }
   return () => {
     listeners.delete(listener);
@@ -73,24 +68,24 @@ export function useMainTitles() {
 
 /** One task's subtasks for its card, also when the task is done. */
 export function useSubtasksOf(id: string) {
-  const { rows: mine } = useTableRows<Item>("items", () => db().from("items").select("*").eq("parent_id", id).order("created_at"), [id]);
+  const { rows: mine } = useTableRows<Item>("items", () => db().from("items").select("*").eq("parent_id", id).order("created_at"), [id], `items:subtasks:${id}`);
   const hidden = usePendingDeletes();
   return useMemo(() => (mine ?? []).filter((s) => !hidden.has(s.id)), [mine, hidden]);
 }
 
 export const addSubtask = (mainId: string, title: string) =>
-  mutate(db().from("items").insert({ title: title.trim().slice(0, 500), parent_id: mainId }));
+  mutate(db().from("items").insert({ title: title.trim().slice(0, 500), parent_id: mainId }), "items");
 
 /** Puts a task under another one. Its project, batch, goal and repeat come from the main task, so Undo puts them back. */
 export async function makeSubtask(item: Item, main: Pick<Item, "id" | "title">) {
   const { area_id, work, project_id, goal_id, milestone_id, role_id, batch_id, chunk, repeat, repeat_days, someday } = item;
-  const ok = await mutate(db().from("items").update({ parent_id: main.id }).eq("id", item.id));
+  const ok = await mutate(db().from("items").update({ parent_id: main.id }).eq("id", item.id), "items");
   if (ok) notify({
     message: `Now a subtask of ${main.title}`,
     undo: () => void mutate(db().from("items").update({
       parent_id: null, area_id, work: !!work, project_id, goal_id, milestone_id: milestone_id ?? null, role_id, batch_id: batch_id ?? null,
       chunk: chunk ?? null, repeat, repeat_days, someday: !!someday,
-    }).eq("id", item.id)),
+    }).eq("id", item.id), "items"),
   });
   return ok;
 }
@@ -101,12 +96,12 @@ export async function makeOwnTask(sub: Item) {
   if (error) return showError(error.message), false;
   const { due_date, due_time, due_window, ...home } = main as Pick<Item, "due_date" | "due_time" | "due_window" | "project_id" | "goal_id" | "batch_id">;
   const day = sub.due_date ? {} : { due_date, due_time, due_window };
-  const ok = await mutate(db().from("items").update({ parent_id: null, ...home, ...day }).eq("id", sub.id));
+  const ok = await mutate(db().from("items").update({ parent_id: null, ...home, ...day }).eq("id", sub.id), "items");
   if (ok) notify({
     message: "Now its own task",
     undo: () => void mutate(db().from("items").update({
       parent_id: sub.parent_id, due_date: sub.due_date, due_time: sub.due_time, due_window: sub.due_window ?? null,
-    }).eq("id", sub.id)),
+    }).eq("id", sub.id), "items"),
   });
   return ok;
 }

@@ -57,11 +57,17 @@ test("Today: Teamwork waits to be moved, Remove keeps it, weekends hide it", asy
     await expect(teamwork.getByText(report)).toBeVisible();
     await expect(personal.getByText(bill)).toBeVisible();
     await expect(personal.getByText(sink)).toBeVisible();
-    // Events: all day first, a time beside the rest, and nothing to tick.
-    await expect(calendar.getByRole("listitem")).toHaveText([/All day\s*Office closed/, /\d+:\d\d [AP]M\s*Client call/]);
+    // Meetings and timed events only: nothing that lasts all day, and nothing to tick.
+    await expect(calendar.getByRole("listitem")).toHaveText([/\d+:\d\d [AP]M\s*Client call/]);
     await expect(calendar.getByRole("checkbox")).toHaveCount(0);
-    await expect(page.getByText("4 tasks · 2 events").first()).toBeVisible();
+    await expect(page.getByText("4 tasks · 1 event").first()).toBeVisible();
     await shot(page, info.project.name, "1-weekday");
+    // He can hide the calendar, and it stays hidden.
+    await calendar.getByRole("button", { name: "Hide the calendar" }).click();
+    await expect(calendar.getByRole("listitem")).toHaveCount(0);
+    await page.reload();
+    await calendar.getByRole("button", { name: "Show the calendar" }).click();
+    await expect(calendar.getByText("Client call")).toBeVisible();
 
     // Move: pick the project, its only list is chosen, and it leaves Today.
     const sowId = await id(sow);
