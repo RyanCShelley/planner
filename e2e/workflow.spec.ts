@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openCapture as openQuickCapture } from "./helpers";
 
 // Everyday workflow: the side panel and multi-line capture.
 const uid = (p: string) => `${p} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -7,7 +8,7 @@ const capture = (page: Page) => page.getByRole("dialog", { name: "Quick Capture"
 const taskPanel = (page: Page) => page.getByRole("dialog", { name: "Task", exact: true });
 
 async function openCapture(page: Page) {
-  await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
+  await openQuickCapture(page);
   await expect(capture(page).getByRole("textbox", { name: "Task text" })).toBeVisible();
 }
 

@@ -6,13 +6,13 @@ import { notify } from "./task-moves";
 import type { Item } from "./types";
 
 /**
- * Tasks saved without an area get one from Helm right away (one small AI call); the toast's Change button
- * moves them to another area (or none).
- * Only tasks still without an area are touched, so a choice made in the meantime wins.
+ * Captured tasks are filed by Helm right away (one small AI call): an area for the ones without one, and, with
+ * Teamwork connected, work ones go to Today's Teamwork group. The toast's Change button corrects it in one tap.
+ * Only tasks still without an area get one, so a choice made in the meantime wins.
  */
 export async function fileAreas(ids: string[]): Promise<void> {
   if (!ids.length) return;
-  let suggestions: { id: string; area_id: string; area: string }[] = [];
+  let suggestions: { id: string; area_id?: string; area?: string; work?: boolean }[] = [];
   try {
     const res = await fetch("/api/ai/suggest-areas", {
       method: "POST",
@@ -26,7 +26,8 @@ export async function fileAreas(ids: string[]): Promise<void> {
   }
   const byArea = new Map<string, { name: string; ids: string[] }>();
   for (const s of suggestions) {
-    const group = byArea.get(s.area_id) ?? { name: s.area, ids: [] };
+    if (!s.area_id) continue;
+    const group = byArea.get(s.area_id) ?? { name: s.area ?? "", ids: [] };
     group.ids.push(s.id);
     byArea.set(s.area_id, group);
   }
@@ -36,12 +37,29 @@ export async function fileAreas(ids: string[]): Promise<void> {
     if (error) showError(error.message);
     filed.push(...(data ?? []).map((row: { id: string }) => row.id));
   }
-  if (!filed.length) return;
+  const workIds = suggestions.filter((s) => s.work).map((s) => s.id);
+  if (workIds.length) {
+    const { error } = await db().from("items").update({ work: true }).in("id", workIds);
+    if (error) {
+      showError(error.message);
+      workIds.length = 0;
+    }
+  }
+  if (!filed.length && !workIds.length) return;
   changed();
   const areaNames = [...byArea.values()].filter((g) => g.ids.some((id) => filed.includes(id))).map((g) => g.name);
+  const { data: areas } = await db().from("areas").select("id, name, sort").order("sort");
+  if (workIds.length) {
+    const n = workIds.length;
+    const personal = (patch: Partial<Item> = {}) => () => void mutate(db().from("items").update({ work: false, ...patch }).in("id", workIds));
+    notify({
+      message: n === 1 ? "Helm put it with your Teamwork tasks" : `Helm put ${n} tasks with your Teamwork tasks`,
+      choices: [{ label: "Not work", pick: personal() }, ...(areas ?? []).map((a: { id: string; name: string }) => ({ label: a.name, pick: personal({ area_id: a.id }) }))],
+    });
+    return;
+  }
   const message = filed.length === 1 ? `Helm filed it under ${areaNames[0]}`
     : areaNames.length === 1 ? `Helm filed ${filed.length} tasks under ${areaNames[0]}` : `Helm filed ${filed.length} tasks into areas`;
-  const { data: areas } = await db().from("areas").select("id, name, sort").order("sort");
   const moveTo = (area_id: string | null) => () => void mutate(db().from("items").update({ area_id }).in("id", filed));
   notify({
     message,

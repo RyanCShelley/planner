@@ -30,7 +30,7 @@ export function HelmSmallMark({ variant = "full", className = "h-8 w-auto", titl
   const wheel = mono ? "currentColor" : variant === "reversed" ? "#FFFFFF" : "var(--brand-navy, #0B2436)";
   const sun = mono ? "currentColor" : "var(--brand-sunlight, #F2C744)";
   const back = mono ? "currentColor" : "#5AA7E8";
-  const front = mono ? "currentColor" : "var(--brand-ocean, #2474C6)";
+  const front = mono ? "currentColor" : "var(--brand-ocean, #1765C0)";
   return (
     <svg viewBox="0 0 120 90" className={className} role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true}>
       {title && <title>{title}</title>}
@@ -56,7 +56,7 @@ export function HelmLockup({ variant = "full", className = "h-9" }: { variant?: 
       <HelmMark variant={variant} className="h-full w-auto" />
       <span aria-hidden="true" className="h-[70%] w-px" style={{ background: ink, opacity: 0.35 }} />
       <span aria-hidden="true" className="text-[1.55em] font-bold leading-none tracking-[-0.04em]" style={{ color: ink }}>
-        helm<span style={{ color: "var(--brand-ocean, #2474C6)" }}>.</span>
+        helm<span style={{ color: "var(--brand-ocean, #1765C0)" }}>.</span>
       </span>
     </span>
   );

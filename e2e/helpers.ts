@@ -54,6 +54,13 @@ export async function makeProject(context: BrowserContext, title: string, fields
   return { call, project: created, goal };
 }
 
+/** Quick Capture: the header's button on a Mac; on iPhone the plus in the Ask Helm bar, then Add a task. */
+export async function openCapture(page: Page) {
+  if (page.viewportSize()!.width >= 768) return page.getByRole("button", { name: "Quick Capture", exact: true }).click();
+  await page.getByRole("button", { name: "Add a task or photo" }).click();
+  await page.getByRole("menuitem", { name: "Add a task" }).click();
+}
+
 /** On a project page, open the Break it down step (Result, Parts, Order, Actions). */
 export async function projectStep(page: Page, step: "Result" | "Ideas" | "Sharpen" | "Group & order" | "Schedule") {
   // A fully scheduled project opens on My plan; Edit plan goes back to the steps.

@@ -1,27 +1,28 @@
 @import "tailwindcss";
 
-/* Helm design system v1.0 (HELM-DESIGN.md). Atlantic Navigator palette, light theme.
+/* Helm design system v1.0 (HELM-DESIGN.md). Atlantic Navigator palette, light theme;
+   blue, text and lines follow the new Helm design (Ryan, 2026-12-22).
    Old role names (bg, surface, card, line, text, muted, button, accent) are kept so existing
    classes pick up the new palette; new semantic names follow the design doc. */
 :root {
   color-scheme: light;
   /* Brand */
-  --brand-navy: #0B2436;
-  --brand-ocean: #2474C6;
+  --brand-navy: #102337;
+  --brand-ocean: #1765C0;
   --brand-teal: #009E91;
   --brand-sunlight: #F2C744;
-  --brand-cloud: #F5F7FA;
+  --brand-cloud: #F4F7FB;
   --brand-indigo: #8063BC;
 
   /* Semantic */
   --background: var(--brand-cloud);
   --foreground: var(--brand-navy);
-  --muted-foreground: #526575;
-  --border: #DCE4EB;
+  --muted-foreground: #4D6278;
+  --border: #DAE4EF;
   --primary: var(--brand-ocean);
-  --primary-hover: #1B5FA8;
+  --primary-hover: #114E96;
   --primary-foreground: #FFFFFF;
-  --primary-soft: #EAF2FC;
+  --primary-soft: #E8F0FA;
   --focus-ring: var(--brand-ocean);
   --success: #00786F;
   --success-bg: #E4F5F2;
@@ -29,7 +30,7 @@
   --idea-bg: #FFF6D8;
   --reflection: #6949A1;
   --reflection-bg: #F1ECFA;
-  --info-bg: #EAF2FC;
+  --info-bg: #E8F0FA;
   --danger: #B42332;
   --danger-bg: #FDECEF;
   --radius-control: 8px;
@@ -103,7 +104,7 @@ html,
 body {
   background: var(--bg);
   color: var(--text);
-  /* No rubber-band bounce of the whole app on iPhone (the header and tab bar stay put); lists still scroll. */
+  /* No rubber-band bounce of the whole app on iPhone (the header and Ask Helm bar stay put); lists still scroll. */
   overscroll-behavior-y: none;
 }
 
@@ -128,7 +129,7 @@ body {
 
 /* Desktop side panel (task details, Quick Capture): keep the list beside it visible and usable. */
 @media (min-width: 768px) {
-  body[data-panel="open"] main { padding-right: calc(25rem + 2rem); }
+  body[data-panel="open"] main:not(:has([data-ask-docked])) { padding-right: calc(25rem + 2rem); }
 }
 
 /* Visible focus for keyboard users everywhere */

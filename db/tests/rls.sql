@@ -1348,5 +1348,24 @@ begin
 end $$;
 reset role;
 
+-- Teamwork moves (0055): Helm's own record of what went to Teamwork, private to its owner and never edited.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
+insert into public.teamwork_moves (title, project) values ('Send the SOW', 'Caliber');
+do $$
+begin
+  update public.teamwork_moves set title = 'changed';
+  raise exception 'a move record can be edited';
+exception when insufficient_privilege then null;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b0","role":"authenticated"}', true);
+do $$
+declare n int;
+begin
+  select count(*) into n from public.teamwork_moves;
+  if n <> 0 then raise exception 'another user can read % moves', n; end if;
+end $$;
+reset role;
+
 rollback;
 \echo 'db checks: all passed'

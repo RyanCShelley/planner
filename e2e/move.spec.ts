@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addTaskOnTasksPage } from "./helpers";
+import { addTaskOnTasksPage, openCapture } from "./helpers";
 
 // Moving tasks: drag and drop on a Mac (the Week board's days, Tasks and areas in the sidebar), the row menu as
 // the keyboard alternative, and swipe to schedule or delete on iPhone. Every move and delete offers Undo.
@@ -8,7 +8,7 @@ const noErrors = async (page: Page) => expect(page.getByText("Something went wro
 
 async function addToInbox(page: Page, title: string) {
   await page.goto("/actions?show=nodate");
-  await page.getByRole("button", { name: "Quick Capture", exact: true }).click();
+  await openCapture(page);
   const capture = page.getByRole("dialog", { name: "Quick Capture" });
   await capture.getByRole("textbox", { name: "Task text" }).fill(title);
   await capture.getByRole("button", { name: "Save", exact: true }).click();

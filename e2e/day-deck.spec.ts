@@ -35,6 +35,7 @@ test("Life Plan deck: draft the cards, play the short stack, start the day", asy
 
   // No cards yet: Today offers Set up, which opens the Life Plan's Daily deck tab.
   await page.goto("/helm");
+  await page.getByRole("button", { name: "Morning ritual" }).click();
   const ring = page.getByRole("region", { name: "Your Life Plan" });
   await ring.getByRole("link", { name: "Set up" }).click();
   await expect(page).toHaveURL(/\/areas\?tab=deck/);
@@ -65,6 +66,7 @@ test("Life Plan deck: draft the cards, play the short stack, start the day", asy
 
   // Today: the ring, then the player.
   await page.goto("/helm");
+  await page.getByRole("button", { name: "Morning ritual" }).click();
   await expect(ring.getByText(/cards · about a minute/)).toBeVisible();
   await shot("3-today");
   await ring.getByRole("button", { name: "Play your Life Plan" }).click();

@@ -2,9 +2,9 @@
   "name": "Helm",
   "short_name": "Helm",
   "description": "Set your course.",
-  "start_url": "/actions",
+  "start_url": "/helm",
   "display": "standalone",
-  "background_color": "#F5F7FA",
+  "background_color": "#F4F7FB",
   "theme_color": "#0B2436",
   "icons": [
     {

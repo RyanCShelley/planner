@@ -51,7 +51,7 @@ test("Google Calendar is set up in Settings › Connections, not from the bell",
       user_id, provider: "google_calendar", access_token: "x", scope: "https://www.googleapis.com/auth/calendar.events openid",
     }) })).ok).toBe(true);
 
-    await page.goto("/helm");
+    await page.goto("/projects");
     await page.getByRole("button", { name: "Notifications" }).click();
     await expect(page.getByRole("button", { name: "Enable notifications" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Connect Google Calendar/ })).toHaveCount(0);

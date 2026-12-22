@@ -63,7 +63,7 @@ class FakeRest:
     """rest(token) for the item, and service_rest for the key."""
 
     def __init__(self, items):
-        self.items, self.deleted = items, []
+        self.items, self.deleted, self.moves = items, [], []
 
     def __call__(self, *_a):
         return self
@@ -80,6 +80,11 @@ class FakeRest:
         if path == "/items":
             return FakeResponse(200, self.items)
         raise AssertionError(path)
+
+    def post(self, path, json=None):
+        assert path == "/teamwork_moves"
+        self.moves.append(json)
+        return FakeResponse(201, None)
 
     def delete(self, path, params=None):
         self.deleted.append(params["id"])
@@ -105,7 +110,8 @@ def test_send_makes_the_task_then_removes_it_from_helm(monkeypatch):
 
     monkeypatch.setattr(api.httpx, "post", post)
     monkeypatch.setattr(FakeResponse, "content", b"x", raising=False)
-    r = client.post("/api/teamwork/send", json={"item_id": ITEM, "tasklist_id": "4321"}, headers={"Authorization": "Bearer t"})
+    r = client.post("/api/teamwork/send", json={"item_id": ITEM, "tasklist_id": "4321", "project": "Caliber", "tasklist": "SEO"},
+                    headers={"Authorization": "Bearer t"})
     assert r.status_code == 200, r.text
     assert sent["url"] == f"https://{SITE}/tasklists/4321/tasks.json"
     todo = sent["body"]["todo-item"]
@@ -114,6 +120,9 @@ def test_send_makes_the_task_then_removes_it_from_helm(monkeypatch):
     assert todo["due-date"] == "20261222" and todo["estimated-minutes"] == 30
     assert "Open in Gmail (https://mail.google.com/x)" in todo["description"]
     assert fake.deleted == [f"eq.{ITEM}"]
+    # Helm keeps a record of the move for the wrap.
+    assert fake.moves == [{"title": "Reply to Mark re: Caliber SOW", "project": "Caliber", "tasklist": "SEO",
+                           "url": f"https://{SITE}/app/tasks/9876"}]
     assert r.json()["url"] == f"https://{SITE}/app/tasks/9876"
 
 
@@ -123,7 +132,7 @@ def test_send_keeps_the_task_when_teamwork_refuses(monkeypatch):
     monkeypatch.setattr(FakeResponse, "text", "", raising=False)
     r = client.post("/api/teamwork/send", json={"item_id": ITEM, "tasklist_id": "4321"}, headers={"Authorization": "Bearer t"})
     assert r.status_code == 502 and "Nothing was sent" in r.json()["detail"]
-    assert fake.deleted == []
+    assert fake.deleted == [] and fake.moves == []
 
 
 def test_week_lists_my_tasks_by_project_with_overdue(monkeypatch):

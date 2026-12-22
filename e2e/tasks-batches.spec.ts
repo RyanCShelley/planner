@@ -178,7 +178,7 @@ test("native controls stay light when the OS is in dark mode", async ({ page }, 
   const style = await select.evaluate((el) => { const s = getComputedStyle(el); return [s.colorScheme, s.backgroundColor, s.color]; });
   expect(style[0]).toBe("light");
   expect(style[1]).toBe("rgb(255, 255, 255)");
-  expect(style[2]).toBe("rgb(11, 36, 54)");
+  expect(style[2]).toBe("rgb(16, 35, 55)");
   expect(await page.locator('meta[name="color-scheme"]').getAttribute("content")).toBe("light");
   await shot(page, info.project.name, "5-dark-os");
 });

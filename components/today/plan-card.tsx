@@ -1,0 +1,171 @@
+"use client";
+
+// Today's plan: Teamwork (captured for work, waiting to be moved), Personal and Calendar.
+
+import Link from "next/link";
+import { useId, useRef, useState } from "react";
+import { Plus, X } from "lucide-react";
+import { addTasks } from "@/lib/auto-area";
+import { fmtTime, toHours } from "@/lib/blocks";
+import { completeItem, db, mutate, useBatches, useGoals, useProjects, useTeamworkConnection } from "@/lib/data";
+import type { CalendarEvent } from "@/lib/integrations";
+import { fmtFullDate } from "@/lib/fmt";
+import { notify } from "@/lib/task-moves";
+import { projectIdOf } from "@/lib/tasks-view";
+import type { Item } from "@/lib/types";
+import { SendToTeamwork } from "../send-to-teamwork";
+import { useMobileDialog } from "../use-mobile-dialog";
+
+const pill = "min-h-8 shrink-0 rounded-full px-3 text-xs font-semibold";
+const h3 = "text-[13px] font-bold text-navy";
+
+/** Taken out of the Teamwork group: it stays in Helm as his own task. */
+async function removeFromTeamwork(item: Item, day: string) {
+  const work = (on: boolean) => mutate(db().from("items").update({ work: on }).eq("id", item.id));
+  if (await work(false))
+    notify({ message: item.due_date && item.due_date <= day ? "Moved to Personal" : "Kept in Tasks as your own", undo: () => void work(true) });
+}
+
+function TaskRow({ item, day, onOpen, children }: { item: Item; day: string; onOpen: (i: Item) => void; children?: React.ReactNode }) {
+  const { projects } = useProjects();
+  const { goals } = useGoals();
+  const { batches } = useBatches();
+  const [checked, setChecked] = useState(false);
+  const pid = projectIdOf(item, goals);
+  const tag = projects.find((p) => p.id === pid)?.title ?? batches.find((b) => b.id === item.batch_id)?.name;
+  const late = !!item.due_date && item.due_date < day;
+  const when = late ? `Late · ${fmtFullDate(item.due_date!)}` : item.due_date && item.due_date > day ? fmtFullDate(item.due_date) : item.due_time ? fmtTime(toHours(item.due_time)) : null;
+  async function finish() {
+    setChecked(true);
+    await completeItem(item.id);
+    setChecked(false);
+  }
+  return (
+    <li className="flex min-h-12 items-center gap-1.5 border-b border-line/70 py-1 last:border-0">
+      <button type="button" role="checkbox" aria-checked={checked} aria-label={`Complete ${item.title}`} onClick={() => void finish()} className="-ml-3 grid size-11 shrink-0 place-items-center">
+        <span className={`size-[19px] rounded-full border-[1.5px] ${checked ? "border-primary bg-primary" : "border-line-strong hover:border-primary"}`} />
+      </button>
+      <button type="button" onClick={() => onOpen(item)} className="min-w-0 flex-1 py-1 text-left">
+        <span className="line-clamp-3 break-words text-[13px] font-medium leading-snug text-navy md:text-sm">{item.title}</span>
+        {(tag || when) && (
+          <span className="mt-0.5 flex min-w-0 gap-1.5 text-[11px] text-muted">
+            {when && <span className={`shrink-0 ${late ? "font-semibold text-danger" : ""}`}>{when}</span>}
+            {tag && <span className="truncate rounded-md bg-surface-muted px-1.5">{tag}</span>}
+          </span>
+        )}
+      </button>
+      {children}
+    </li>
+  );
+}
+
+function AddTask({ day }: { day: string }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const text = title.trim();
+    if (!text) return setOpen(false);
+    setTitle("");
+    input.current?.focus();
+    if (!(await addTasks({ title: text, due_date: day }))) setTitle((now) => now || text);
+  }
+  if (!open)
+    return <button type="button" onClick={() => setOpen(true)} className="-ml-1 mt-1 inline-flex min-h-11 items-center gap-1.5 px-1 text-[13px] font-semibold text-primary"><Plus className="size-4" aria-hidden="true" />Add a task</button>;
+  return (
+    <form onSubmit={save} className="mt-2 flex items-center gap-2">
+      <input ref={input} autoFocus value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} aria-label="New task for today" placeholder="Add a task for today"
+        onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
+        className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 text-base text-navy outline-none focus:border-primary md:text-sm" />
+      <button type="submit" disabled={!title.trim()} className="h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-white disabled:opacity-40">Add</button>
+      <button type="button" onClick={() => setOpen(false)} aria-label="Stop adding" className="grid size-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-surface-muted"><X className="size-4" aria-hidden="true" /></button>
+    </form>
+  );
+}
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+/** `events`: null while the calendar loads. */
+export function PlanCard({ day, teamwork, personal, events, connected, counts, onOpen }: {
+  day: string; teamwork: Item[]; personal: Item[]; events: CalendarEvent[] | null; connected: boolean; counts: string; onOpen: (i: Item) => void;
+}) {
+  const [moving, setMoving] = useState<Item | null>(null);
+  return (
+    <section aria-labelledby="today-plan" className="rounded-[18px] border border-line bg-white px-4 pb-3 pt-4 md:px-5">
+      <div className="mb-3 flex items-baseline justify-between gap-3 max-md:sr-only">
+        <h2 id="today-plan" className="text-[17px] font-bold text-navy">Today&apos;s plan</h2>
+        <span className="text-xs text-muted">{counts}</span>
+      </div>
+      {teamwork.length > 0 && (
+        <section aria-labelledby="plan-teamwork" className="mb-3 border-b border-line pb-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 id="plan-teamwork" className={h3}>Teamwork</h3>
+            <span className="text-[11px] text-muted">{teamwork.length} to move</span>
+          </div>
+          <ul>
+            {teamwork.map((i) => (
+              <TaskRow key={i.id} item={i} day={day} onOpen={onOpen}>
+                <button type="button" onClick={() => setMoving(i)} aria-label={`Move ${i.title} to Teamwork`} className={`${pill} bg-primary-soft text-primary hover:bg-[#D8E6F8]`}>Move</button>
+                <button type="button" onClick={() => void removeFromTeamwork(i, day)} aria-label={`Remove ${i.title} from Teamwork`} className={`${pill} -mr-1 border border-line text-muted hover:text-navy`}>Remove</button>
+              </TaskRow>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section aria-labelledby="plan-personal">
+        <h3 id="plan-personal" className={h3}>Personal</h3>
+        {personal.length === 0 ? <p className="py-2 text-[13px] text-muted">Nothing left for today.</p> : (
+          <ul>{personal.map((i) => <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} />)}</ul>
+        )}
+        <AddTask day={day} />
+      </section>
+      <section aria-labelledby="plan-calendar" className="mt-2 border-t border-line pt-3">
+        <h3 id="plan-calendar" className={h3}>Calendar</h3>
+        {events === null ? <p className="py-2 text-[13px] text-muted">Reading your calendar…</p>
+          : !connected ? <p className="py-2 text-[13px] text-muted"><Link href="/settings#connections" className="font-semibold text-primary underline">Connect Google Calendar</Link> to see today&apos;s events.</p>
+          : events.length === 0 ? <p className="py-2 text-[13px] text-muted">No events today.</p> : (
+            <ul className="py-1">
+              {events.map((e) => {
+                const past = !e.all_day && Date.parse(e.end) < Date.now();
+                return (
+                  <li key={e.id} className={`flex min-h-9 items-baseline gap-3 py-1.5 ${past ? "opacity-55" : ""}`}>
+                    <span className="w-[62px] shrink-0 text-xs font-semibold text-primary">{e.all_day ? "All day" : clock(e.start)}</span>
+                    <span className="min-w-0 break-words text-[13px] text-navy">{e.title}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+      </section>
+      <MoveSheet item={moving} onClose={() => setMoving(null)} />
+    </section>
+  );
+}
+
+/** Pick the Teamwork project and task list. */
+function MoveSheet({ item, onClose }: { item: Item | null; onClose: () => void }) {
+  const { settings, loading } = useTeamworkConnection();
+  const id = useId();
+  const { ref, error } = useMobileDialog(!!item, { onClose });
+  if (!item) return null;
+  return (
+    <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] top-auto m-0 max-h-[var(--sheet-height,90dvh)] w-full max-w-none overflow-y-auto rounded-t-3xl bg-white p-0 text-text shadow-2xl backdrop:bg-navy/40 md:inset-0 md:m-auto md:h-fit md:w-[26rem] md:rounded-3xl">
+      <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id={id} className="text-lg font-bold text-navy">Move to Teamwork</h2>
+            <p className="break-words text-sm text-muted">{item.title}</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 -mt-1 grid size-11 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-muted"><X className="size-5" aria-hidden="true" /></button>
+        </div>
+        {error && <p role="alert" className="mb-2 text-sm text-danger">{error}</p>}
+        {item.attachment_count ? <p className="text-sm text-navy">This task has files, and Teamwork wouldn&apos;t get them. Open the task and remove the files first, or add it to Teamwork yourself.</p>
+          : loading ? null
+          : settings ? <SendToTeamwork item={item} onSent={onClose} onCancel={onClose} />
+          : <p className="text-sm text-navy">Teamwork isn&apos;t connected yet. <Link href="/settings#teamwork" className="font-semibold text-primary underline">Connect it in Settings</Link>.</p>}
+      </div>
+    </dialog>
+  );
+}
