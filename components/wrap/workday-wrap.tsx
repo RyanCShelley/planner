@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Calendar, Check, ChevronDown, Pencil, X } from "lucide-react";
 import { HelmCompass } from "@/components/brand/helm-compass";
 import { MoveSheet, removeFromTeamwork } from "@/components/today/plan-card";
+import { artFor } from "@/lib/art";
 import {
   addDayOff,
   completeItem,
@@ -37,6 +38,7 @@ export function WorkdayWrap({ open, onClose }: { open: boolean; onClose: () => v
 
 function WorkdayWrapBody({ onClose }: { onClose: () => void }) {
   const day = today();
+  const art = artFor(day, "wrap");
   const { items } = useItems();
   const { items: doneToday } = useCompletedItems(day);
   const { moves: movedToday } = useTeamworkMoves(day);
@@ -246,10 +248,11 @@ function WorkdayWrapBody({ onClose }: { onClose: () => void }) {
         {/* Full-bleed atmospheric background */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/brand/today/captain.jpg"
+          src={`/brand/today/${art.name}.jpg`}
           alt=""
           draggable={false}
-          className="absolute inset-0 -z-20 size-full object-cover object-[70%_20%]"
+          style={{ objectPosition: art.focus }}
+          className="absolute inset-0 -z-20 size-full object-cover"
         />
         <div
           aria-hidden="true"

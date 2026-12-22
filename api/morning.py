@@ -146,7 +146,11 @@ def register_morning_routes(
             user_model = settings_r.json()[0].get("ai_model") if (settings_r.is_success and settings_r.json()) else None
 
         cal_events = [
-            e for e in load_calendar_fn(token, day_iso) if not e.get("all_day") and not e.get("declined")
+            e
+            for e in load_calendar_fn(token, day_iso)
+            if not e.get("all_day")
+            and not e.get("declined")
+            and str(e.get("start") or "")[:10] == day_iso
         ]
 
         fallback_ids = pick_fallback_up_next(items, day_iso)

@@ -67,8 +67,7 @@ test("attach a photo and a PDF to a task, open, remove, and clean up on delete",
   await expect(card.getByRole("button", { name: "Attach file (1 attached)" })).toBeVisible();
   expect((await call(`items?id=eq.${item.id}&select=attachment_count`))[0].attachment_count).toBe(1);
 
-  // Deleting the task removes its files from storage too.
-  await card.getByRole("button", { name: "More actions" }).click();
+  // Deleting the task directly from the quick Delete button removes its files from storage too.
   await card.getByRole("button", { name: "Delete task" }).click();
   await card.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(card).toBeHidden();

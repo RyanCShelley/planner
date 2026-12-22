@@ -32,13 +32,27 @@ export const headline = (focus: string | null | undefined, personal: Item[]) => 
 
 const DAY_MS = 86_400_000;
 
-/** Meetings and anything else at a set time (Ryan, 2026-12-22): nothing that lasts all day. In time order, the same event on two calendars once. */
-export function todaysEvents(events: CalendarEvent[]) {
+/** Meetings and anything else at a set time on `day` (Ryan, 2026-12-22): nothing all-day, nothing from yesterday/tomorrow. */
+export function todaysEvents(events: CalendarEvent[], day?: string) {
+  let dayStart = -Infinity;
+  let dayEnd = Infinity;
+  if (day) {
+    const [y, m, d] = day.split("-").map(Number);
+    dayStart = new Date(y, m - 1, d).getTime();
+    dayEnd = new Date(y, m - 1, d + 1).getTime();
+  }
   const seen = new Set<string>();
   return events
     .filter((e) => {
-      if (e.all_day || e.declined || Date.parse(e.end) - Date.parse(e.start) >= DAY_MS) return false;
-      const key = `${e.title}|${Date.parse(e.start)}`;
+      const startMs = Date.parse(e.start);
+      const endMs = Date.parse(e.end);
+      if (e.all_day || e.declined || endMs - startMs >= DAY_MS) return false;
+      if (day) {
+        // Keep events that start on `day` or overlap into `day` (never tomorrow's events or events that already ended yesterday).
+        const endsTodayOrLater = Number.isFinite(endMs) && endMs > startMs ? endMs > dayStart : startMs >= dayStart;
+        if (!(startMs < dayEnd && endsTodayOrLater)) return false;
+      }
+      const key = `${e.title}|${startMs}`;
       return !seen.has(key) && !!seen.add(key);
     })
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));

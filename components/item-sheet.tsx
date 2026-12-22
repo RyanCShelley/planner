@@ -180,12 +180,28 @@ function TaskEditor({ item, areas, onGo, onClose }: {
               <CalendarDays className="size-3.5" aria-hidden="true" />{planLabel}
             </ChipButton>
             <ChipButton on={!!d.est_min} active={panel === "duration"} onClick={() => toggle("duration")} label={d.est_min ? `Duration: ${fmtLen(d.est_min)}` : "Duration"}>
-              <Timer className="size-3.5" aria-hidden="true" />{d.est_min ? fmtLen(d.est_min) : "Duration"}
+              <Timer className="size-3.5" aria-hidden="true" />
+              {d.est_min ? <span>{fmtLen(d.est_min)}</span> : <span className="hidden sm:inline">Duration</span>}
             </ChipButton>
             {!isSub && <ChipButton on={d.repeat !== "never"} active={panel === "repeat"} onClick={() => toggle("repeat")} label={d.repeat !== "never" ? `Repeats: ${repeatName}` : "Repeat"}>
               <RepeatIcon className="size-3.5" aria-hidden="true" />{d.repeat !== "never" && <span>{repeatName}</span>}
             </ChipButton>}
           </div>
+          {!d.done_at && !isSub && (picked || picks.length < 3) && (
+            <button
+              type="button"
+              aria-pressed={picked}
+              aria-label={picked ? "Remove from Today's top 3" : "Add to Today's top 3"}
+              title={picked ? "Remove from Today's top 3" : "Pin to Today's top 3"}
+              onClick={async () => {
+                if (picked) return void unpick(d);
+                if (await pickForDay(d, day, picks) && d.due_date !== day) setD((draft) => ({ ...draft, due_date: day, block_id: null }));
+              }}
+              className={`grid size-8 place-items-center rounded-[var(--radius-control)] ${picked ? "bg-primary-soft text-primary" : "text-muted hover:text-navy hover:bg-surface-muted"}`}
+            >
+              <Pin className="size-4" aria-hidden="true" />
+            </button>
+          )}
           <button type="button" aria-pressed={d.must} aria-label="Must do" title="Must do" onClick={() => set("must", !d.must)}
             className={`grid size-8 place-items-center rounded-[var(--radius-control)] ${d.must ? "text-[var(--sun-strong)]" : "text-muted hover:text-navy"} hover:bg-surface-muted`}>
             <Flag className="size-4" fill={d.must ? "currentColor" : "none"} aria-hidden="true" />
@@ -252,6 +268,30 @@ function TaskEditor({ item, areas, onGo, onClose }: {
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
               className="min-w-0 flex-1 resize-none bg-transparent py-1 text-lg font-semibold leading-7 text-navy outline-none focus-visible:outline-none [field-sizing:content]" />
           </div>
+          {!isSub && (
+            <div className="flex flex-wrap items-center gap-1.5 pl-10">
+              <ChipButton on={!!area} active={panel === "area"} onClick={() => toggle("area")} label={area ? `Area: ${area.name}` : "Area"}>
+                {area ? <AreaIcon icon={area.icon} color={area.color} className="size-3.5" /> : <Shapes className="size-3.5" aria-hidden="true" />}
+                <span className="max-w-28 truncate">{area ? area.name : "Area"}</span>
+              </ChipButton>
+              <ChipButton on={!!project} active={panel === "project"} onClick={() => toggle("project")} label={project ? `Project: ${project.title}` : "Project"}>
+                <FolderKanban className="size-3.5" aria-hidden="true" />
+                <span className="max-w-28 truncate">{project ? project.title : "Project"}</span>
+              </ChipButton>
+              {role && (
+                <ChipButton on active={panel === "role"} onClick={() => toggle("role")} label={`Role: ${role.name}`}>
+                  <AreaIcon icon={role.icon} color={area?.color} className="size-3.5" />
+                  <span className="max-w-24 truncate">{role.name}</span>
+                </ChipButton>
+              )}
+              {batch && (
+                <ChipButton on active={panel === "batch"} onClick={() => toggle("batch")} label={`Batch: ${batch.name}`}>
+                  <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: batch.color }} />
+                  <span className="max-w-24 truncate">{batch.name}</span>
+                </ChipButton>
+              )}
+            </div>
+          )}
           <div className="pl-10">
             <GoalSection item={d} areas={areas} />
           </div>
@@ -334,6 +374,21 @@ function TaskEditor({ item, areas, onGo, onClose }: {
           {panel === "more" && (
             <div className={panelBox + " space-y-2"}>
               <div className="flex flex-wrap gap-1.5">
+                {!isSub && areaRoles.length > 0 && (
+                  <button type="button" className={`${chip} ${role ? chipOn : chipOff}`} onClick={() => setPanel("role")}>
+                    <UserRound className="size-3.5" aria-hidden="true" />{role ? `Role: ${role.name}` : "Role"}
+                  </button>
+                )}
+                {!isSub && !project && batches.length > 0 && (
+                  <button type="button" className={`${chip} ${batch ? chipOn : chipOff}`} onClick={() => setPanel("batch")}>
+                    <Layers className="size-3.5" aria-hidden="true" />{batch ? `Batch: ${batch.name}` : "Batch"}
+                  </button>
+                )}
+                {canSend && (
+                  <button type="button" className={`${chip} ${chipOff}`} onClick={() => setPanel("teamwork")}>
+                    <Send className="size-3.5" aria-hidden="true" />Send to Teamwork
+                  </button>
+                )}
                 {!d.done_at && isSub && (
                   <button type="button" disabled={busy} className={`${chip} ${chipOff}`} onClick={() => void run(async () => (await persist()) && makeOwnTask({ ...d, title }))}>
                     <CornerLeftUp className="size-3.5" aria-hidden="true" />Make it its own task</button>
@@ -346,69 +401,46 @@ function TaskEditor({ item, areas, onGo, onClose }: {
                   <button type="button" disabled={busy} className={`${chip} ${chipOff}`}
                     onClick={() => void run(() => convertItemToNote(d.id, title, d.notes, d.area_id))}><NotebookPen className="size-3.5" aria-hidden="true" />Convert to note</button>
                 )}
-                <button type="button" disabled={busy} className={`${chip} ${chipOff} text-danger hover:text-danger`} onClick={() => setConfirmDelete(true)}>
-                  <Trash2 className="size-3.5" aria-hidden="true" />Delete {isSub ? "subtask" : "task"}
-                </button>
               </div>
-              {confirmDelete && (
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span>{subtasks.length ? `Delete this task and its ${subtasks.length === 1 ? "subtask" : `${subtasks.length} subtasks`} permanently?` : `Delete this ${isSub ? "subtask" : "task"} permanently?`}</span>
-                  <button type="button" className={`${chip} ${chipOff}`} onClick={() => setConfirmDelete(false)}>Cancel</button>
-                  <button type="button" disabled={busy} className={`${chip} border-transparent bg-danger text-white`}
-                    onClick={() => void run(async () => { await removeItemFiles(d.id); return mutate(db().from("items").delete().eq("id", d.id)); })}>Delete</button>
-                </div>
-              )}
             </div>
           )}
         </div>
 
         <footer className="shrink-0 border-t border-line bg-surface px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
           {error && <p role="alert" className="mb-2 text-sm text-danger">{error}</p>}
-          <div className="flex items-center gap-1.5">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-              {!isSub && <ChipButton on={!!area} active={panel === "area"} onClick={() => toggle("area")} label={area ? `Area: ${area.name}` : "Area"}>
-                {area ? <AreaIcon icon={area.icon} color={area.color} className="size-3.5" /> : <Shapes className="size-3.5" aria-hidden="true" />}
-                <span className="max-w-28 truncate">{area ? area.name : "Area"}</span>
-              </ChipButton>}
-              {!d.done_at && !isSub && (picked || picks.length < 3) && (
-                <ChipButton on={picked} onClick={async () => {
-                  if (picked) return void unpick(d);
-                  // Picking moves the task to today; the draft follows so Save doesn't move it back.
-                  if (await pickForDay(d, day, picks) && d.due_date !== day) setD((draft) => ({ ...draft, due_date: day, block_id: null }));
-                }} label={picked ? "Remove from Today's top 3" : "Add to Today's top 3"}>
-                  <Pin className="size-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Today&apos;s top 3</span>
-                </ChipButton>
-              )}
-              {!isSub && areaRoles.length > 0 && (
-                <ChipButton on={!!role} active={panel === "role"} onClick={() => toggle("role")} label={role ? `Role: ${role.name}` : "Role"}>
-                  {role ? <AreaIcon icon={role.icon} color={area?.color} className="size-3.5" /> : <UserRound className="size-3.5" aria-hidden="true" />}
-                  <span className="max-w-24 truncate">{role ? role.name : "Role"}</span>
-                </ChipButton>
-              )}
-              {!isSub && !project && batches.length > 0 && (
-                <ChipButton on={!!batch} active={panel === "batch"} onClick={() => toggle("batch")} label={batch ? `Batch: ${batch.name}` : "Batch"}>
-                  {batch ? <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: batch.color }} /> : <Layers className="size-3.5" aria-hidden="true" />}
-                  <span className="max-w-24 truncate">{batch ? batch.name : "Batch"}</span>
-                </ChipButton>
-              )}
-              {!isSub && <ChipButton on={!!project} active={panel === "project"} onClick={() => toggle("project")} label={project ? `Project: ${project.title}` : "Project"}>
-                <FolderKanban className="size-3.5" aria-hidden="true" />
-                {project && <span className="max-w-28 truncate">{project.title}</span>}
-              </ChipButton>}
-              {canSend && (
-                <ChipButton active={panel === "teamwork"} onClick={() => toggle("teamwork")} label="Send to Teamwork">
-                  <Send className="size-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Teamwork</span>
-                </ChipButton>
-              )}
-              <AttachButton count={attachments.length} onFiles={(picked) => void files.add(picked)} className={`${chip} ${attachments.length ? chipOn : chipOff}`} />
-              <ChipButton active={panel === "more"} onClick={() => toggle("more")} label="More actions">
-                <Ellipsis className="size-3.5" aria-hidden="true" />
-              </ChipButton>
+          {confirmDelete ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-0.5 text-sm">
+              <span className="font-medium text-navy">
+                {subtasks.length ? `Delete task and ${subtasks.length === 1 ? "its subtask" : `${subtasks.length} subtasks`}?` : `Delete this ${isSub ? "subtask" : "task"}?`}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button type="button" className={`${chip} ${chipOff}`} onClick={() => setConfirmDelete(false)}>Cancel</button>
+                <button type="button" disabled={busy} className={`${chip} border-transparent bg-danger text-white`}
+                  onClick={() => void run(async () => { await removeItemFiles(d.id); return mutate(db().from("items").delete().eq("id", d.id)); })}>Delete</button>
+              </div>
             </div>
-            <button type="submit" disabled={busy} className="h-8 shrink-0 rounded-[var(--radius-control)] bg-primary px-4 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-50">Save</button>
-          </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={isSub ? "Delete subtask" : "Delete task"}
+                  onClick={() => setConfirmDelete(true)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-2.5 text-xs font-medium text-danger hover:border-danger/40 hover:bg-danger/5"
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                  <span>Delete</span>
+                </button>
+                <AttachButton count={attachments.length} onFiles={(picked) => void files.add(picked)} className={`${chip} ${attachments.length ? chipOn : chipOff}`} />
+                <ChipButton active={panel === "more"} onClick={() => toggle("more")} label="More actions">
+                  <Ellipsis className="size-3.5" aria-hidden="true" />
+                  <span>More</span>
+                </ChipButton>
+              </div>
+              <button type="submit" disabled={busy} className="h-9 shrink-0 rounded-full bg-primary px-5 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-50">Save</button>
+            </div>
+          )}
         </footer>
       </form>
     </dialog>
