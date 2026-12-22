@@ -1,22 +1,24 @@
-# Planner
+# Helm
 
-A personal planner that turns goals into actions. Replaces Akiflow.
-Plan: https://claude.ai/artifact/YaaPdyPR86EHUbw6YGGAFt
+A calm, AI-powered personal planner and daily companion for Mac, iPad, and iPhone.
 
 | Part | Where |
 |---|---|
-| UI (Next.js, React, TypeScript, Tailwind, PWA) | `app/`, `components/`, `lib/` |
-| API (Python FastAPI, Vercel Python function) | `api/index.py` |
-| Database (Supabase Postgres, row-level security) | `db/migrations/` (applied by `scripts/migrate.mjs`) |
-| Tests | `tests/` (API), `db/tests/` (database), `e2e/` (browser) |
+| UI (Next.js 16, React 19, TypeScript, Tailwind 4, PWA) | `app/`, `components/`, `lib/` |
+| API (Python FastAPI, Vercel Python function) | `api/index.py`, `api/chat.py`, `api/morning.py`, `api/wrap.py`, `api/discuss.py`, `api/llm.py` |
+| Database (Supabase Postgres, row-level security) | `db/migrations/` (`0001`–`0061`, applied by `scripts/migrate.mjs`) |
+| Tests | `lib/*.test.ts` (unit), `tests/` (API), `db/tests/` (database & RLS), `e2e/` (Playwright) |
 
-## One-time setup
+## Core screens
 
-1. **Vercel:** Add New > Project > import this repo. Framework: Next.js. Defaults are fine.
-2. **Supabase:** in the Vercel project, Storage > Marketplace > Supabase > connect to this project (US East). The `NEXT_PUBLIC_SUPABASE_*` variables are added for you. Also add `SUPABASE_URL` with the same value as `NEXT_PUBLIC_SUPABASE_URL`.
-3. **Schema:** nothing to do. Every production deploy runs `scripts/migrate.mjs`, which applies any new file in `db/migrations/` once, using `POSTGRES_URL_NON_POOLING` (added by the Supabase integration). The deploy fails if it can't.
-4. **Google sign-in:** Supabase > Authentication > Providers > Google. Create an OAuth client in Google Cloud (Web application) and use the callback URL Supabase shows. Then in Supabase > Authentication > URL Configuration set Site URL to the Vercel URL and add `<vercel-url>/auth/callback` and `http://localhost:3000/auth/callback` to Redirect URLs.
-5. Redeploy. Sign in with Google; your five areas appear on the Actions page.
+- **Today (`/helm`):** Daily focus hero card with rotating classical art & Daily brief, `Open story`, Disciplines row, Today's plan (shorter timed calendar + Teamwork group + personal tasks), Morning ritual, Workday wrap (4 PM weekdays), Daily review (9 PM every day), Days off, and docked Ask Helm.
+- **Ask Helm:** Saved daily chat with immediate single-task edits + Undo, server-backed Approval cards for deletes / bulk edits / `Replan my day`, voice capture with Review + Show original, and AI model picker in Settings.
+- **Events (`/events`):** View-only 14-day upcoming Google Calendar grouped by day, including all-day events.
+- **Tasks (`/actions`):** Grouped by area (or batch/project), one tag per task, subtasks with their own dates, and streamlined Task sheet.
+- **Discuss (`/discuss`):** Saved per-topic conversations with Helm, optionally linked to a project.
+- **Projects (`/projects`, `/projects/[id]`):** Two-tab workspace (**Ideas & batches** + **Timeline**) with Goal + By when box, Idea dump, Suggested batches, Visual timeline Gantt, and Ready to add scheduling.
+- **Life Plan (`/areas`):** Ultimate Purpose hero, Life areas grid with Financial vision and Personal development cards, plus `Edit life plan` (Daily deck, Mission & Resolutions, Financial Focus, Focus Areas & Roles).
+- **Notebooks (`/notebooks`), Weekly review (`/review`), Disciplines (`/disciplines`), Celebrate (`/celebrate`), Settings (`/settings`):** Unified reflection and connection surfaces.
 
 ## Local development
 
@@ -25,80 +27,32 @@ npm install
 pip install -r requirements.txt uvicorn pytest
 vercel env pull .env.local   # or copy .env.example and fill it in
 npm run dev                  # Next.js on :3000, FastAPI on :8000 (proxied at /api)
-python3 -m pytest tests      # API tests
 ```
 
 ## Tests
 
-Every pull request runs `.github/workflows/ci.yml`: type check, API tests, a local Supabase with the
-migrations applied exactly as production applies them, database checks (grants, seeded areas,
-row-level security), and browser tests of the daily flows at Mac and iPhone widths.
+Every pull request runs `.github/workflows/ci.yml`: TypeScript lint, JS unit tests, Python API tests, a local Supabase with `db/migrations/` applied by `scripts/migrate.mjs`, database RLS checks (`db/tests/rls.sql`), Next.js production build, and Playwright E2E tests at Mac (`1440×900`) and iPhone (`390×844`) widths.
 
 ```bash
-python3 -m pytest tests                                  # API
-DATABASE_URL=postgres://... scripts/test-db.sh --shim    # database, on plain Postgres
-npx playwright test                                      # browser; needs a local Supabase (see ci.yml)
+npm run lint
+npm run test:unit
+python3 -m pytest tests
+DATABASE_URL=postgres://... scripts/test-db.sh --shim
+npx playwright test
 ```
 
-### Scheduled reminders
+## Scheduled reminders & secrets
 
-A task with a time can send a Web Push notification to registered devices while
-the task is open. Times use the planner's America/New_York timezone. On iPhone,
-open Helm from your Home Screen and enable notifications under Sync & Alerts.
+- **Reminders & crons:** Supabase `pg_cron` calls `/api/push/reminders` every minute with `CRON_SECRET` (`vault.create_secret('<CRON_SECRET>', 'helm_cron_secret')`), firing task reminders, weekday Morning ritual (`07:30`), weekday Workday wrap (`16:00`), daily evening Daily review (`21:00`, skips Morning/Wrap on weekends and configured `days_off`), and Sunday needs check-ins.
+- **Server-only secrets:** Google Calendar tokens (`save_google_tokens()`), Teamwork API key (`work_brief_settings.api_key`), and SHA-256 hashed Apple Shortcut capture tokens (`capture_tokens`) are never readable by the browser.
+- **Sign-in allowlist:** Sign-up is invite-only via `private.signup_allowlist` and `HELM_ALLOWED_EMAILS`.
+- **Health check:** `/api/health` is public and returns `{"ok": true}`.
 
-For production, set `SUPABASE_SERVICE_ROLE_KEY` and a generated `CRON_SECRET` as
-server-only environment variables in Vercel, alongside the existing VAPID keys.
-Supabase pg_cron (migration 0019) calls `/api/push/reminders` every minute with
-`CRON_SECRET` as a Bearer token. Store the same value in Supabase Vault once:
+## Claude (Helm MCP)
 
-```sql
-select vault.create_secret('<CRON_SECRET>', 'helm_cron_secret');
-```
+Claude connects to Helm over a remote stateless MCP server at `/api/mcp` via Supabase Auth OAuth 2.1 (`Settings → Connections`). Every tool runs under row-level security with Ryan's user token, covering tasks, subtasks, projects, goals, notes, saved daily chats, Discuss topics, daily/weekly reviews, and days off.
 
-The same secret drives the Teamwork work brief (migration 0039): pg_cron calls `/api/cron/work-brief` at
-10:30 and 11:30 UTC on weekdays, and the API acts only on the run that is 6 AM in New York, so the brief
-arrives at 6:30 AM ET all year, Monday to Friday. People who switched the brief off are skipped.
-
-Until that secret exists the jobs do nothing. Check runs with
-`select * from cron.job_run_details order by start_time desc limit 5;`.
-
-### Secrets and server-only data
-
-- Google Calendar tokens are write-only from the browser (migration 0032). The sign-in callback saves them
-  through `save_google_tokens()`; only the API reads them, with `SUPABASE_SERVICE_ROLE_KEY`. That key must be
-  set in Vercel for **Production and Preview**, or the calendar answers 503.
-- Personal capture tokens (`public.capture_tokens`) store only a SHA-256 hash. The API resolves a token with
-  `capture_token_user()`; the browser can list and revoke tokens but never read a hash.
-- The Teamwork API key for the work brief (`work_brief_settings.api_key`, migration 0039) is server-only too:
-  the browser sees the site and the on/off switch, can disconnect, and never reads the key. Helm only reads Teamwork.
-- AI routes have a loop guard of 30 calls per person per minute (`ai_call_allowed()`). It is not a spending cap.
-- Python packages: edit `requirements.in`, then regenerate the pinned `requirements.txt` with
-  `uv pip compile requirements.in -o requirements.txt --python-version 3.12`. Dependabot opens weekly bumps.
-- `/api/health` is public and returns only `{"ok": true}`.
-
-### Who can sign in
-
-Sign-up is invite only. A database trigger (migration 0018) refuses any new account
-whose email isn't in `private.signup_allowlist`; existing accounts are unaffected.
-Add someone in the Supabase SQL editor:
-
-```sql
-insert into private.signup_allowlist (entry) values ('name@example.com');  -- or '@example.com' for a domain
-```
-
-The API also accepts only the emails in `HELM_ALLOWED_EMAILS` (comma-separated, same
-format) when that Vercel variable is set. For local E2E runs, allow `@test.local`.
-
-### Claude (Helm MCP)
-
-Claude reads and changes Helm through a remote MCP server at `/api/mcp` (Settings → Claude has the steps).
-Claude signs in with Supabase Auth's OAuth 2.1 server, so its token is an ordinary Supabase token for the
-user and every tool runs under row-level security. One-time setup in the Supabase dashboard:
-
-1. **Authentication → OAuth Server**: turn it on, set the authorization path to `/oauth/consent`, and turn on
-   **Allow dynamic client registration** (Claude registers itself).
-2. **Authentication → URL Configuration**: the Site URL must be the production Helm URL, because the consent
-   page is Site URL + `/oauth/consent`.
-
-Connected apps are listed, and can be disconnected, in Settings → Claude. Locally, run
-`python3 scripts/enable-oauth-server.py supabase` before `supabase start`.
+One-time Supabase dashboard setup:
+1. **Authentication → OAuth Server:** enable OAuth Server, set authorization path to `/oauth/consent`, and enable **Allow dynamic client registration**.
+2. **Authentication → URL Configuration:** set Site URL to the production Helm URL.
+3. Locally, run `python3 scripts/enable-oauth-server.py supabase` before `supabase start`.

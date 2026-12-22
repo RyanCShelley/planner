@@ -119,19 +119,19 @@ function Notebooks() {
     <div className="-mx-4 -mt-4 flex flex-col bg-white md:-m-8 lg:grid lg:min-h-[calc(100dvh-56px)] lg:grid-cols-[230px_300px_1fr]">
       {/* Notebooks */}
       <nav aria-label="Notebooks" className={`${detail ? "hidden" : "block"} border-line bg-white px-4 pt-4 lg:block lg:border-r lg:px-3`}>
-        <h1 className="text-[26px] font-bold tracking-[-0.8px] text-navy lg:px-2 lg:text-[22px] lg:font-semibold">Notebooks</h1>
-        <ul className="mt-3 flex gap-1.5 overflow-x-auto pb-2 lg:flex-col lg:gap-0.5 lg:overflow-visible">
+        <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] text-navy lg:px-2 lg:text-[22px]">Notebooks</h1>
+        <ul className="mt-3 flex gap-1.5 overflow-x-auto pb-2 lg:flex-col lg:gap-1 lg:overflow-visible">
           {books.map((b) => (
             <li key={b.id} className="shrink-0">
               <button type="button" onClick={() => pick(b.id)} aria-current={current === b.id ? "page" : undefined}
-                className={`flex min-h-10 w-full items-center gap-2 whitespace-nowrap rounded-lg px-3 text-left text-sm font-semibold ${current === b.id ? "bg-primary-soft text-primary" : b.id === OTHER ? "text-muted hover:bg-surface-muted" : "text-navy hover:bg-surface-muted"} max-lg:border max-lg:border-line`}>
+                className={`flex min-h-10 w-full items-center gap-2 whitespace-nowrap rounded-xl px-3 text-left text-sm font-semibold transition ${current === b.id ? "bg-[#D8EAFC] text-primary" : b.id === OTHER ? "text-muted hover:bg-bg" : "text-navy hover:bg-bg"} max-lg:border max-lg:border-line`}>
                 <span aria-hidden="true">{b.icon}</span>{b.name}
                 <span className="ml-auto pl-2 text-xs font-medium text-muted">{counts.get(b.id) ?? 0}</span>
               </button>
             </li>
           ))}
           <li className="shrink-0">
-            <button type="button" onClick={() => void newNotebook()} className="flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-semibold text-primary hover:bg-primary-soft">
+            <button type="button" onClick={() => void newNotebook()} className="flex min-h-10 items-center gap-2 whitespace-nowrap rounded-xl px-3 text-sm font-semibold text-primary hover:bg-primary-soft">
               ＋ New notebook
             </button>
           </li>
@@ -140,24 +140,24 @@ function Notebooks() {
       </nav>
 
       {/* Entries */}
-      <section aria-label={`${title} entries`} className={`${detail ? "hidden" : "flex"} flex-col border-line bg-surface lg:flex lg:border-r`}>
+      <section aria-label={`${title} entries`} className={`${detail ? "hidden" : "flex"} flex-col border-line bg-bg/60 lg:flex lg:border-r`}>
         <header className="space-y-2 px-4 pb-2 pt-4 lg:px-3">
           <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-navy">{title}</h2>
             {book && current !== OTHER && (
-              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${book.ai_read ? "bg-success-bg text-success" : "bg-surface-muted text-muted"}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${book.ai_read ? "bg-success-bg text-success" : "bg-surface-muted text-muted"}`}>
                 {book.ai_read ? "Helm reads" : "Private"}
               </span>
             )}
             {book && current !== OTHER && (
               <button type="button" onClick={() => setSettings((s) => !s)} aria-label={`${book.name} settings`} aria-expanded={settings}
-                className="ml-auto grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-muted"><Settings2 className="size-4" aria-hidden="true" /></button>
+                className="ml-auto grid size-8 place-items-center rounded-full text-muted hover:bg-white"><Settings2 className="size-4" aria-hidden="true" /></button>
             )}
           </div>
           {settings && book && <NotebookSettings key={book.id} book={book} onDeleted={() => pick(notebooks[0]?.id ?? OTHER)} />}
           <div className="flex gap-2">
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${title}`} aria-label={`Search ${title}`}
-              className="min-h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-primary" />
+              className="min-h-10 min-w-0 flex-1 rounded-full border border-line bg-white px-3.5 text-sm outline-none focus:border-primary" />
             {inkBook ? (
               <button type="button" onClick={() => void writeToday()} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3 text-sm font-semibold text-white hover:bg-primary-hover">
                 <PenLine className="size-4" aria-hidden="true" />Today&apos;s page
