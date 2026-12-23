@@ -354,7 +354,7 @@ function DailyReviewBody({ onClose }: { onClose: () => void }) {
                           const n = Number(e.target.value);
                           if (n >= 1 && n <= 5) setAreaRating(area.id, n);
                         }}
-                        className="w-full appearance-none bg-transparent pr-5 text-[16px] font-bold text-primary outline-none"
+                        className="w-full appearance-none rounded bg-transparent pr-5 text-[16px] font-bold text-primary outline-none focus-visible:ring-1 focus-visible:ring-primary"
                       >
                         <option value="">–/5</option>
                         {[5, 4, 3, 2, 1].map((n) => (

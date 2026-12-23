@@ -116,6 +116,7 @@ test("capture a due time and edit it from Today", async ({ page }) => {
   await page.goto("/actions?show=nodate");
   await openCapture(page);
   await page.getByPlaceholder(/Capture anything/).fill(title);
+  await page.getByRole("button", { name: /^More options/ }).click();
   await page.getByRole("textbox", { name: "Notes and links" }).fill("Bring the notes");
   await page.getByRole("button", { name: /^Pick a day|^Today at/ }).click();
   await page.getByLabel("Time", { exact: true }).fill("14:15");
