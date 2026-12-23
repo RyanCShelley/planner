@@ -78,8 +78,14 @@ export async function addTaskOnTasksPage(page: Page, title: string) {
   await expect(dialog).toHaveCount(0);
 }
 
-/** Tasks page: the count pill ("6 tasks") opens what shows, how it's grouped, the Week board, Completed and batches. */
+/** Tasks page: switch to a smart filter tile, list, Week board, or Completed (navigates back to Lists on iPhone first if needed). */
 export async function tasksOption(page: Page, name: string | RegExp) {
-  await page.getByRole("button", { name: /Change what shows$/ }).click();
-  await page.getByRole("dialog", { name: "What to show" }).getByRole("button", { name, exact: typeof name === "string" }).click();
+  const listsBack = page.getByRole("button", { name: "Lists", exact: true });
+  const target = typeof name === "string"
+    ? page.getByRole("button", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s+\\d+)?$`) })
+    : page.getByRole("button", { name });
+  if (!(await target.first().isVisible()) && (await listsBack.isVisible())) {
+    await listsBack.click();
+  }
+  await target.first().click();
 }

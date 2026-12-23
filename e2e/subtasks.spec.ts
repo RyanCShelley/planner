@@ -19,7 +19,7 @@ test("add subtasks on Tasks, tick one, then finish the task and undo it", async 
   const subs = () => call<Row>(`items?parent_id=eq.${made.id}&select=id,title,due_date,done_at,area_id&order=created_at`);
 
   await page.goto("/actions?show=today");
-  const before = await page.getByRole("button", { name: /Change what shows$/ }).textContent();
+  const before = await page.getByTestId("tasks-count").textContent();
   await taskRow(page, main).getByRole("button", { name: `Move ${main}` }).click();
   await page.getByRole("menuitem", { name: "Add a subtask" }).click();
   const box = page.getByRole("textbox", { name: `New subtask of ${main}` });
@@ -33,7 +33,7 @@ test("add subtasks on Tasks, tick one, then finish the task and undo it", async 
   await expect(list.getByText(two, { exact: true })).toBeVisible();
   // Filed with the main task, undated, and not counted as tasks of their own.
   expect((await subs()).map((s) => [s.title, s.due_date, s.area_id])).toEqual([[one, null, family.id], [two, null, family.id]]);
-  await expect(page.getByRole("button", { name: /Change what shows$/ })).toHaveText(before!);
+  await expect(page.getByTestId("tasks-count")).toHaveText(before!);
   await expect(page.locator("[data-task-row]").filter({ hasText: one })).toHaveCount(1);
 
   await list.getByRole("checkbox", { name: `Mark ${one} complete` }).click();

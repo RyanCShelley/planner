@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { addTasks } from "@/lib/auto-area";
 import { fmtTime, toHours } from "@/lib/blocks";
 import { completeItem, db, mutate, useBatches, useGoals, useProjects, useTeamworkConnection } from "@/lib/data";
@@ -105,11 +105,14 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
   day: string; teamwork: Item[]; personal: Item[]; events: CalendarEvent[] | null; connected: boolean; counts: string; onOpen: (i: Item) => void;
 }) {
   const [moving, setMoving] = useState<Item | null>(null);
+  const [showLate, setShowLate] = useState(false);
   const subtasks = useSubtasks();
   const mainTitles = useMainTitles();
   const { projects } = useProjects();
   const { goals } = useGoals();
   const { batches } = useBatches();
+  const lateTasks = personal.filter((i) => Boolean(i.due_date) && i.due_date! < day);
+  const dueToday = personal.filter((i) => !i.due_date || i.due_date >= day);
   // Kept on this device, so a hidden calendar stays hidden tomorrow.
   const [calendarOpen, setCalendarOpen] = useState(() => typeof window === "undefined" || window.localStorage.getItem(CALENDAR_HIDDEN) !== "1");
   const foldCalendar = (open: boolean) => {
@@ -145,9 +148,36 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
         </section>
       )}
       <section aria-labelledby="plan-personal">
-        <h3 id="plan-personal" className={h3}>Personal</h3>
-        {personal.length === 0 ? <p className="py-2 text-[13px] text-muted">Nothing left for today.</p> : (
-          <ul>{personal.map((i) => <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} subtasks={subtasks.get(i.id)} tag={tagOf(i)} />)}</ul>
+        <div className="flex items-center justify-between gap-2">
+          <h3 id="plan-personal" className={h3}>Personal</h3>
+          {lateTasks.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowLate((v) => !v)}
+              aria-expanded={showLate}
+              className="inline-flex h-7 items-center gap-1 rounded-full bg-danger/10 px-2.5 text-xs font-semibold text-danger hover:bg-danger/15"
+            >
+              {showLate ? <ChevronDown className="size-3.5" aria-hidden="true" /> : <ChevronRight className="size-3.5" aria-hidden="true" />}
+              Late ({lateTasks.length})
+            </button>
+          )}
+        </div>
+        {dueToday.length === 0 && lateTasks.length === 0 ? (
+          <p className="py-2 text-[13px] text-muted">Nothing left for today.</p>
+        ) : (
+          <>
+            {dueToday.length > 0 ? (
+              <ul>{dueToday.map((i) => <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} subtasks={subtasks.get(i.id)} tag={tagOf(i)} />)}</ul>
+            ) : (
+              <p className="py-2 text-[13px] text-muted">Nothing due today. {lateTasks.length} overdue tucked above.</p>
+            )}
+            {showLate && lateTasks.length > 0 && (
+              <div className="mt-1 rounded-xl border border-danger/20 bg-danger/[0.03] px-3 py-1">
+                <p className="pt-1 text-[10px] font-bold uppercase tracking-[0.08em] text-danger">Overdue</p>
+                <ul>{lateTasks.map((i) => <TaskRow key={i.id} item={i} day={day} onOpen={onOpen} subtasks={subtasks.get(i.id)} tag={tagOf(i)} />)}</ul>
+              </div>
+            )}
+          </>
         )}
         <AddTask day={day} />
       </section>

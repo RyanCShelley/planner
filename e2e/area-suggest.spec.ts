@@ -48,7 +48,7 @@ test("a task saved without an area is filed by Helm, and Change moves it", async
   await picker.getByRole("button", { name: "Fortitude" }).click();
   await expect(picker).toHaveCount(0);
   await expect.poll(async () => (await call<Row>(`items?id=eq.${saved.id}&select=id,area_id`))[0].area_id).toBe(fortitude.id);
-  await expect(page.getByRole("region", { name: "Fortitude", exact: true }).getByRole("button", { name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
   await noErrors(page);
 });
 

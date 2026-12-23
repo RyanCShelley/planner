@@ -156,6 +156,109 @@ export function groupByHome(items: Item[], c: { goals: GoalLink[]; projects: Pro
     (a.kind === "batch" ? batchRank(a) - batchRank(b) : a.name.localeCompare(b.name)));
 }
 
+export type SmartFilter = "today" | "scheduled" | "all" | "flagged" | "urgent" | "recurring";
+
+export type TaskSelection =
+  | { kind: "smart"; filter: SmartFilter }
+  | { kind: "inbox" }
+  | { kind: "nodate" }
+  | { kind: "teamwork" }
+  | { kind: "unbatched" }
+  | { kind: "batch"; id: string }
+  | { kind: "project"; id: string }
+  | { kind: "week" }
+  | { kind: "completed" };
+
+/** Whether a listed task matches one of the six Apple Reminders–style smart filters. */
+export function matchesSmartFilter(i: Item, filter: SmartFilter, today: string): boolean {
+  switch (filter) {
+    case "today":
+      return Boolean(i.due_date) && i.due_date! <= today;
+    case "scheduled":
+      return Boolean(i.due_date);
+    case "all":
+      return true;
+    case "flagged":
+      return Boolean(i.must) || i.picked_for === today;
+    case "urgent":
+      return (Boolean(i.due_date) && i.due_date! < today) || i.priority === 1;
+    case "recurring":
+      return Boolean(i.repeat) && i.repeat !== "never";
+  }
+}
+
+/** Counts for the 6 smart filter tiles (subtasks nested under listed parents aren't double-counted). */
+export function smartCounts(items: Item[], today: string): Record<SmartFilter, number> {
+  const listed = items.filter(isListed);
+  const count = (f: SmartFilter) => withoutNested(listed.filter((i) => matchesSmartFilter(i, f, today))).length;
+  return {
+    today: count("today"),
+    scheduled: count("scheduled"),
+    all: count("all"),
+    flagged: count("flagged"),
+    urgent: count("urgent"),
+    recurring: count("recurring"),
+  };
+}
+
+/** Map a ?show= / ?view= query string to a Reminders selection (returns null when unset). */
+export function selectionFromParams(show: string | null, view: string | null): TaskSelection | null {
+  if (view === "week") return { kind: "week" };
+  switch (show) {
+    case "today": return { kind: "smart", filter: "today" };
+    case "overdue":
+    case "urgent": return { kind: "smart", filter: "urgent" };
+    case "scheduled":
+    case "tomorrow":
+    case "week":
+    case "next7": return { kind: "smart", filter: "scheduled" };
+    case "flagged": return { kind: "smart", filter: "flagged" };
+    case "recurring": return { kind: "smart", filter: "recurring" };
+    case "all": return { kind: "smart", filter: "all" };
+    case "nodate": return { kind: "nodate" };
+    case "inbox": return { kind: "inbox" };
+    case "teamwork": return { kind: "teamwork" };
+    case "unbatched": return { kind: "unbatched" };
+    case "completed": return { kind: "completed" };
+    default: return null;
+  }
+}
+
+/** Open tasks matching a single Reminders smart filter or list, sorted soonest first. */
+export function tasksForSelection(
+  items: Item[],
+  sel: TaskSelection,
+  today: string,
+  q: string,
+  ctx: { goals: GoalLink[]; projects: Pick<Project, "id">[]; batches: Pick<Batchish, "id">[] },
+): Item[] {
+  const query = q.trim().toLowerCase();
+  const listed = items.filter((i) => isListed(i) && (!query || i.title.toLowerCase().includes(query)));
+
+  const matched = listed.filter((i) => {
+    switch (sel.kind) {
+      case "smart":
+        return matchesSmartFilter(i, sel.filter, today);
+      case "nodate":
+        return !i.due_date;
+      case "inbox":
+        return !i.due_date && !i.work && homeOf(i, ctx.goals, ctx.projects, ctx.batches) === "unbatched";
+      case "teamwork":
+        return Boolean(i.work) && !i.parent_id;
+      case "unbatched":
+        return !i.parent_id && homeOf(i, ctx.goals, ctx.projects, ctx.batches) === "unbatched";
+      case "batch":
+        return homeOf(i, ctx.goals, ctx.projects, ctx.batches) === `b:${sel.id}`;
+      case "project":
+        return homeOf(i, ctx.goals, ctx.projects, ctx.batches) === `p:${sel.id}`;
+      default:
+        return false;
+    }
+  });
+
+  return withoutNested(matched).sort(byDue);
+}
+
 /**
  * A light, local hint while typing a new task: the batch whose tasks share the most words with it.
  * No AI call; it learns from where he has already put things.

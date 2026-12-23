@@ -52,11 +52,13 @@ test("Today: Teamwork waits to be moved, Remove keeps it, weekends hide it", asy
     const teamwork = page.getByRole("region", { name: "Teamwork", exact: true });
     const personal = page.getByRole("region", { name: "Personal" });
     const calendar = page.getByRole("region", { name: "Calendar" });
-    // Everything waiting to move is here, whatever its date; late and today's are in Personal.
+    // Everything waiting to move is here, whatever its date; today's tasks show in Personal while late ones tuck behind Late (N).
     await expect(teamwork.getByText(sow)).toBeVisible();
     await expect(teamwork.getByText(report)).toBeVisible();
-    await expect(personal.getByText(bill)).toBeVisible();
     await expect(personal.getByText(sink)).toBeVisible();
+    await expect(personal.getByText(bill)).toHaveCount(0);
+    await personal.getByRole("button", { name: "Late (1)" }).click();
+    await expect(personal.getByText(bill)).toBeVisible();
     // Meetings and timed events only: nothing that lasts all day, and nothing to tick.
     await expect(calendar.getByRole("listitem")).toHaveText([/\d+:\d\d [AP]M\s*Client call/]);
     await expect(calendar.getByRole("checkbox")).toHaveCount(0);
@@ -97,9 +99,11 @@ test("Today: Teamwork waits to be moved, Remove keeps it, weekends hide it", asy
     await personal.getByRole("textbox", { name: "New task for today" }).press("Enter");
     await expect(personal.getByText(added)).toBeVisible();
 
-    // Saturday: no Teamwork.
+    // Saturday: no Teamwork; overdue task still reachable behind Late (1).
     await at(page, sat);
     await page.reload();
+    await expect(personal.getByText(bill)).toHaveCount(0);
+    await personal.getByRole("button", { name: "Late (1)" }).click();
     await expect(personal.getByText(bill)).toBeVisible();
     await expect(teamwork).toHaveCount(0);
   } finally {
