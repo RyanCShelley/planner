@@ -67,7 +67,7 @@ test("Pilot & Navigator workspace creates a channel, switches companion, pins, a
     // Send a message as Pilot
     await page.getByRole("textbox", { name: "Message Pilot" }).fill("Help me prioritize today");
     await page.getByRole("button", { name: "Send message" }).click();
-    await expect(page.getByText("Pilot reply to: Help me prioritize today")).toBeVisible();
+    await expect(page.getByRole("region", { name: `Channel ${channelTitle}` }).getByText("Pilot reply to: Help me prioritize today")).toBeVisible();
     await page.screenshot({ path: `test-results/screens/${info.project.name}-companion-channel.png` });
 
     // Clean up channel via Delete
