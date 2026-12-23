@@ -515,15 +515,6 @@ export default function TasksPage() {
                 >
                   {activeInfo.title}
                 </h2>
-                {effectiveSelection.kind === "completed" && (
-                  <button
-                    type="button"
-                    onClick={() => pick(prevSelection)}
-                    className="inline-flex h-9 items-center gap-1 rounded-full border border-line bg-white px-3.5 text-xs font-semibold text-primary hover:border-primary"
-                  >
-                    Back to the list
-                  </button>
-                )}
                 {effectiveSelection.kind !== "week" && effectiveSelection.kind !== "completed" && (
                   <span
                     data-testid="tasks-count"
