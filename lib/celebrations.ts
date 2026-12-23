@@ -49,7 +49,17 @@ export const pickCelebration = (win: Win, c: Celebration) =>
   mutate(db().from("wins").update({ celebration_id: c.id, need: c.need, celebrated_at: new Date().toISOString() }).eq("id", win.id));
 
 export const addCelebration = (title: string, need: Need, size: Size) =>
-  mutate(db().from("celebrations").insert({ title: title.trim().slice(0, 160), need, size, sort: Date.now() % 1_000_000_000 }));
+  mutate(db().from("celebrations").insert({ title: title.trim().slice(0, 160), need, size, sort: Date.now() % 1_000_000_000 }), "celebrations");
+
+export const addManualWin = (title: string) =>
+  mutate(
+    db().from("wins").insert({
+      kind: "daily",
+      ref_key: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: title.trim().slice(0, 300),
+    }),
+    "wins",
+  );
 
 export const updateCelebration = (id: string, patch: Partial<Pick<Celebration, "title" | "need" | "size">>) =>
   mutate(db().from("celebrations").update(patch).eq("id", id));

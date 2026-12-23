@@ -137,10 +137,10 @@ export function AskBar({ onSent, inputRef }: { onSent?: () => void; inputRef?: R
   );
 }
 
-/** Phone: the bar on every main page (hidden on /companion which has its own composer). Sending opens the chat. */
+/** Phone: the bar on every main page (hidden on /companion and /notebooks which have their own focused composers). Sending opens the chat. */
 export function PhoneAskBar() {
   const path = usePathname();
-  if (path?.startsWith("/companion")) return null;
+  if (path?.startsWith("/companion") || path?.startsWith("/notebooks")) return null;
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 bg-gradient-to-t from-bg from-70% to-transparent px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-5 md:hidden">
       <AskBar onSent={() => openAskHelm()} />

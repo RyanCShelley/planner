@@ -7,7 +7,7 @@ import { colorOf, DayCell, DisciplineIcon, MissedNudge, MonthNav, monthName, New
 import { useAreas } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { cadenceLabel, EMPTY, ruleOf, useDisciplineChecks, useDisciplines } from "@/lib/disciplines";
-import { daysInMonth, dow, monthRate, shift, streak } from "@/lib/streaks";
+import { daysInMonth, dow, isScheduled, monthRate, shift, streak } from "@/lib/streaks";
 import type { Area, Discipline } from "@/lib/types";
 import type { Checks } from "@/lib/streaks";
 
@@ -20,12 +20,15 @@ export default function DisciplinesPage() {
   const checks = useDisciplineChecks();
   const { areas } = useAreas();
 
+  const dueToday = disciplines.filter((d) => isScheduled(ruleOf(d), t));
+  const doneToday = dueToday.filter((d) => (checks.get(d.id) ?? EMPTY).get(t) === "done").length;
+
   return (
-    <div className="mx-auto max-w-[1280px] space-y-5">
+    <div className="mx-auto max-w-[1280px] space-y-5 pb-12">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-muted">What you do on repeat, kept off your task list</p>
-          <h1 className="text-[28px] font-bold tracking-tight text-navy">Disciplines</h1>
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] text-navy md:text-[34px]">Disciplines</h1>
+          <p className="mt-1 text-sm text-muted">Today&apos;s check-offs and streaks</p>
         </div>
         <div className="flex items-center gap-3">
           <div className="hidden md:block"><MonthNav month={month} onChange={setMonth} /></div>
@@ -34,8 +37,21 @@ export default function DisciplinesPage() {
         </div>
       </header>
 
+      {disciplines.length > 0 && (
+        <section
+          aria-label="Today's progress"
+          className="rounded-[20px] border border-[#D4E4F7] bg-[#EDF4FC] px-5 py-4"
+        >
+          <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-primary">Today</p>
+          <p className="mt-1 text-[24px] font-bold leading-tight tracking-[-0.02em] text-navy md:text-[28px]">
+            {doneToday} of {dueToday.length || disciplines.length} complete
+          </p>
+          <p className="mt-0.5 text-sm text-muted">A small win, repeated.</p>
+        </section>
+      )}
+
       {!loading && !disciplines.length && (
-        <div className="rounded-[var(--radius-card)] border border-dashed border-line-strong bg-white p-6 text-sm text-muted">
+        <div className="rounded-[20px] border border-dashed border-line-strong bg-white p-6 text-sm text-muted">
           <p className="font-semibold text-navy">No disciplines yet.</p>
           <p className="mt-1">Add the practices you keep on repeat (Scripture, workouts, dev time, reading). Check them off from Today and watch the chain grow. You can also move a repeating task here from its details with &ldquo;Make it a discipline&rdquo;.</p>
         </div>
@@ -60,7 +76,7 @@ function MonthGrid({ month, disciplines, checks, areas, today: t }: {
     <div className="hidden md:block">
       {/* relative: the screen-reader-only labels inside are positioned; without it they escape this scroller, widen the
           page and make an iPad (or a narrow Mac window) zoom out and slide sideways. */}
-      <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-line bg-white">
+      <div className="relative overflow-x-auto rounded-[20px] border border-line bg-white shadow-[0_1px_3px_rgba(16,35,55,0.03)]">
         <table aria-label={`Disciplines, ${monthName(month)}`} className="w-full border-separate border-spacing-0">
           <thead>
             <tr>
@@ -156,7 +172,7 @@ function TwoWeeks({ disciplines, checks, areas, today: t }: {
         const color = colorOf(d, areas);
         const s = streak(ruleOf(d), c, t);
         return (
-          <section key={d.id} aria-label={d.name} data-discipline={d.name} className="rounded-[var(--radius-card)] border border-line bg-white px-3.5 py-3">
+          <section key={d.id} aria-label={d.name} data-discipline={d.name} className="rounded-[20px] border border-line bg-white px-4 py-3.5 shadow-[0_1px_3px_rgba(16,35,55,0.03)]">
             <Link href={`/disciplines/${d.id}`} className="flex items-center gap-2.5">
               <DisciplineIcon d={d} color={color} />
               <span className="min-w-0 flex-1">

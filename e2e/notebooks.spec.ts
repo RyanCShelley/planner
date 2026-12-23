@@ -21,24 +21,30 @@ test("devotional from Start the day, coaching commitments to Tasks, notebook set
   await call(`day_checkins?day=eq.${day}`, {}, "DELETE");
   await call(`notes?entry_date=eq.${day}`, {}, "DELETE");
 
-  // Devotional notebook: ?write=devotional opens today's page with the four prompts.
+  // Devotional notebook: ?write=devotional opens today's guided conversational flow (one question at a time).
   await page.goto("/notebooks?write=devotional");
   await expect(page).toHaveURL(/\/notebooks$/);
-  for (const q of ["What did I just read?", "What stuck out?", "How does this apply to me?", "Prayer"]) {
-    await expect(page.getByRole("textbox", { name: q, exact: true })).toBeVisible();
-  }
+  await expect(page.getByRole("textbox", { name: "What did I just read?", exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: "What did I just read?", exact: true }).fill("Psalm 119:105. A lamp lights the next step, not the whole road.");
+  await page.getByRole("button", { name: "Next question" }).click();
+  await expect(page.getByRole("textbox", { name: "What stuck out?", exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: "What stuck out?", exact: true }).fill("Lamp to my feet.");
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await expect.poll(async () => ((await call<Row>(`day_checkins?day=eq.${day}&select=start_done`))[0]?.start_done as string[] | undefined) ?? [])
     .toContain("devotional");
   const [entry] = await call<Row>(`notes?entry_date=eq.${day}&select=fields,notebook_id`);
+  expect((entry.fields as { q: string; a: string }[]).map((f) => f.q)).toEqual([
+    "What did I just read?",
+    "What stuck out?",
+    "How does this apply to me?",
+    "Prayer",
+  ]);
   expect((entry.fields as { q: string; a: string }[])[1]).toEqual({ q: "What stuck out?", a: "Lamp to my feet." });
   await shot(page, info.project.name, "devotional");
 
-  // Opening today's devotional again finds the same page.
+  // Opening today's devotional again finds the same page and resumes cleanly.
   await page.goto("/notebooks?write=devotional");
-  await expect(page.getByRole("textbox", { name: "What stuck out?", exact: true })).toHaveValue("Lamp to my feet.");
+  await expect(page.getByText("Lamp to my feet.")).toBeVisible();
   expect(await call<Row>(`notes?entry_date=eq.${day}&select=id`)).toHaveLength(1);
 
   // Coaching: Helm lists commitments; only the ticked one becomes a task, dated this week.

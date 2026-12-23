@@ -27,7 +27,7 @@ test("Other notes: create, edit and turn a note into a task", async ({ page, con
   const call = await rest(context);
   const title = uid("Leadership reflection");
   await page.goto("/notebooks");
-  await page.getByRole("navigation", { name: "Notebooks" }).getByRole("button", { name: /Other notes/ }).click();
+  await page.getByRole("navigation", { name: "Notebooks" }).getByRole("button", { name: /^Notes/ }).filter({ visible: true }).first().click();
   await page.getByRole("button", { name: "＋ New", exact: true }).click();
   const titleInput = page.getByRole("textbox", { name: "Title" });
   await expect(titleInput).toHaveValue("Untitled note");
@@ -37,7 +37,7 @@ test("Other notes: create, edit and turn a note into a task", async ({ page, con
   await page.getByRole("button", { name: "Turn into task" }).click();
   await expect.poll(async () => (await call<{ id: string }>(`items?title=eq.${encodeURIComponent(title)}&select=id`)).length).toBe(1);
 
-  if (info.project.name === "iphone") await page.getByRole("button", { name: "Other notes" }).click();
+  if (info.project.name === "iphone") await page.getByRole("button", { name: "Notes", exact: true }).click();
   await expect(page.getByRole("button", { name: new RegExp(title) })).toBeVisible();
   await noErrors(page);
 });

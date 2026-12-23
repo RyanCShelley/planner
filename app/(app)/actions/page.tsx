@@ -93,6 +93,7 @@ export default function TasksPage() {
   const [drawer, setDrawer] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<TaskBatch | "new" | null>(null);
+  const [showEmptyLists, setShowEmptyLists] = useState(false);
 
   useEffect(() => {
     if (desktop === null || initialized) return;
@@ -395,22 +396,53 @@ export default function TasksPage() {
                     />
                   )}
 
-                  {/* Ryan's Batches */}
-                  {batches.map((b) => {
-                    const sel: TaskSelection = { kind: "batch", id: b.id };
-                    const active = desktop && sameSelection(effectiveSelection, sel);
-                    return (
-                      <ListRow
-                        key={b.id}
-                        icon={<List className="size-4" aria-hidden="true" />}
-                        color={b.color || "#1765C0"}
-                        label={b.name}
-                        count={batchCounts.get(b.id) ?? 0}
-                        active={active}
-                        onClick={() => pick(sel)}
-                      />
+                  {/* Ryan's Batches — hide empty temporary groupings by default unless expanded or selected */}
+                  {(() => {
+                    const isSelectedBatch = (id: string) =>
+                      effectiveSelection?.kind === "batch" && effectiveSelection.id === id;
+                    const visibleBatches = batches.filter(
+                      (b) => showEmptyLists || (batchCounts.get(b.id) ?? 0) > 0 || isSelectedBatch(b.id),
                     );
-                  })}
+                    const hiddenEmptyCount = batches.filter(
+                      (b) => (batchCounts.get(b.id) ?? 0) === 0 && !isSelectedBatch(b.id),
+                    ).length;
+                    return (
+                      <>
+                        {visibleBatches.map((b) => {
+                          const sel: TaskSelection = { kind: "batch", id: b.id };
+                          const active = desktop && sameSelection(effectiveSelection, sel);
+                          return (
+                            <ListRow
+                              key={b.id}
+                              icon={<List className="size-4" aria-hidden="true" />}
+                              color={b.color || "#1765C0"}
+                              label={b.name}
+                              count={batchCounts.get(b.id) ?? 0}
+                              active={active}
+                              onClick={() => pick(sel)}
+                            />
+                          );
+                        })}
+                        {hiddenEmptyCount > 0 && (
+                          <li>
+                            <button
+                              type="button"
+                              onClick={() => setShowEmptyLists((v) => !v)}
+                              aria-expanded={showEmptyLists}
+                              className="flex min-h-10 w-full items-center justify-between px-4 py-2 text-xs font-semibold text-muted transition hover:bg-bg/70 hover:text-navy"
+                            >
+                              <span>
+                                {showEmptyLists
+                                  ? "Hide empty lists"
+                                  : `Show ${hiddenEmptyCount} empty ${hiddenEmptyCount === 1 ? "list" : "lists"}`}
+                              </span>
+                              <span className="tabular-nums text-[11px]">{hiddenEmptyCount}</span>
+                            </button>
+                          </li>
+                        )}
+                      </>
+                    );
+                  })()}
 
                   {/* Unbatched (if any loose open tasks) */}
                   {unbatched.length > 0 && (
