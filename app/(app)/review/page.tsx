@@ -179,16 +179,16 @@ export default function ReviewPage() {
 
   return (
     <div className="space-y-6 pb-10">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-semibold tracking-tight text-[var(--navy)]">Weekly Review</h1>
-          <p className="text-xs text-[var(--muted)]">Looking back on {shortRange(addDays(t, -6), t)} · Planning {shortRange(nextMon, addDays(nextMon, 6))}</p>
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] text-navy md:text-[34px]">Weekly Review</h1>
+          <p className="mt-1 text-sm text-muted">Looking back on {shortRange(addDays(t, -6), t)} · Planning {shortRange(nextMon, addDays(nextMon, 6))}</p>
         </div>
         <div className="flex items-center gap-2">
-          {pausedMsg && <span className="text-xs font-medium text-[var(--primary)]">✓ {pausedMsg}</span>}
+          {pausedMsg && <span className="text-xs font-semibold text-primary">✓ {pausedMsg}</span>}
           <button
             onClick={pauseAndSave}
-            className="rounded-full border border-[var(--line)] bg-[var(--surface-muted)] px-3.5 py-1.5 text-xs font-medium text-[var(--navy)] hover:bg-[var(--primary-soft)]"
+            className="inline-flex h-9 items-center rounded-full border border-line bg-white px-4 text-xs font-semibold text-primary hover:border-primary hover:bg-primary-soft"
           >
             Pause &amp; Save
           </button>
@@ -204,19 +204,19 @@ export default function ReviewPage() {
             const group = n === 1 ? "Look back" : n === PLAN_FROM ? "Plan the week" : null;
             return (
               <Fragment key={label}>
-              {group && <span className={`shrink-0 self-center px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)] ${planning ? "" : "lg:self-start"} ${n > 1 && !planning ? "lg:mt-3" : ""}`}>{group}</span>}
+              {group && <span className={`shrink-0 self-center px-2 text-[10px] font-bold uppercase tracking-[0.08em] text-muted ${planning ? "" : "lg:self-start"} ${n > 1 && !planning ? "lg:mt-3" : ""}`}>{group}</span>}
               <button
                 onClick={() => setStep(n)}
                 title={label}
                 className={`flex shrink-0 items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
                   active
-                    ? "border-[var(--primary)] bg-white font-semibold text-[var(--navy)] shadow-xs"
-                    : "border-transparent bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--navy)]"
+                    ? "border-primary/40 bg-[#D8EAFC] font-semibold text-primary"
+                    : "border-transparent bg-white text-muted hover:border-line hover:text-navy"
                 }`}
               >
                 <span
-                  className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${
-                    active ? "bg-[var(--primary)] text-white" : done ? "bg-[var(--sun-strong)] text-white" : "bg-[var(--line)] text-[var(--navy)]"
+                  className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-bold ${
+                    active ? "bg-primary text-white" : done ? "bg-primary-soft text-primary" : "bg-bg text-muted"
                   }`}
                 >
                   {n}
@@ -228,7 +228,7 @@ export default function ReviewPage() {
           })}
         </nav>
 
-        <section className="rounded-2xl border border-[var(--line)] bg-white p-6">
+        <section className="rounded-[22px] border border-line bg-white p-5 shadow-[0_1px_3px_rgba(16,35,55,0.03)] md:p-6">
           {step === 1 && <Scorecard areas={areas} goals={goals} projects={projects} loading={areasLoading || goalsLoading || projectsLoading} />}
 
           {step === 2 && (

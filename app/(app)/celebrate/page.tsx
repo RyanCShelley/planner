@@ -1,33 +1,106 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, Star, X } from "lucide-react";
 import { Segmented } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
 import { NEEDS, needInfo, type Need, type Size } from "@/lib/celebrate";
 import { saveUserSettings, useUserSettings } from "@/lib/data";
 import { addReset, archiveReset, openResets, RESET_KINDS, updateReset, useResets, type Reset, type ResetKind } from "@/lib/resets";
-import { addCelebration, archiveCelebration, openCelebration, updateCelebration, useCelebrations, useWins, type Celebration, type Win } from "@/lib/celebrations";
+import { addCelebration, addManualWin, archiveCelebration, openCelebration, updateCelebration, useCelebrations, useWins, type Celebration, type Win } from "@/lib/celebrations";
 
 const SIZES: Size[] = ["S", "M", "L"];
 const KIND_LABEL: Record<Win["kind"], string> = { three: "Today's top 3", streak: "Streak", milestone: "Milestone", project: "Project", goal: "Goal", daily: "Daily review" };
 
 export default function CelebratePage() {
   const [tab, setTab] = useState<"menu" | "wins" | "resets">("menu");
+  const { wins } = useWins();
+  const [addingWin, setAddingWin] = useState(false);
+  const [winDraft, setWinDraft] = useState("");
   // "Edit my resets" links here with ?tab=resets.
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
     if (t === "wins" || t === "resets") setTab(t);
   }, []);
+
+  const latestWin = wins[0] ?? null;
+
+  async function submitWin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!winDraft.trim()) return;
+    if (await addManualWin(winDraft)) {
+      setWinDraft("");
+      setAddingWin(false);
+      setTab("wins");
+    }
+  }
+
   return (
-    <div className="mx-auto max-w-[1280px] space-y-5">
+    <div className="mx-auto max-w-[1280px] space-y-5 pb-12">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-muted">Rewards that feed your six human needs</p>
-          <h1 className="text-[28px] font-bold tracking-tight text-navy">Celebrate</h1>
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] text-navy md:text-[34px]">Celebrate</h1>
+          <p className="mt-1 text-sm text-muted">A place to keep the wins</p>
         </div>
-        <Segmented label="Show" value={tab} onChange={setTab} options={[["menu", "Celebrations"], ["wins", "Wins"], ["resets", "Resets"]] as const} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setAddingWin((v) => !v)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-semibold text-primary hover:bg-[#D8EAFC]"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            Add a win
+          </button>
+          <Segmented label="Show" value={tab} onChange={setTab} options={[["menu", "Celebrations"], ["wins", "Wins"], ["resets", "Resets"]] as const} />
+        </div>
       </header>
+
+      {/* Hero: Today's / latest win */}
+      <section
+        aria-label="Latest win"
+        className="relative overflow-hidden rounded-[24px] px-6 py-6 text-white shadow-[0_12px_32px_rgba(16,35,55,0.14)] md:px-7 md:py-7"
+        style={{ background: "linear-gradient(125deg, #0D3566 0%, #071F3A 55%, #041326 100%)" }}
+      >
+        <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em] text-[#9CCFFF]">
+          <Star className="size-3.5" aria-hidden="true" />
+          <span>{latestWin ? "Latest win" : "Today's win"}</span>
+        </div>
+        <p className="mt-2.5 max-w-2xl text-[22px] font-bold leading-snug tracking-[-0.02em] text-white md:text-[28px]">
+          {latestWin ? latestWin.title : "Log a win from today, big or small."}
+        </p>
+        <p className="mt-1.5 text-xs text-white/75">
+          {latestWin ? `From ${KIND_LABEL[latestWin.kind]}` : "Wins from Daily review, streaks, milestones, and projects gather here."}
+        </p>
+
+        {addingWin && (
+          <form onSubmit={(e) => void submitWin(e)} className="mt-4 flex flex-wrap items-center gap-2">
+            <input
+              autoFocus
+              value={winDraft}
+              onChange={(e) => setWinDraft(e.target.value)}
+              maxLength={300}
+              aria-label="Add a win"
+              placeholder="What went well today?"
+              className="h-10 min-w-0 flex-1 rounded-full border border-white/20 bg-white/10 px-4 text-sm text-white placeholder:text-white/60 outline-none focus:border-white/50 focus:bg-white/15"
+            />
+            <button
+              type="submit"
+              disabled={!winDraft.trim()}
+              className="h-10 rounded-full bg-white px-4 text-xs font-bold text-navy disabled:opacity-40"
+            >
+              Save win
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAddingWin(false); setWinDraft(""); }}
+              className="h-10 rounded-full border border-white/25 px-3.5 text-xs font-medium text-white/80"
+            >
+              Cancel
+            </button>
+          </form>
+        )}
+      </section>
+
       {tab === "menu" ? <Menu /> : tab === "wins" ? <Wins /> : <Resets />}
     </div>
   );
@@ -60,7 +133,7 @@ function Menu() {
         </p>
       </div>
       <aside className="w-full shrink-0 lg:w-[340px]">
-        <div className="rounded-[var(--radius-card)] border border-line bg-white p-4">
+        <div className="rounded-[20px] border border-line bg-white p-4 shadow-[0_1px_3px_rgba(16,35,55,0.03)]">
           <h2 className="text-base font-bold text-navy">Celebrate at</h2>
           <ul className="mt-2 divide-y divide-line text-sm">
             {[["Today's top 3 done", "Animation"], ["Discipline streak 7 / 30 / 100", "Card · S"], ["Milestone done", "Card · M"], ["Project or goal done", "Recap · L"]].map(([what, how]) => (
@@ -87,7 +160,7 @@ function NeedCard({ need, items, loading }: { need: Need; items: Celebration[]; 
     if (await addCelebration(title, need, size)) { setTitle(""); setAdding(false); }
   };
   return (
-    <section aria-label={needInfo(need).label} className="rounded-[var(--radius-card)] border border-line bg-white px-4 py-3.5">
+    <section aria-label={needInfo(need).label} className="rounded-[20px] border border-line bg-white px-4 py-3.5 shadow-[0_1px_3px_rgba(16,35,55,0.03)]">
       <NeedTag need={need} />
       <ul className="mt-1.5">
         {items.map((c) => <MenuRow key={c.id} c={c} />)}
@@ -147,7 +220,7 @@ function Wins() {
     );
   }
   return (
-    <ul className="divide-y divide-line rounded-[var(--radius-card)] border border-line bg-white">
+    <ul className="divide-y divide-line rounded-[20px] border border-line bg-white shadow-[0_1px_3px_rgba(16,35,55,0.03)]">
       {wins.map((w) => (
         <li key={w.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
           <span className="w-20 shrink-0 text-xs text-muted">{new Date(w.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
