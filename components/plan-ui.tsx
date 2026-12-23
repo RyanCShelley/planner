@@ -2,10 +2,10 @@
 
 // Shared pieces for the Projects and Goals pages.
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import type { Area, Goal, Item, Project } from "@/lib/types";
 import { AreaIcon } from "@/lib/icons";
 import { today } from "@/lib/dates";
+import { useDraft } from "@/lib/use-draft";
 
 export const field = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent";
 export const small = "rounded-lg border border-line bg-bg px-2 py-1.5 text-sm outline-none focus:border-accent";
@@ -46,12 +46,12 @@ export function EditText({
   wrap?: boolean;
   autoSelect?: boolean;
 }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
+  const { draft: v, setDraft: setV, field: input } = useDraft(value);
   const commit = () => v !== value && onSave(v);
   if (multiline)
     return (
       <textarea
+        ref={(el) => { input.current = el; }}
         value={v}
         rows={2}
         placeholder={placeholder}
@@ -69,6 +69,7 @@ export function EditText({
         placeholder={placeholder}
         aria-label={label}
         ref={(el) => {
+          input.current = el;
           if (!el) return;
           el.style.height = "auto";
           el.style.height = `${el.scrollHeight}px`;
@@ -99,6 +100,7 @@ export function EditText({
       placeholder={placeholder}
       aria-label={label}
       ref={(el) => {
+        input.current = el;
         if (el && autoSelect && document.activeElement !== el && !el.dataset.selected) {
           el.dataset.selected = "1";
           el.focus();

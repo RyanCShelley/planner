@@ -33,6 +33,7 @@ import { buildProjectBatches, buildTimelineGrid, suggestTimelineDates, type Proj
 import { deleteTask } from "@/lib/task-moves";
 import type { Area, ChunkOrder, Goal, Item, Milestone, Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
+import { useDraft } from "@/lib/use-draft";
 
 type Tab = "ideas" | "timeline";
 
@@ -73,7 +74,7 @@ export function ProjectWorkspace({
   const router = useRouter();
   const t = today();
 
-  const [title, setTitle] = useState(project.title);
+  const { draft: title, setDraft: setTitle, field: titleField } = useDraft(project.title);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab | null>(null);
   const [details, setDetails] = useState(false);
@@ -99,10 +100,7 @@ export function ProjectWorkspace({
   const [proposedDates, setProposedDates] = useState<Record<string, string>>({});
   const [schedulingAll, setSchedulingAll] = useState(false);
 
-  useEffect(() => {
-    setTitle(project.title);
-    setLoadedId(project.id);
-  }, [project.id, project.title]);
+  useEffect(() => setLoadedId(project.id), [project.id]);
 
   const titleSave = useAutosave(title, loadedId === project.id ? project.title : undefined, async (v) => {
     if (!v.trim() || v.trim() === project.title) return;
@@ -457,6 +455,7 @@ export function ProjectWorkspace({
               rows={1}
               value={title}
               ref={(el) => {
+                titleField.current = el;
                 if (el) {
                   el.style.height = "auto";
                   el.style.height = `${el.scrollHeight}px`;
