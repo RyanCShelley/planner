@@ -1,11 +1,12 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AreaIcon } from "@/lib/icons";
 import { IconPicker } from "@/components/icon-picker";
 import Link from "next/link";
 import { db, mutate, useAreaRoles, useAreas } from "@/lib/data";
+import { useDraft } from "@/lib/use-draft";
 import { RoleChip, RoleIconPicker } from "@/components/role-ui";
 import { AREA_COLORS, type Area } from "@/lib/types";
 import { AreaFocusPanel } from "@/components/area-focus";
@@ -18,14 +19,13 @@ export default function AreaPage() {
   const { roles } = useAreaRoles();
   const area = areas.find((a) => a.id === id);
   const areaRoles = roles.filter((r) => r.area_id === id);
-  const [name, setName] = useState("");
+  const { draft: name, setDraft: setName, field: nameField } = useDraft(area?.name ?? "");
   const [newRole, setNewRole] = useState("");
   const [picker, setPicker] = useState(false);
   const [pickingRole, setPickingRole] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [moveTo, setMoveTo] = useState<string>("");
 
-  useEffect(() => setName(area?.name ?? ""), [area?.name]);
   if (!area) return null;
 
   async function update(patch: Partial<Area>) {
@@ -110,6 +110,7 @@ export default function AreaPage() {
           <AreaIcon icon={area.icon} color={area.color} className="size-6" />
         </button>
         <input
+          ref={(el) => { nameField.current = el; }}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={() => name.trim() && name !== area.name && update({ name: name.trim() })}
