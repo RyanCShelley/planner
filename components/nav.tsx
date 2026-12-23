@@ -20,7 +20,7 @@ type NavItem = { href?: string; label: string; short?: string; icon: Icon };
 
 const TODAY: NavItem = { href: "/helm", label: "Today", icon: CalendarCheck2 };
 const TASKS: NavItem = { href: "/actions", label: "Tasks", icon: ListChecks };
-const ASK: NavItem = { label: "Ask Helm", short: "Helm", icon: HelmCompass };
+const ASK: NavItem = { href: "/companion", label: "Pilot & Navigator", short: "Pilot", icon: HelmCompass };
 const PROJECTS: NavItem = { href: "/projects", label: "Projects", icon: FolderKanban };
 const LIFE_PLAN: NavItem = { href: "/areas", label: "Life plan", icon: Compass };
 const NOTEBOOKS: NavItem = { href: "/notebooks", label: "Notebooks", icon: NotebookPen };

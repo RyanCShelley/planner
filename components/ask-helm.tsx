@@ -4,6 +4,8 @@
 // Persistent daily thread, immediate single edits with Undo, server-backed Approval cards for
 // deletes / bulk changes / Replan my day, and Voice capture with Review + Show original.
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -135,8 +137,10 @@ export function AskBar({ onSent, inputRef }: { onSent?: () => void; inputRef?: R
   );
 }
 
-/** Phone: the bar on every main page. Sending opens the chat. */
+/** Phone: the bar on every main page (hidden on /companion which has its own composer). Sending opens the chat. */
 export function PhoneAskBar() {
+  const path = usePathname();
+  if (path?.startsWith("/companion")) return null;
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 bg-gradient-to-t from-bg from-70% to-transparent px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-5 md:hidden">
       <AskBar onSent={() => openAskHelm()} />
@@ -380,16 +384,28 @@ export function AskChat({ inputRef, showHero = false }: { inputRef?: React.RefOb
   );
 }
 
-export function AskTitle({ subtitle = "Your planner, in conversation" }: { subtitle?: string } = {}) {
+export function AskTitle({
+  subtitle = "Pilot · your planner, in conversation",
+  onNavigate,
+}: { subtitle?: string; onNavigate?: () => void } = {}) {
   return (
-    <span className="flex items-center gap-2.5">
-      <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-primary text-white">
-        <HelmCompass className="size-4" />
+    <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+      <span className="flex min-w-0 items-center gap-2.5">
+        <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-primary text-white">
+          <HelmCompass className="size-4" />
+        </span>
+        <span className="min-w-0 leading-tight">
+          <span className="block text-[15px] font-bold text-navy">Ask Helm</span>
+          <span className="block truncate text-[11px] font-normal text-muted">{subtitle}</span>
+        </span>
       </span>
-      <span className="min-w-0 leading-tight">
-        <span className="block text-[15px] font-bold text-navy">Ask Helm</span>
-        <span className="block truncate text-[11px] font-normal text-muted">{subtitle}</span>
-      </span>
+      <Link
+        href="/companion"
+        onClick={onNavigate}
+        className="shrink-0 rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary-soft"
+      >
+        Channels →
+      </Link>
     </span>
   );
 }

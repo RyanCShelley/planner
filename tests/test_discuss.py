@@ -32,6 +32,8 @@ class FakeRest:
                 "summary": "Initial thoughts",
                 "project_id": PROJECT_ID,
                 "area_id": None,
+                "companion": "navigator",
+                "pinned": False,
                 "created_at": "2026-12-22T10:00:00Z",
                 "updated_at": "2026-12-22T10:00:00Z",
             }
@@ -64,6 +66,8 @@ class FakeRest:
                 "summary": "",
                 "project_id": json.get("project_id"),
                 "area_id": json.get("area_id"),
+                "companion": json.get("companion", "navigator"),
+                "pinned": json.get("pinned", False),
                 "created_at": "2026-12-22T12:00:00Z",
                 "updated_at": "2026-12-22T12:00:00Z",
             }
@@ -118,10 +122,17 @@ def test_discuss_topic_lifecycle_and_messages(monkeypatch):
         assert r.status_code == 200
         assert len(r.json()["topics"]) == 1
 
-        # Create topic
-        r = client.post("/api/discuss/topics", json={"title": "Life Plan", "project_id": PROJECT_ID})
+        # Create topic with Pilot companion + pin update
+        r = client.post("/api/discuss/topics", json={"title": "Life Plan", "project_id": PROJECT_ID, "companion": "pilot"})
         assert r.status_code == 200
         assert r.json()["topic"]["title"] == "Life Plan"
+        assert r.json()["topic"]["companion"] == "pilot"
+
+        # Patch companion + pinned on existing topic
+        pr = client.patch(f"/api/discuss/topics/{TOPIC_ID}", json={"companion": "pilot", "pinned": True})
+        assert pr.status_code == 200
+        assert pr.json()["topic"]["companion"] == "pilot"
+        assert pr.json()["topic"]["pinned"] is True
 
         # Send message to topic -> saves both user and assistant messages and updates summary
         r = client.post(f"/api/discuss/topics/{TOPIC_ID}/messages", json={"body": "Group these ideas."})
