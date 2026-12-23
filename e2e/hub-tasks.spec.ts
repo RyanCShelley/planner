@@ -68,8 +68,15 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await openCapture(page);
     const capture = page.getByRole("dialog", { name: "Quick Capture" });
     await capture.getByLabel("Task text").fill("Text Sarah the paint colors");
-    await expect(capture.getByRole("group", { name: "When?" }).getByRole("button", { name: "No date" })).toHaveAttribute("aria-pressed", "true");
-    await capture.getByRole("group", { name: "When?" }).getByRole("button", { name: "Tomorrow" }).click();
+    // Nothing picked means no date; tapping a picked day again clears it.
+    const when = capture.getByRole("group", { name: "When?" });
+    await expect(when.getByRole("button")).toHaveText(["Today", "Tomorrow", "Pick a day"]);
+    await expect(when.getByRole("button", { pressed: true })).toHaveCount(0);
+    await when.getByRole("button", { name: "Tomorrow" }).click();
+    await when.getByRole("button", { name: "Tomorrow" }).click();
+    await expect(when.getByRole("button", { pressed: true })).toHaveCount(0);
+    await expect(capture.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+    await when.getByRole("button", { name: "Tomorrow" }).click();
     await shot(page, info.project.name, "capture");
     await capture.getByRole("button", { name: /^Save · Tomorrow/ }).click();
     await expect(capture).toHaveCount(0);

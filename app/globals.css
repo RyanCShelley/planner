@@ -132,8 +132,16 @@ body {
   body[data-panel="open"] main:not(:has([data-ask-docked])) { padding-right: calc(25rem + 2rem); }
 }
 
-/* Visible focus for keyboard users everywhere */
-:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Visible focus for keyboard users everywhere. In the base layer, so a control's own classes (outline-none) win.
+   Browsers count every tap into a field as :focus-visible, so fields never get this box: their own border
+   turns blue instead, and one with no border shows just the text cursor (Ryan, 2026-12-22). */
+@layer base {
+  :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea, select, [contenteditable="true"]):focus-visible { outline: none; }
+}
+@layer utilities {
+  :where(input, textarea, select):focus { border-color: var(--focus-ring); }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

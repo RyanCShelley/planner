@@ -16,6 +16,7 @@ async function captureOne(page: Page, title: string, area?: string) {
   await openCapture(page);
   await capture(page).getByRole("textbox", { name: "Task text" }).fill(title);
   if (area) {
+    await capture(page).getByRole("button", { name: /^More options/ }).click();
     await capture(page).getByRole("button", { name: /^Area:/ }).click();
     await capture(page).getByRole("button", { name: area, exact: true }).click();
     await expect(capture(page).getByRole("button", { name: `Area: ${area}` })).toBeVisible();
@@ -111,6 +112,7 @@ test("voice adds an editable transcript to the draft, and a denied microphone ke
   await openCapture(page);
   const draft = capture(page).getByRole("textbox", { name: "Task text" });
   await draft.fill(first);
+  await capture(page).getByRole("button", { name: /^More options/ }).click();
   await capture(page).getByRole("textbox", { name: "Notes and links" }).fill("Context from the call");
 
   await capture(page).getByRole("button", { name: "Start voice recording" }).click();
@@ -150,6 +152,7 @@ test("a link added in capture and in details survives saving and reopening", asy
   await page.goto("/actions?show=nodate");
   await openCapture(page);
   await capture(page).getByRole("textbox", { name: "Task text" }).fill(title);
+  await capture(page).getByRole("button", { name: /^More options/ }).click();
   await capture(page).getByRole("button", { name: "Link URL" }).click();
   await capture(page).getByRole("textbox", { name: "Link URL" }).fill("example.com/first");
   await capture(page).getByRole("button", { name: "Add link" }).click();

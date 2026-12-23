@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { db, mutate, useAreas, useProjects } from "@/lib/data";
 import { cleanDictation, extractImageList, transcribeAudio } from "@/lib/integrations";
 import { fileAreas } from "@/lib/auto-area";
-import { CalendarPlus, Camera, FolderKanban, Mic, Sparkles, Square, X } from "lucide-react";
+import { CalendarPlus, Camera, ChevronDown, FolderKanban, Mic, Sparkles, Square, X } from "lucide-react";
 import { AreaBadge } from "./area-badge";
 import { buttonClass } from "./ui/button";
 import { RichText } from "./rich-text";
 import { SchedulePicker } from "./schedule-picker";
-import { INBOX_WHEN, inWeek, onDate, whenLabel, type When } from "@/lib/when";
-import { addDays, nextMonday, today, weekStart } from "@/lib/dates";
+import { INBOX_WHEN, onDate, whenLabel, type When } from "@/lib/when";
+import { addDays, today } from "@/lib/dates";
 import { useMobileDialog } from "./use-mobile-dialog";
 import { HELM_BUSY, HelmWheel } from "./ui/helm-working";
 
@@ -31,13 +31,17 @@ export function transcriptLines(text: string) {
 }
 
 const chip = "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium text-navy hover:bg-surface-muted aria-expanded:border-primary aria-expanded:bg-primary-soft md:min-h-10";
-const toolBase = "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border px-3 text-sm font-medium disabled:opacity-50 md:min-h-10";
-const tool = `${toolBase} border-line bg-white text-navy hover:bg-surface-muted`;
+const whenChip = "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-semibold text-navy hover:bg-surface-muted aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:text-primary-hover md:min-h-10";
+/** Voice and photo sit inside the text box: just an icon, until they have something to say. */
+const tool = "inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-3 text-sm font-medium disabled:opacity-50 md:h-10 md:min-w-10";
+const toolIdle = "text-primary hover:bg-primary-soft";
 /** A tool button while Helm works on its result: full strength, in Helm blue, so the turning wheel reads clearly. */
-const working = `border-primary/30 bg-primary-soft text-primary ${HELM_BUSY}`;
+const working = `bg-primary-soft text-primary ${HELM_BUSY}`;
 
 /**
  * Quick Capture: one draft holding task lines, notes and links, filled by typing, voice or a photo of a list.
+ * It opens with only the text box and When; notes, project and area wait under More options, since Helm files
+ * a task by itself (Ryan, 2026-12-22).
  * Mac: right-hand panel beside the list. iPhone: bottom sheet. The draft survives closing and failed saves.
  */
 export function CapturePanel({ open, mode, onClose, onSaved }: {
@@ -58,6 +62,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   const [projectId, setProjectId] = useState<string | null>(null);
   const { projects } = useProjects();
   const [control, setControl] = useState<Control>(null);
+  const [more, setMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [voice, setVoice] = useState<"idle" | "recording" | "transcribing" | "cleaning">("idle");
   const [recordSecs, setRecordSecs] = useState(0);
@@ -177,7 +182,6 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
     if (!lines.length || busy) return;
     setSaving(true);
     try {
-      const project = projects.find((p) => p.id === projectId);
       const fields = { notes: notes || null, area_id: areaId ?? project?.area_id ?? null, project_id: projectId, ...when };
       const key = JSON.stringify([lines, fields]);
       if (pending.current?.key !== key) pending.current = { key, ids: lines.map(() => crypto.randomUUID()) };
@@ -198,6 +202,7 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
       setAreaId(null);
       setProjectId(null);
       setControl(null);
+      setMore(false);
       onSaved(message);
       onClose();
       // Not in a project: Helm files it now, by area and work or personal (Change in the toast).
@@ -208,7 +213,6 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   }
 
   const toggle = (next: Exclude<Control, null>) => setControl((current) => (current === next ? null : next));
-  const scheduleLabel = whenLabel(when) ?? "Schedule";
   const saveLabel = saving ? "Saving…"
     : lines.length > 1 ? `Save ${lines.length} tasks`
     : date ? `Save · ${whenLabel({ ...when, due_time: null })}` : when.someday ? "Save to Someday" : "Save";
@@ -216,8 +220,12 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   const t = today();
   const quick: [string, When][] = [
     ["Today", onDate(t)], ["Tomorrow", onDate(addDays(t, 1))],
-    ["This week", inWeek(weekStart(t))], ["Next week", inWeek(nextMonday(t))], ["No date", INBOX_WHEN],
   ];
+  // Anything the two quick days don't cover (a week, another day, a time, Someday) shows on the Pick a day button.
+  const picked = (!!date || !!when.someday) && !quick.some(([, value]) => sameWhen(when, value));
+  const project = projects.find((p) => p.id === projectId) ?? null;
+  // What More options holds, so nothing is set out of sight while it is closed.
+  const extras = [notes && "Notes", project?.title, area?.name].filter(Boolean).join(" · ");
 
   if (!open) return null;
   return (
@@ -235,25 +243,43 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
         </header>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4">
           <div>
-            <textarea
-              ref={textRef}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                // Mac: Enter saves and Shift+Enter starts another task. iPhone: Return starts another task.
-                const touch = window.matchMedia("(pointer: coarse)").matches;
-                if (event.key === "Enter" && !event.shiftKey && !touch && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  void save();
-                }
-              }}
-              rows={3}
-              aria-label="Task text"
-              aria-describedby="capture-hint"
-              placeholder="Capture anything…"
-              className="w-full resize-y rounded-[var(--radius-card)] border border-line bg-white p-3 text-base leading-relaxed text-navy outline-none placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
-            />
-            <p id="capture-hint" className="px-1 pt-1 text-xs text-muted">One task per line. Pick when below.</p>
+            <div className="rounded-[var(--radius-card)] border border-line bg-white focus-within:border-primary">
+              <textarea
+                ref={textRef}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  // Mac: Enter saves and Shift+Enter starts another task. iPhone: Return starts another task.
+                  const touch = window.matchMedia("(pointer: coarse)").matches;
+                  if (event.key === "Enter" && !event.shiftKey && !touch && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    void save();
+                  }
+                }}
+                rows={3}
+                aria-label="Task text"
+                aria-describedby="capture-hint"
+                placeholder="Capture anything…"
+                className="block w-full resize-none bg-transparent px-3 pt-3 text-base leading-relaxed text-navy outline-none [field-sizing:content] min-h-24 max-h-60 placeholder:text-muted"
+              />
+              <div className="flex items-center gap-1 pb-1 pl-3 pr-1">
+                <p id="capture-hint" className="min-w-0 flex-1 text-xs text-muted">One task per line</p>
+                <label className={`${tool} cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${reading ? `pointer-events-none ${working}` : `${toolIdle} ${saving || voice !== "idle" ? "pointer-events-none opacity-50" : ""}`}`}>
+                  {reading ? <HelmWheel className="size-4" /> : <Camera className="size-5" aria-hidden="true" />}
+                  {reading && "Reading photo…"}
+                  <input ref={photoRef} type="file" accept="image/*" capture="environment" onChange={readPhoto}
+                    disabled={saving || reading || voice !== "idle"} aria-label="Upload photo list" className="sr-only" />
+                </label>
+                <button ref={voiceRef} type="button" onClick={() => void toggleVoice()} disabled={saving || reading || voice === "transcribing" || voice === "cleaning"}
+                  aria-label={voice === "recording" ? "Stop recording" : "Start voice recording"}
+                  className={`${tool} ${voice === "recording" ? "bg-danger-bg text-danger" : voice === "transcribing" || voice === "cleaning" ? working : toolIdle}`}>
+                  {voice === "recording" ? <Square className="size-4 fill-current" aria-hidden="true" />
+                    : voice === "transcribing" || voice === "cleaning" ? <HelmWheel className="size-4" /> : <Mic className="size-5" aria-hidden="true" />}
+                  {voice === "recording" ? `Stop · 0:${String(recordSecs).padStart(2, "0")}` : voice === "transcribing" ? "Transcribing…" : voice === "cleaning" ? "Cleaning up…" : null}
+                </button>
+              </div>
+            </div>
+            {toolError && <p role="alert" className="px-1 pt-1 text-sm text-danger">{toolError.message}</p>}
             {dictationShown && (
               <p className="flex items-center gap-1.5 px-1 text-xs text-muted">
                 <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
@@ -274,87 +300,77 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <button ref={voiceRef} type="button" onClick={() => void toggleVoice()} disabled={saving || reading || voice === "transcribing" || voice === "cleaning"}
-                aria-label={voice === "recording" ? "Stop recording" : "Start voice recording"}
-                className={`${toolBase} ${voice === "recording" ? "border-danger bg-danger-bg text-danger" : voice === "transcribing" || voice === "cleaning" ? working : "border-primary bg-primary text-white hover:bg-primary-hover"}`}>
-                {voice === "recording" ? <Square className="size-4 fill-current" aria-hidden="true" />
-                  : voice === "transcribing" || voice === "cleaning" ? <HelmWheel className="size-4" /> : <Mic className="size-4" aria-hidden="true" />}
-                {voice === "recording" ? `Stop · 0:${String(recordSecs).padStart(2, "0")}` : voice === "transcribing" ? "Transcribing…" : voice === "cleaning" ? "Cleaning up…" : "Voice"}
-              </button>
-              <label className={`${tool} cursor-pointer focus-within:outline ${reading ? `pointer-events-none ${working}` : saving || voice !== "idle" ? "pointer-events-none opacity-50" : ""}`}>
-                {reading ? <HelmWheel className="size-4" /> : <Camera className="size-4" aria-hidden="true" />}
-                {reading ? "Reading photo…" : "Photo"}
-                <input ref={photoRef} type="file" accept="image/*" capture="environment" onChange={readPhoto}
-                  disabled={saving || reading || voice !== "idle"} aria-label="Upload photo list" className="sr-only" />
-              </label>
-            </div>
-            {toolError && <p role="alert" className="text-sm text-danger">{toolError.message}</p>}
-          </div>
-
-          <div className="rounded-[var(--radius-card)] border border-line bg-white p-3">
-            <RichText key={notesKey} value={notes} onChange={setNotes} label="Notes and links" placeholder="Notes or links (optional)" minimal />
-            {lines.length > 1 && notes && <p className="mt-1 text-xs text-muted">Notes are added to each task.</p>}
-          </div>
-
-          <div role="group" aria-labelledby="capture-when" className="space-y-1.5">
-            <p id="capture-when" className="text-[11px] font-bold uppercase tracking-wider text-muted">When?</p>
-            <div className="flex flex-wrap gap-1.5">
+          <div className="space-y-2">
+            <div role="group" aria-label="When?" className="flex flex-wrap gap-1.5">
               {quick.map(([label, value]) => {
                 const on = !control && sameWhen(when, value);
                 return (
-                  <button key={label} type="button" aria-pressed={on} onClick={() => { setWhen(value); setControl(null); }}
-                    className="min-h-10 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-semibold text-navy hover:bg-surface-muted aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:text-primary-hover">
+                  <button key={label} type="button" aria-pressed={on} className={whenChip}
+                    onClick={() => { setWhen(on ? INBOX_WHEN : value); setControl(null); }}>
                     {label}
                   </button>
                 );
               })}
-              <button type="button" aria-pressed={control === "schedule" || (!!date && !quick.some(([, v]) => sameWhen(when, v)))} aria-expanded={control === "schedule"}
-                onClick={() => toggle("schedule")}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-semibold text-navy hover:bg-surface-muted aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:text-primary-hover">
-                <CalendarPlus className="size-4" aria-hidden="true" />{date && !quick.some(([, v]) => sameWhen(when, v)) ? scheduleLabel : "Pick a day"}
+              <button type="button" aria-pressed={control === "schedule" || picked} aria-expanded={control === "schedule"}
+                onClick={() => toggle("schedule")} className={whenChip}>
+                <CalendarPlus className="size-4" aria-hidden="true" />{picked ? whenLabel(when) : "Pick a day"}
               </button>
             </div>
+            {control === "schedule" && (
+              <SchedulePicker value={when} onPick={(next) => { setWhen(next); setControl(null); }} onTime={setWhen} />
+            )}
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={chip} aria-expanded={control === "project"} aria-label={`Project: ${projects.find((p) => p.id === projectId)?.title ?? "none"}`}
-              onClick={() => toggle("project")}>
-              <FolderKanban className="size-4 text-muted" aria-hidden="true" /><span className="max-w-40 truncate">{projects.find((p) => p.id === projectId)?.title ?? "Project"}</span>
+          <div>
+            <button type="button" aria-expanded={more} aria-controls="capture-more"
+              onClick={() => { setMore((open) => !open); setControl(null); }}
+              className="-ml-1 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-[var(--radius-control)] px-1 text-sm font-medium text-muted hover:text-navy md:min-h-10">
+              <ChevronDown className={`size-4 shrink-0 transition-transform ${more ? "rotate-180" : ""}`} aria-hidden="true" />
+              <span className="shrink-0">More options</span>
+              {!more && extras && <span className="truncate text-navy">{extras}</span>}
             </button>
-            <button type="button" className={chip} aria-expanded={control === "area"} aria-label={`Area: ${area?.name ?? "none"}`}
-              onClick={() => toggle("area")}>
-              {area ? <AreaBadge area={area} size="md" /> : <>Area</>}
-            </button>
+            {more && (
+              <div id="capture-more" className="space-y-3 pt-1">
+                <div className="rounded-[var(--radius-card)] border border-line bg-white p-3 focus-within:border-primary">
+                  <RichText key={notesKey} value={notes} onChange={setNotes} label="Notes and links" placeholder="Notes or links" minimal />
+                  {lines.length > 1 && notes && <p className="mt-1 text-xs text-muted">Notes are added to each task.</p>}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={chip} aria-expanded={control === "project"} aria-label={`Project: ${project?.title ?? "none"}`}
+                    onClick={() => toggle("project")}>
+                    <FolderKanban className="size-4 text-muted" aria-hidden="true" /><span className="max-w-40 truncate">{project?.title ?? "Project"}</span>
+                  </button>
+                  <button type="button" className={chip} aria-expanded={control === "area"} aria-label={`Area: ${area?.name ?? "none"}`}
+                    onClick={() => toggle("area")}>
+                    {area ? <AreaBadge area={area} size="md" /> : <>Area</>}
+                  </button>
+                </div>
+                {control === "project" && (
+                  <div role="group" aria-label="Choose project" className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
+                    <button type="button" aria-pressed={!projectId} onClick={() => { setProjectId(null); setControl(null); }}
+                      className="min-h-10 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium aria-pressed:border-primary aria-pressed:bg-primary-soft">Not in a project</button>
+                    {projects.filter((p) => p.status !== "done").map((p) => (
+                      <button key={p.id} type="button" aria-pressed={projectId === p.id} onClick={() => { setProjectId(p.id); setControl(null); }}
+                        className="min-h-10 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium aria-pressed:border-primary aria-pressed:bg-primary-soft">{p.title}</button>
+                    ))}
+                  </div>
+                )}
+                {control === "area" && (
+                  <div role="group" aria-label="Choose area" className="flex flex-wrap gap-2">
+                    <button type="button" aria-pressed={!areaId} onClick={() => setAreaId(null)}
+                      className="min-h-11 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium aria-pressed:border-primary aria-pressed:bg-primary-soft">No area</button>
+                    {[...areas].sort((a, b) => a.sort - b.sort).map((candidate) => (
+                      <button key={candidate.id} type="button" aria-pressed={areaId === candidate.id} aria-label={candidate.name}
+                        onClick={() => setAreaId(candidate.id)}
+                        className="min-h-11 rounded-[var(--radius-control)] border border-line bg-white px-3 aria-pressed:border-primary aria-pressed:bg-primary-soft">
+                        <AreaBadge area={candidate} size="md" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-
-          {control === "schedule" && (
-            <SchedulePicker value={when} onPick={(next) => { setWhen(next); setControl(null); }} onTime={setWhen} />
-          )}
-          {control === "project" && (
-            <div role="group" aria-label="Choose project" className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
-              <button type="button" aria-pressed={!projectId} onClick={() => { setProjectId(null); setControl(null); }}
-                className="min-h-10 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium aria-pressed:border-primary aria-pressed:bg-primary-soft">Not in a project</button>
-              {projects.filter((p) => p.status !== "done").map((p) => (
-                <button key={p.id} type="button" aria-pressed={projectId === p.id} onClick={() => { setProjectId(p.id); setControl(null); }}
-                  className="min-h-10 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium aria-pressed:border-primary aria-pressed:bg-primary-soft">{p.title}</button>
-              ))}
-            </div>
-          )}
-          {control === "area" && (
-            <div role="group" aria-label="Choose area" className="flex flex-wrap gap-2">
-              <button type="button" aria-pressed={!areaId} onClick={() => setAreaId(null)}
-                className="min-h-11 rounded-[var(--radius-control)] border border-line bg-white px-3 text-sm font-medium aria-pressed:border-primary aria-pressed:bg-primary-soft">No area</button>
-              {[...areas].sort((a, b) => a.sort - b.sort).map((candidate) => (
-                <button key={candidate.id} type="button" aria-pressed={areaId === candidate.id} aria-label={candidate.name}
-                  onClick={() => setAreaId(candidate.id)}
-                  className="min-h-11 rounded-[var(--radius-control)] border border-line bg-white px-3 aria-pressed:border-primary aria-pressed:bg-primary-soft">
-                  <AreaBadge area={candidate} size="md" />
-                </button>
-              ))}
-            </div>
-          )}
         </div>
         <footer className="shrink-0 space-y-2 border-t border-line bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-5">
           {error && <p role="alert" className="text-sm text-danger">{error} Your draft is still here; try again.</p>}

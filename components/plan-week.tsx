@@ -119,7 +119,7 @@ export function BatchStep({ items }: { items: Item[] }) {
             className="mt-1.5 rounded-lg border border-[var(--line)] bg-white px-2.5 py-2 text-[13px] sm:cursor-grab">
             <div className="flex items-start gap-2"><span className="min-w-0 flex-1">{i.title}</span><WorkTag item={i} /></div>
             <select value={i.batch_id ?? ""} onChange={(e) => moveTo(i.id, e.target.value || null)} aria-label={`Batch for ${i.title}`}
-              className="mt-1 w-full bg-transparent text-xs text-[var(--muted)] sm:hidden">
+              className="mt-1 w-full rounded bg-transparent text-xs text-[var(--muted)] focus-visible:ring-1 focus-visible:ring-primary sm:hidden">
               <option value="">Not grouped</option>
               {batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
