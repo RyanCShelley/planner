@@ -2,6 +2,7 @@
 
 import { authHeaders } from "./integrations";
 import { showError } from "./data";
+import type { CompanionRole } from "./companion";
 
 export type DiscussTopic = {
   id: string;
@@ -9,6 +10,8 @@ export type DiscussTopic = {
   summary: string;
   project_id: string | null;
   area_id: string | null;
+  companion?: CompanionRole;
+  pinned?: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -48,10 +51,29 @@ export async function createDiscussTopic(payload: {
   title: string;
   project_id?: string | null;
   area_id?: string | null;
+  companion?: CompanionRole;
+  pinned?: boolean;
 }): Promise<DiscussTopic> {
   const data = await apiJson<{ topic: DiscussTopic }>("/api/discuss/topics", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+  return data.topic;
+}
+
+export async function updateDiscussTopic(
+  id: string,
+  patch: {
+    title?: string;
+    project_id?: string | null;
+    area_id?: string | null;
+    companion?: CompanionRole;
+    pinned?: boolean;
+  },
+): Promise<DiscussTopic> {
+  const data = await apiJson<{ topic: DiscussTopic }>(`/api/discuss/topics/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
   });
   return data.topic;
 }
@@ -67,10 +89,11 @@ export async function deleteDiscussTopic(id: string): Promise<void> {
 export async function sendDiscussMessage(
   topicId: string,
   body: string,
+  companion?: CompanionRole,
 ): Promise<{ topic: DiscussTopic; user_message: DiscussMessage; assistant_message: DiscussMessage }> {
   return apiJson(`/api/discuss/topics/${encodeURIComponent(topicId)}/messages`, {
     method: "POST",
-    body: JSON.stringify({ body }),
+    body: JSON.stringify(companion ? { body, companion } : { body }),
   });
 }
 

@@ -22,7 +22,7 @@ export function HelmHeader() {
   // Tasks draws its own header: the Mac top bar keeps only Ask Helm + Capture there (Ryan, Dec 16), the iPhone none.
   // "What do I need?" left the header everywhere (Ryan, Dec 16); it opens from Celebrate > Resets.
   const path = usePathname() ?? "";
-  const lean = path.startsWith("/actions");
+  const lean = path.startsWith("/actions") || path.startsWith("/companion");
   const onToday = path.startsWith("/helm"); // Today draws its own header; the panels below still live here.
 
   function flashToast(msg: string) {
