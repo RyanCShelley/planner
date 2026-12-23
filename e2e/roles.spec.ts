@@ -34,7 +34,7 @@ test("a role gets an icon on its area page, and a task can be given that role", 
   await card.getByRole("button", { name: "Save", exact: true }).click();
   expect((await patched).ok()).toBe(true);
   await page.reload();
-  await expect(page.getByRole("region", { name: "Family", exact: true }).getByRole("button", { name: task, exact: true })).toBeVisible();
+  await expect(rowButton(page, task)).toBeVisible();
   if (info.project.name === "mac") await page.screenshot({ path: "test-results/screens/mac-role-row.png" });
 
   // The card shows the role, and moving the task to another area clears it.

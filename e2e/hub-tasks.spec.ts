@@ -25,10 +25,13 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     // The front door and the old Inbox both land on Helm.
     await page.goto("/inbox");
     await expect(page).toHaveURL(/\/helm$/);
-    // Today (new design, 2026-12-22): the focus card, then the plan with what is due or late.
+    // Today: focus card, then Personal shows what is due today and tucks late tasks behind a Late pill.
     await expect(page.getByRole("heading", { name: "Today", level: 1 })).toBeVisible();
     const personal = page.getByRole("region", { name: "Personal" });
-    for (const title of ["Get two counter quotes", "Pick a demo weekend", "Order filters"]) await expect(personal.getByText(title, { exact: true })).toBeVisible();
+    for (const title of ["Get two counter quotes", "Order filters"]) await expect(personal.getByText(title, { exact: true })).toBeVisible();
+    await expect(personal.getByText("Pick a demo weekend", { exact: true })).toHaveCount(0);
+    await personal.getByRole("button", { name: "Late (1)" }).click();
+    await expect(personal.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
     await expect(personal.getByText("Call the plumber", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Daily Review" }).getByRole("button", { name: /Daily Review/ })).toBeVisible();
     // The focus is kept on today's check-in.
@@ -43,22 +46,21 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await expect(page.getByRole("textbox", { name: "Today's focus" })).toHaveValue(focusText);
     await shot(page, info.project.name, "helm");
 
-    // Tasks (new design, 2026-12-22): grouped by area; by project and part when he asks. No calendar on the page.
+    // Tasks (Apple Reminders layout, 2026-12-23): one singular list at a time, smart filters + My Lists + Projects.
     await page.goto("/actions?show=today");
-    await expect(page.getByRole("button", { name: "3 tasks. Change what shows" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Family", exact: true }).getByText("Pick a demo weekend", { exact: true })).toBeVisible();
-    await expect(page.getByRole("region", { name: "General", exact: true }).getByText("Order filters", { exact: true })).toBeVisible();
-    await tasksOption(page, "Batch and project");
-    await expect(page.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
-    await expect(page.getByText("Order filters", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("tasks-count")).toHaveText("3 tasks");
+    await expect(page.getByRole("region", { name: "Today", exact: true }).getByText("Pick a demo weekend", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Today", exact: true }).getByText("Order filters", { exact: true })).toBeVisible();
+    await expect(page.getByText("Call the plumber", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: /calendar/i })).toHaveCount(0);
+    await shot(page, info.project.name, "tasks");
+    await tasksOption(page, `Kitchen ${suffix}`);
     const group = page.getByRole("region", { name: `Kitchen ${suffix}` });
     await expect(group.getByRole("heading", { name: "Part 2 · Demo" })).toBeVisible();
     await expect(group.getByText("Get two counter quotes", { exact: true })).toBeVisible();
     await expect(group.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
+    await tasksOption(page, "Unbatched");
     await expect(page.getByRole("region", { name: "Unbatched" }).getByText("Order filters", { exact: true })).toBeVisible();
-    await expect(page.getByText("Call the plumber", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("region", { name: /calendar/i })).toHaveCount(0);
-    await shot(page, info.project.name, "tasks");
     await page.goto("/actions?show=week");
     if (new Date(`${t}T12:00:00`).getDay() !== 0) await expect(page.getByText("Call the plumber", { exact: true })).toBeVisible();
     await page.goto("/actions?show=all");

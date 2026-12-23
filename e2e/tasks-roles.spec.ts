@@ -55,29 +55,24 @@ test("tasks by project and part; roles moving toward or away", async ({ page, co
   await call("day_checkins", Array.from({ length: 10 }, (_, i) => ({ day: day(-i - 1), area_ratings: { [area("Faith")]: 3, [area("Family")]: 2, [area("Fortitude")]: i % 2 ? 1 : 2 } })));
 
   try {
-    // Tasks: every open task by area; This week, grouped by project, then part in the approved order.
+    // Tasks: Apple Reminders lists; opening the project list shows its parts in approved order.
     await page.goto("/tasks");
     await expect(page).toHaveURL(/\/actions$/);
     await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Fortitude", exact: true }).getByText("Sign up for the Feb 10K")).toBeVisible();
-    await tasksOption(page, "This week");
-    await expect(page.getByText("Showing what's due this week or late.")).toBeVisible();
-    await expect(page.getByText("Sign up for the Feb 10K")).toHaveCount(0);
-    await tasksOption(page, "Batch and project");
+    await tasksOption(page, cabinTitle);
     const cabinGroup = page.getByRole("region", { name: cabinTitle });
     await expect(cabinGroup.getByRole("heading", { name: "Part 2 · Demo the kitchen" })).toBeVisible();
     await expect(cabinGroup.getByRole("heading", { name: "Part 3 · Plumbing rough-in" })).toBeVisible();
     await expect(cabinGroup.getByText("Measure the kitchen")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Unbatched" }).getByText("Renew car registration")).toBeVisible();
-    await page.getByRole("button", { name: "Show all" }).click();
+    await tasksOption(page, "All");
     await expect(page.getByText("Sign up for the Feb 10K")).toBeVisible();
     await page.getByText("Get two quotes for cabinet removal").click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await shot(page, info.project.name, "tasks");
     await page.keyboard.press("Escape");
-    // Today includes what's overdue, as in Teamwork.
+    // Today includes what's overdue.
     await page.goto("/actions?show=today");
-    const todayList = page.getByRole("region", { name: "Family", exact: true });
+    const todayList = page.getByRole("region", { name: "Today", exact: true });
     await expect(todayList.getByText("Get two quotes for cabinet removal")).toBeVisible();
     await expect(todayList.getByText("Rent a dumpster for the weekend")).toBeVisible();
 

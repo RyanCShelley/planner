@@ -44,10 +44,10 @@ test("add a single action to a project, with and without a date", async ({ page,
   expect(rows[0].due_date).toBeNull();
   expect(rows[1].due_date).toBe(shiftDays(localToday(), 1));
 
-  // The undated one is in Tasks > No date, tagged with its project, and under it when grouped that way.
+  // The undated one is in Tasks > No date, tagged with its project, and shows under that project list.
   await page.goto("/actions?show=nodate");
   await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: plain, exact: true })).toHaveAccessibleDescription(new RegExp(projectName));
-  await tasksOption(page, "Batch and project");
+  await tasksOption(page, projectName);
   await expect(page.getByRole("region", { name: projectName }).getByText(plain, { exact: true })).toBeVisible();
 });

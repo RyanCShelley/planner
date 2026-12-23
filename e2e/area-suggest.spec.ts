@@ -34,7 +34,7 @@ test("a task saved without an area is filed by Helm, and Change moves it", async
   }
 
   await expect(page.getByText("Helm filed it under Faith")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Faith", exact: true }).getByRole("button", { name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
   await page.screenshot({ path: `test-results/screens/area-suggest/${info.project.name}-filed.png` });
   const [saved] = await call<Row>(`items?title=eq.${encodeURIComponent(title)}&select=id,area_id`);
   expect(saved.area_id).toBe(faith.id);
@@ -48,7 +48,7 @@ test("a task saved without an area is filed by Helm, and Change moves it", async
   await picker.getByRole("button", { name: "Fortitude" }).click();
   await expect(picker).toHaveCount(0);
   await expect.poll(async () => (await call<Row>(`items?id=eq.${saved.id}&select=id,area_id`))[0].area_id).toBe(fortitude.id);
-  await expect(page.getByRole("region", { name: "Fortitude", exact: true }).getByRole("button", { name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
   await noErrors(page);
 });
 

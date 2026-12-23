@@ -1,7 +1,7 @@
 // Run with: node --experimental-strip-types --test lib/tasks-view.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_VIEW, factsLine, groupByAreas, groupByHome, homeOf, isListed, suggestBatch, viewFromShow, viewTasks } from "./tasks-view.ts";
+import { DEFAULT_VIEW, factsLine, groupByAreas, groupByHome, homeOf, isListed, matchesSmartFilter, selectionFromParams, smartCounts, suggestBatch, tasksForSelection, viewFromShow, viewTasks } from "./tasks-view.ts";
 import type { Area, Item, Project } from "./types.ts";
 
 let n = 0;
@@ -93,4 +93,41 @@ test("the typing hint learns from where tasks already sit", () => {
   assert.equal(suggestBatch("Order furnace filters", items, B), "home");
   assert.equal(suggestBatch("Plan date night", items, B), "family");
   assert.equal(suggestBatch("Zzz", items, B), null);
+});
+
+test("Apple Reminders smart filters and counts (Today, Scheduled, All, Flagged, Urgent, Recurring)", () => {
+  const items = [
+    item("late", { due_date: "2026-12-10" }),
+    item("today", { due_date: TODAY, must: true }),
+    item("future", { due_date: "2026-12-20", repeat: "weekly" }),
+    item("flagged_nodate", { must: true }),
+    item("urgent_p1", { priority: 1 }),
+    item("plain"),
+    item("sub_of_today", { parent_id: "today", due_date: TODAY }),
+  ];
+
+  const c = smartCounts(items, TODAY);
+  assert.deepEqual(c, {
+    today: 2, // late + today (subtask nested under today isn't double counted)
+    scheduled: 3, // late + today + future
+    all: 6, // 6 top-level tasks
+    flagged: 2, // today + flagged_nodate
+    urgent: 2, // late + urgent_p1
+    recurring: 1, // future
+  });
+
+  assert.equal(matchesSmartFilter(items[0], "urgent", TODAY), true);
+  assert.equal(matchesSmartFilter(items[2], "recurring", TODAY), true);
+  assert.deepEqual(selectionFromParams("today", null), { kind: "smart", filter: "today" });
+  assert.deepEqual(selectionFromParams("nodate", null), { kind: "nodate" });
+  assert.deepEqual(selectionFromParams(null, "week"), { kind: "week" });
+
+  const inHome = tasksForSelection(
+    [item("h1", { batch_id: "home" }), item("f1", { batch_id: "family" })],
+    { kind: "batch", id: "home" },
+    TODAY,
+    "",
+    { goals: [], projects: P, batches: B },
+  );
+  assert.deepEqual(ids(inHome), ["h1"]);
 });
