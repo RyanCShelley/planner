@@ -86,6 +86,7 @@ export default function TasksPage() {
 
   // On mobile, null means the Reminders home (tiles + My Lists). On desktop, defaults to Today.
   const [selection, setSelection] = useState<TaskSelection | null>(null);
+  const [prevSelection, setPrevSelection] = useState<TaskSelection>({ kind: "smart", filter: "today" });
   const [initialized, setInitialized] = useState(false);
   const [query, setQuery] = useState("");
   const [openItem, setOpenItem] = useState<Item | null>(null);
@@ -103,21 +104,30 @@ export default function TasksPage() {
     const fromUrl = selectionFromParams(params.get("show"), params.get("view"));
     if (fromUrl) {
       setSelection(fromUrl);
+      if (fromUrl.kind !== "completed") setPrevSelection(fromUrl);
       window.sessionStorage.setItem(SAVED_SEL, JSON.stringify(fromUrl));
     } else if (desktop) {
       const saved = JSON.parse(window.sessionStorage.getItem(SAVED_SEL) ?? "null") as TaskSelection | null;
-      setSelection(saved ?? { kind: "smart", filter: "today" });
+      const initial = saved ?? { kind: "smart", filter: "today" };
+      setSelection(initial);
+      if (initial.kind !== "completed") setPrevSelection(initial);
     } else {
       // Mobile direct open starts on the clean 2x3 tiles + My Lists overview.
       setSelection(null);
     }
-    if (params.has("show") || params.has("view")) window.history.replaceState(null, "", "/actions");
     setInitialized(true);
   }, [desktop, initialized]);
 
   function pick(next: TaskSelection | null) {
+    if (selection && selection.kind !== "completed") setPrevSelection(selection);
     setSelection(next);
-    if (next) window.sessionStorage.setItem(SAVED_SEL, JSON.stringify(next));
+    if (next) {
+      window.sessionStorage.setItem(SAVED_SEL, JSON.stringify(next));
+      if (next.kind !== "completed") setPrevSelection(next);
+    }
+    if (typeof window !== "undefined" && window.location.search) {
+      window.history.replaceState(null, "", "/actions");
+    }
   }
 
   const { areas, loading: areasLoading } = useAreas();
@@ -505,6 +515,15 @@ export default function TasksPage() {
                 >
                   {activeInfo.title}
                 </h2>
+                {effectiveSelection.kind === "completed" && (
+                  <button
+                    type="button"
+                    onClick={() => pick(prevSelection)}
+                    className="inline-flex h-9 items-center gap-1 rounded-full border border-line bg-white px-3.5 text-xs font-semibold text-primary hover:border-primary"
+                  >
+                    Back to the list
+                  </button>
+                )}
                 {effectiveSelection.kind !== "week" && effectiveSelection.kind !== "completed" && (
                   <span
                     data-testid="tasks-count"
@@ -543,6 +562,15 @@ export default function TasksPage() {
                   >
                     Open project →
                   </Link>
+                )}
+                {effectiveSelection.kind === "completed" && (
+                  <button
+                    type="button"
+                    onClick={() => pick(prevSelection)}
+                    className="inline-flex h-9 items-center gap-1 rounded-full border border-line bg-white px-3.5 text-xs font-semibold text-primary hover:border-primary"
+                  >
+                    Back to the list
+                  </button>
                 )}
                 {effectiveSelection.kind !== "week" && effectiveSelection.kind !== "completed" && (
                   <button

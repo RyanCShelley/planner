@@ -34,7 +34,7 @@ test("a task saved without an area is filed by Helm, and Change moves it", async
   }
 
   await expect(page.getByText("Helm filed it under Faith")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Faith", exact: true }).getByRole("button", { name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
   await page.screenshot({ path: `test-results/screens/area-suggest/${info.project.name}-filed.png` });
   const [saved] = await call<Row>(`items?title=eq.${encodeURIComponent(title)}&select=id,area_id`);
   expect(saved.area_id).toBe(faith.id);

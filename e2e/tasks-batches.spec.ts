@@ -56,23 +56,23 @@ test("Tasks: Apple Reminders smart filters, My Lists (batches), Auto-batch, and 
 
     // Smart filter: Flagged shows only flagged tasks.
     await tasksOption(page, "Flagged");
-    await expect(page.getByRole("region", { name: "Flagged" }).getByText(boys, { exact: true })).toBeVisible();
-    await expect(page.getByText(lights, { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Flagged" }).getByRole("button", { name: boys, exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: lights, exact: true })).toHaveCount(0);
 
     // Smart filter: Recurring shows only repeating tasks.
     await tasksOption(page, "Recurring");
-    await expect(page.getByRole("region", { name: "Recurring" }).getByText(hockey, { exact: true })).toBeVisible();
-    await expect(page.getByText(boys, { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Recurring" }).getByRole("button", { name: hockey, exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: boys, exact: true })).toHaveCount(0);
 
     // Smart filter: Urgent shows overdue tasks.
     await tasksOption(page, "Urgent");
-    await expect(page.getByRole("region", { name: "Urgent" }).getByText(outline, { exact: true })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Urgent" }).getByText(lights, { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Urgent" }).getByRole("button", { name: outline, exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Urgent" }).getByRole("button", { name: lights, exact: true })).toBeVisible();
 
     // My Lists (= Batches): opening a batch shows only that batch's tasks.
     await tasksOption(page, "Home & Errands");
-    await expect(page.getByRole("region", { name: "Home & Errands" }).getByText(lights, { exact: true })).toBeVisible();
-    await expect(page.getByText(boys, { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Home & Errands" }).getByRole("button", { name: lights, exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: boys, exact: true })).toHaveCount(0);
 
     // Unbatched list + Auto-batch drawer.
     await page.route("**/api/ai/batch-assign", (route) =>
