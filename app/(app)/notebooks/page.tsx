@@ -30,6 +30,7 @@ import {
   mutate,
   openAskHelm,
   openTodaysEntry,
+  patchTableRows,
   saveNotebook,
   seedNotebooks,
   tickStartStep,
@@ -38,6 +39,7 @@ import {
   useNotes,
 } from "@/lib/data";
 import { fmtFullDate } from "@/lib/fmt";
+import { isBrowserOffline, offlineQueue } from "@/lib/offline-queue";
 import { htmlLines, stripHtml } from "@/lib/text";
 import type { Note, NoteField, NoteKind, Notebook } from "@/lib/types";
 
@@ -660,7 +662,7 @@ function GuidedEntry({
     if (normalized.length > 0) return normalized;
     return book.prompts.map((q) => ({ q, a: "" }));
   });
-  const [status, setStatus] = useState<"saved" | "saving" | null>(null);
+  const [status, setStatus] = useState<"saved" | "saving" | "offline" | null>(null);
   const dirty = useRef(false);
 
   // Start on the first unanswered question (or summary view if all prompts are already answered).
@@ -678,10 +680,19 @@ function GuidedEntry({
     if (!dirty.current) return;
     setStatus("saving");
     const timer = setTimeout(() => {
+      const patch = { title: title.trim() || note.title, fields };
+      if (isBrowserOffline()) {
+        patchTableRows<Note>("notes", (rows) =>
+          rows.map((n) => (n.id === note.id ? { ...n, ...patch, updated_at: new Date().toISOString() } : n)),
+        );
+        offlineQueue.enqueueUpdateNote(note.id, patch);
+        setStatus("offline");
+        return;
+      }
       void mutate(
         db()
           .from("notes")
-          .update({ title: title.trim() || note.title, fields })
+          .update(patch)
           .eq("id", note.id),
         "notes",
       ).then(() => setStatus("saved"));
@@ -732,7 +743,7 @@ function GuidedEntry({
           {book.name}
         </button>
         <span className="text-xs text-muted" role="status">
-          {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : ""}
+          {status === "saving" ? "Saving…" : status === "offline" ? "Saved offline" : status === "saved" ? "Saved" : ""}
         </span>
         <div className="ml-auto flex items-center gap-1.5">
           {fields.length > 0 && (
@@ -977,17 +988,26 @@ function NoteEntry({
   const [body, setBody] = useState(note.body);
   const [kind, setKind] = useState<NoteKind>(note.kind);
   const [areaId, setAreaId] = useState(note.area_id ?? "");
-  const [status, setStatus] = useState<"saved" | "saving" | null>(null);
+  const [status, setStatus] = useState<"saved" | "saving" | "offline" | null>(null);
   const dirty = useRef(false);
 
   useEffect(() => {
     if (!dirty.current) return;
     setStatus("saving");
     const timer = setTimeout(() => {
+      const patch = { title: title.trim() || "Untitled note", body, kind, area_id: areaId || null };
+      if (isBrowserOffline()) {
+        patchTableRows<Note>("notes", (rows) =>
+          rows.map((n) => (n.id === note.id ? { ...n, ...patch, updated_at: new Date().toISOString() } : n)),
+        );
+        offlineQueue.enqueueUpdateNote(note.id, patch);
+        setStatus("offline");
+        return;
+      }
       void mutate(
         db()
           .from("notes")
-          .update({ title: title.trim() || "Untitled note", body, kind, area_id: areaId || null })
+          .update(patch)
           .eq("id", note.id),
         "notes",
       ).then(() => setStatus("saved"));
@@ -1019,7 +1039,7 @@ function NoteEntry({
           {book?.name ?? "Notes"}
         </button>
         <span className="text-xs text-muted" role="status">
-          {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : ""}
+          {status === "saving" ? "Saving…" : status === "offline" ? "Saved offline" : status === "saved" ? "Saved" : ""}
         </span>
         <div className="ml-auto flex items-center gap-1.5">
           <MicButton

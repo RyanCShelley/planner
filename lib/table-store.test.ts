@@ -163,3 +163,58 @@ test("coalesces bursts of invalidations while a load is already in flight", asyn
   assert.deepEqual(store.snapshot(), [{ n: 2 }]);
   unsub();
 });
+
+test("hydrates immediately from local cache, suppresses offline fetch errors, and supports optimistic patchTable", async () => {
+  const mem = new Map<string, unknown[]>();
+  mem.set("items:cached", [{ id: "cached-1", title: "Cached task" }]);
+  let offline = true;
+  const errors: string[] = [];
+
+  const registry = new TableStoreRegistry({
+    subscribeRealtime: () => () => {},
+    onError: (msg) => errors.push(msg),
+    isOffline: () => offline,
+    storage: {
+      readSync: <T,>(k: string) => (mem.get(k) as T[] | undefined) ?? null,
+      read: async <T,>(k: string) => (mem.get(k) as T[] | undefined) ?? null,
+      write: async <T,>(k: string, rows: T[]) => {
+        mem.set(k, rows);
+      },
+      clear: async () => {
+        mem.clear();
+      },
+    },
+  });
+
+  const store = registry.acquire<{ id: string; title: string }>("items", "items:cached", async () => {
+    if (offline) throw new TypeError("Failed to fetch");
+    return { data: [{ id: "live-1", title: "Fresh from server" }] };
+  });
+
+  // Warm synchronous snapshot is already available before network finishes.
+  assert.deepEqual(store.snapshot(), [{ id: "cached-1", title: "Cached task" }]);
+
+  const unsub = store.subscribe(() => {});
+  await new Promise((r) => setTimeout(r, 0));
+  // Offline fetch failure did NOT wipe cached rows or emit an error toast.
+  assert.deepEqual(store.snapshot(), [{ id: "cached-1", title: "Cached task" }]);
+  assert.deepEqual(errors, []);
+
+  // Optimistic offline patch updates active store and persists to storage.
+  registry.patchTable<{ id: string; title: string }>("items", (rows) => [
+    ...rows,
+    { id: "offline-2", title: "Added offline" },
+  ]);
+  assert.equal(store.snapshot()?.length, 2);
+  assert.equal((mem.get("items:cached") as unknown[]).length, 2);
+
+  // Coming back online refreshes with fresh server rows and persists them.
+  offline = false;
+  await store.reload();
+  assert.deepEqual(store.snapshot(), [{ id: "live-1", title: "Fresh from server" }]);
+  assert.deepEqual(mem.get("items:cached"), [{ id: "live-1", title: "Fresh from server" }]);
+
+  registry.reset();
+  assert.equal(mem.size, 0);
+  unsub();
+});

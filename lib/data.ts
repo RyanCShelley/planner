@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useId, useMemo, useSyncExternalStore } from "react";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
+import { localTableCache, setCacheUserScope } from "./local-cache";
+import { isBrowserOffline, offlineQueue, type OfflineMutation, type OfflineSyncSnapshot } from "./offline-queue";
 import { usePendingDeletes } from "./pending-deletes";
 import { TableStoreRegistry, type TableLoadResult } from "./table-store";
 import type { Area, AreaFocus, AreaRole, Block, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, DayOff, Note, Notebook, StartStep, AboutSection, HelmContext, Project, UserSettings, TeamworkConnection, TeamworkMove, TaskBatch } from "./types";
@@ -34,6 +36,71 @@ export async function mutate(q: PromiseLike<{ error: { message: string } | null 
 let registry: TableStoreRegistry | null = null;
 let wired = false;
 
+async function runOfflineMutation(mutation: OfflineMutation): Promise<{ ok: boolean; retryable?: boolean; error?: string }> {
+  if (isBrowserOffline()) return { ok: false, retryable: true, error: "Still offline." };
+
+  if (mutation.kind === "create_item") {
+    const { error } = await db().from("items").insert(mutation.row).select("id").single();
+    if (error) {
+      const retryable = /fetch|network|timeout|502|503|504/i.test(error.message);
+      return { ok: false, retryable, error: error.message };
+    }
+    return { ok: true };
+  }
+
+  if (mutation.kind === "complete_item") {
+    const { data } = await db().auth.getSession();
+    try {
+      const res = await fetch(`/api/items/${mutation.itemId}/complete`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+      });
+      if (res.ok || res.status === 404) return { ok: true };
+      return { ok: false, retryable: res.status >= 500, error: `Sync failed (${res.status})` };
+    } catch {
+      return { ok: false, retryable: true, error: "Couldn't reach Helm yet." };
+    }
+  }
+
+  if (mutation.kind === "update_note") {
+    const { error } = await db().from("notes").update(mutation.patch).eq("id", mutation.noteId);
+    if (error) {
+      const retryable = /fetch|network|timeout|502|503|504/i.test(error.message);
+      return { ok: false, retryable, error: error.message };
+    }
+    return { ok: true };
+  }
+
+  return { ok: true };
+}
+
+/** Flush queued offline mutations now and refresh affected tables once confirmed. */
+export async function syncOfflineNow() {
+  if (isBrowserOffline()) return;
+  const res = await offlineQueue.flush(runOfflineMutation);
+  if (res.tables.length > 0) changed(res.tables);
+}
+
+const SERVER_OFFLINE: OfflineSyncSnapshot = {
+  online: true,
+  pendingCount: 0,
+  syncing: false,
+  lastSyncedCount: 0,
+  lastSyncedAt: null,
+  lastError: null,
+};
+
+export function useOfflineSync(): OfflineSyncSnapshot {
+  // Ensure global online/offline listeners are attached when any component subscribes.
+  if (typeof window !== "undefined") getRegistry();
+  return useSyncExternalStore(offlineQueue.subscribe, offlineQueue.snapshot, () => SERVER_OFFLINE);
+}
+
+/** Optimistically patch all active stores for a table (e.g. when writing offline). */
+export function patchTableRows<T>(table: string, updater: (rows: T[]) => T[]) {
+  getRegistry().patchTable<T>(table, updater);
+}
+
 function getRegistry(): TableStoreRegistry {
   if (!registry) {
     registry = new TableStoreRegistry({
@@ -47,16 +114,45 @@ function getRegistry(): TableStoreRegistry {
         };
       },
       onError: showError,
+      storage: localTableCache,
+      isOffline: isBrowserOffline,
     });
   }
   if (!wired && typeof window !== "undefined") {
     wired = true;
+    offlineQueue.setOnline(navigator.onLine !== false);
     window.addEventListener(CHANGED, (event) => {
       const tables = (event as CustomEvent<{ tables?: string | string[] } | undefined>).detail?.tables;
       registry?.invalidate(tables);
     });
-    db().auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_OUT") registry?.reset();
+    window.addEventListener("online", () => {
+      offlineQueue.setOnline(true);
+      void syncOfflineNow().then(() => registry?.invalidate());
+    });
+    window.addEventListener("offline", () => {
+      offlineQueue.setOnline(false);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && navigator.onLine !== false) {
+        void syncOfflineNow();
+      }
+    });
+    void db()
+      .auth.getSession()
+      .then(({ data }) => {
+        setCacheUserScope(data.session?.user?.id ?? null);
+        if (navigator.onLine !== false && offlineQueue.snapshot().pendingCount > 0) {
+          void syncOfflineNow();
+        }
+      });
+    db().auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") {
+        setCacheUserScope(null);
+        offlineQueue.clear();
+        registry?.reset();
+      } else if (session?.user?.id) {
+        setCacheUserScope(session.user.id);
+      }
     });
   }
   return registry;
@@ -196,6 +292,12 @@ export async function convertItemToNote(id: string, title: string, body: string 
 }
 
 export async function completeItem(id: string) {
+  if (isBrowserOffline()) {
+    patchTableRows<Item>("items", (rows) => rows.filter((r) => r.id !== id));
+    offlineQueue.enqueueCompleteItem(id);
+    window.dispatchEvent(new CustomEvent(ITEM_COMPLETED, { detail: id }));
+    return { next_due: null };
+  }
   const { data } = await db().auth.getSession();
   const res = await fetch(`/api/items/${id}/complete`, {
     method: "POST",

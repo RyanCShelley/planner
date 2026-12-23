@@ -1,5 +1,6 @@
 import { HelmHeader } from "@/components/helm-header";
 import { MenuDrawer, Sidebar } from "@/components/nav";
+import { OfflineBanner } from "@/components/offline-banner";
 import { PhoneAskBar } from "@/components/ask-helm";
 import { Toast } from "@/components/toast";
 import { CelebrateHost } from "@/components/celebrate-host";
@@ -11,6 +12,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <HelmHeader />
+        <OfflineBanner />
         <main className="min-w-0 flex-1 p-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] md:p-8">{children}</main>
       </div>
       <PhoneAskBar />
