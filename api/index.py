@@ -28,6 +28,7 @@ import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, Path, Query, Request, UploadFile
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.concurrency import run_in_threadpool
@@ -45,6 +46,16 @@ app = FastAPI(
 )
 bearer = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
+
+# The Capacitor iPhone app loads bundled pages at capacitor://localhost, so browser CORS applies to its
+# API calls. Allow only that exact origin with bearer Authorization (never cookies).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["capacitor://localhost"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+    allow_credentials=False,
+)
 
 
 @app.middleware("http")

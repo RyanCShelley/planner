@@ -1,5 +1,6 @@
 "use client";
 
+import { api } from "./app-shell";
 import { db, showError } from "./data";
 import type { ActionKind, ActionSpec, Repeat } from "./types";
 
@@ -50,7 +51,7 @@ export async function connectGoogleCalendar() {
 }
 
 export async function fetchCalendarEvents(start: string, end: string): Promise<{ connected: boolean; can_write?: boolean; events: CalendarEvent[] }> {
-  const res = await fetch(`/api/calendar/events?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, {
+  const res = await fetch(api(`/api/calendar/events?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`), {
     headers: await authHeaders(),
   });
   if (!res.ok) return { connected: false, events: [] };
@@ -58,7 +59,7 @@ export async function fetchCalendarEvents(start: string, end: string): Promise<{
 }
 
 export async function askHelm(question: string): Promise<string> {
-  const res = await fetch("/api/ai/ask", {
+  const res = await fetch(api("/api/ai/ask"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ question }),
@@ -75,7 +76,7 @@ export async function askHelm(question: string): Promise<string> {
 /** Tidy a raw dictation into clean capture lines. Returns null when the cleanup call fails (the caller keeps the raw text). */
 export async function cleanDictation(text: string): Promise<string[] | null> {
   try {
-    const res = await fetch("/api/ai/clean-dictation", {
+    const res = await fetch(api("/api/ai/clean-dictation"), {
       method: "POST",
       headers: { ...(await authHeaders()), "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
@@ -90,7 +91,7 @@ export async function cleanDictation(text: string): Promise<string[] | null> {
 
 /** Make a capture token for the Apple Shortcut. The token comes back this once; Helm keeps only its hash. */
 export async function createCaptureToken(label: string): Promise<{ id: string; label: string; token: string }> {
-  const res = await fetch("/api/capture/tokens", {
+  const res = await fetch(api("/api/capture/tokens"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ label }),
@@ -103,7 +104,7 @@ export async function createCaptureToken(label: string): Promise<{ id: string; l
 export async function transcribeAudio(blob: Blob, filename = "capture.webm"): Promise<string> {
   const form = new FormData();
   form.append("file", blob, filename);
-  const res = await fetch("/api/ai/transcribe", {
+  const res = await fetch(api("/api/ai/transcribe"), {
     method: "POST",
     headers: await authHeaders(),
     body: form,
@@ -116,7 +117,7 @@ export async function transcribeAudio(blob: Blob, filename = "capture.webm"): Pr
 export async function extractImageList(file: File): Promise<string[]> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch("/api/ai/extract-image", {
+  const res = await fetch(api("/api/ai/extract-image"), {
     method: "POST",
     headers: await authHeaders(),
     body: form,
@@ -130,7 +131,7 @@ export async function extractImageList(file: File): Promise<string[]> {
 export async function transcribeInk(pages: Blob[]): Promise<{ title: string; html: string }> {
   const form = new FormData();
   pages.forEach((b, i) => form.append("files", b, `page-${i + 1}.png`));
-  const res = await fetch("/api/ai/transcribe-ink", { method: "POST", headers: await authHeaders(), body: form });
+  const res = await fetch(api("/api/ai/transcribe-ink"), { method: "POST", headers: await authHeaders(), body: form });
   if (!res.ok) {
     showError("Helm couldn't read those pages. Try again.");
     throw new Error(await res.text());
@@ -167,7 +168,7 @@ export async function enablePushNotifications(): Promise<boolean> {
     applicationServerKey: urlBase64ToUint8Array(vapidKey) as BufferSource,
   }));
   const json = sub.toJSON();
-  const res = await fetch("/api/push/subscribe", {
+  const res = await fetch(api("/api/push/subscribe"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -185,7 +186,7 @@ export async function enablePushNotifications(): Promise<boolean> {
 }
 
 export async function sendTestNotification(): Promise<{ sent: number; devices: number }> {
-  const res = await fetch("/api/push/test", {
+  const res = await fetch(api("/api/push/test"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -200,7 +201,7 @@ export async function sendTestNotification(): Promise<{ sent: number; devices: n
 
 /** Check a Teamwork API key and save it server-side (the browser never reads it back). */
 export async function connectTeamwork(site: string, apiKey: string): Promise<{ site: string; name: string | null }> {
-  const res = await fetch("/api/teamwork/connect", {
+  const res = await fetch(api("/api/teamwork/connect"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ site, api_key: apiKey }),
@@ -215,7 +216,7 @@ export async function connectTeamwork(site: string, apiKey: string): Promise<{ s
 // suggests actions for a part. Nothing is saved by these calls; the page saves what Ryan keeps.
 
 async function projectAi<T>(path: string, body: object, fallback: string): Promise<T> {
-  const res = await fetch(`/api/ai/project/${path}`, {
+  const res = await fetch(api(`/api/ai/project/${path}`), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -272,7 +273,7 @@ export type DeckDraft = {
 };
 
 export async function draftDeck(): Promise<DeckDraft> {
-  const res = await fetch("/api/ai/deck/draft", { method: "POST", headers: await authHeaders() });
+  const res = await fetch(api("/api/ai/deck/draft"), { method: "POST", headers: await authHeaders() });
   if (!res.ok) {
     const detail = await res.json().then((j: { detail?: unknown }) => (typeof j.detail === "string" ? j.detail : ""), () => "");
     showError(detail || "Helm couldn't draft the cards.");
@@ -311,7 +312,7 @@ export const sendToTeamwork = (itemId: string, tasklistId: string, dueDate: stri
 export type AboutDraft = { section: "who" | "matters" | "work" | "lately"; body: string };
 
 export async function draftAbout(sections?: AboutDraft["section"][]): Promise<AboutDraft[]> {
-  const res = await fetch("/api/ai/about/draft", {
+  const res = await fetch(api("/api/ai/about/draft"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify(sections ? { sections } : {}),
@@ -327,7 +328,7 @@ export async function draftAbout(sections?: AboutDraft["section"][]): Promise<Ab
 export type Commitment = { title: string; when: "today" | "tomorrow" | "week" | "next_week" | null };
 
 export async function findCommitments(text: string): Promise<Commitment[]> {
-  const res = await fetch("/api/ai/commitments", {
+  const res = await fetch(api("/api/ai/commitments"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
@@ -346,7 +347,7 @@ export async function fetchTodayChat(day: string): Promise<{
   messages: import("./types").ChatMessageRecord[];
   proposals: import("./types").ChatProposal[];
 }> {
-  const res = await fetch(`/api/chat/today?day=${encodeURIComponent(day)}`, {
+  const res = await fetch(api(`/api/chat/today?day=${encodeURIComponent(day)}`), {
     headers: await authHeaders(),
   });
   if (!res.ok) throw new Error(await res.text());
@@ -365,7 +366,7 @@ export async function postChatMessage(payload: {
   proposal: import("./types").ChatProposal | null;
   mutated: boolean;
 }> {
-  const res = await fetch("/api/chat/message", {
+  const res = await fetch(api("/api/chat/message"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -383,7 +384,7 @@ export async function postChatUndo(messageId: string, actionIndex: number): Prom
   message: import("./types").ChatMessageRecord;
   already_undone: boolean;
 }> {
-  const res = await fetch("/api/chat/undo", {
+  const res = await fetch(api("/api/chat/undo"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ message_id: messageId, action_index: actionIndex }),
@@ -401,7 +402,7 @@ export async function approveProposalApi(proposalId: string): Promise<{
   proposal: import("./types").ChatProposal;
   applied: import("./types").ChatAction[];
 }> {
-  const res = await fetch(`/api/chat/proposals/${encodeURIComponent(proposalId)}/approve`, {
+  const res = await fetch(api(`/api/chat/proposals/${encodeURIComponent(proposalId)}/approve`), {
     method: "POST",
     headers: await authHeaders(),
   });
@@ -417,7 +418,7 @@ export async function approveProposalApi(proposalId: string): Promise<{
 export async function cancelProposalApi(proposalId: string): Promise<{
   proposal: import("./types").ChatProposal;
 }> {
-  const res = await fetch(`/api/chat/proposals/${encodeURIComponent(proposalId)}/cancel`, {
+  const res = await fetch(api(`/api/chat/proposals/${encodeURIComponent(proposalId)}/cancel`), {
     method: "POST",
     headers: await authHeaders(),
   });
@@ -433,7 +434,7 @@ export async function fetchAiModels(): Promise<{
   default_model: string;
   current_model: string | null;
 }> {
-  const res = await fetch("/api/chat/models", { headers: await authHeaders() });
+  const res = await fetch(api("/api/chat/models"), { headers: await authHeaders() });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
@@ -448,7 +449,7 @@ export type MorningBriefResponse = {
 };
 
 export async function fetchMorningBrief(day: string, refresh = false): Promise<MorningBriefResponse> {
-  const res = await fetch("/api/morning/brief", {
+  const res = await fetch(api("/api/morning/brief"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ day, refresh }),
@@ -460,7 +461,7 @@ export async function fetchMorningBrief(day: string, refresh = false): Promise<M
 // --- Part 5: Workday wrap date suggestions & Daily review Tonight line (0060) ------------------
 
 export async function fetchWrapSuggestions(day: string, itemIds?: string[]): Promise<{ day: string; suggestions: Record<string, string> }> {
-  const res = await fetch("/api/wrap/suggest", {
+  const res = await fetch(api("/api/wrap/suggest"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ day, item_ids: itemIds }),
@@ -470,7 +471,7 @@ export async function fetchWrapSuggestions(day: string, itemIds?: string[]): Pro
 }
 
 export async function fetchTonightNote(day: string, refresh = false): Promise<{ day: string; tonight_note: string; cached: boolean }> {
-  const res = await fetch("/api/review/tonight", {
+  const res = await fetch(api("/api/review/tonight"), {
     method: "POST",
     headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ day, refresh }),

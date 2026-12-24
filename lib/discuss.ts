@@ -1,5 +1,6 @@
 "use client";
 
+import { api } from "./app-shell";
 import { authHeaders } from "./integrations";
 import { showError } from "./data";
 import type { CompanionRole } from "./companion";
@@ -25,7 +26,7 @@ export type DiscussMessage = {
 };
 
 async function apiJson<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(api(url), {
     ...init,
     headers: {
       ...(await authHeaders()),

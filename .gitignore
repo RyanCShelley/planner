@@ -13,3 +13,11 @@ e2e/.auth.json
 playwright-report/
 test-results/
 supabase/
+
+# iPhone app build (scripts/build-app.mjs & Xcode)
+.app-build/
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/CapApp-SPM/.build/
+ios/DerivedData/
+xcuserdata/
