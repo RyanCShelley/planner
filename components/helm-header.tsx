@@ -8,12 +8,14 @@ import { HelmCompass, HelmWordmark } from "./brand/helm-compass";
 import { MenuButton } from "./nav";
 import { buttonClass } from "./ui/button";
 import { CapturePanel, type CaptureMode } from "./capture-panel";
-import { OPEN_ASK_HELM, OPEN_CAPTURE } from "@/lib/data";
-import { setChatInput } from "@/lib/helm-chat";
+import { VoiceCaptureSheet } from "./voice-capture-sheet";
+import { OPEN_ASK_HELM, OPEN_CAPTURE, OPEN_VOICE, openAskHelm } from "@/lib/data";
+import { sendToHelm, setChatInput } from "@/lib/helm-chat";
 import { enablePushNotifications, sendTestNotification } from "@/lib/integrations";
 
 export function HelmHeader() {
   const [askOpen, setAskOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureMode, setCaptureMode] = useState<CaptureMode>("text");
   const [toast, setToast] = useState<string | null>(null);
@@ -51,12 +53,15 @@ export function HelmHeader() {
         setCaptureOpen(true);
       }
     };
+    const onVoice = () => setVoiceOpen(true);
     window.addEventListener(OPEN_CAPTURE, onCapture);
     window.addEventListener(OPEN_ASK_HELM, onAsk);
+    window.addEventListener(OPEN_VOICE, onVoice);
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener(OPEN_CAPTURE, onCapture);
       window.removeEventListener(OPEN_ASK_HELM, onAsk);
+      window.removeEventListener(OPEN_VOICE, onVoice);
       window.removeEventListener("keydown", onKey);
     };
   }, []);
@@ -145,6 +150,14 @@ export function HelmHeader() {
       )}
 
       <AskHelmDrawer open={askOpen} onClose={() => setAskOpen(false)} />
+      <VoiceCaptureSheet
+        open={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        onSend={(text, originalTranscript) => {
+          void sendToHelm(text, { originalTranscript });
+          openAskHelm();
+        }}
+      />
     </>
   );
 }

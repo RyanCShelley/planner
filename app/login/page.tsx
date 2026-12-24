@@ -1,11 +1,25 @@
 "use client";
 
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { IN_APP } from "@/lib/app-shell";
 import { createClient } from "@/lib/supabase/client";
 import { GOOGLE_SCOPES } from "@/lib/integrations";
 import { HelmCompass } from "@/components/brand/helm-compass";
 
 export default function LoginPage() {
+  const router = useRouter();
+  const [authError, setAuthError] = useState<string | null>(null);
+
   async function signInWithGoogle() {
+    setAuthError(null);
+    if (IN_APP) {
+      const { signInFromApp } = await import("@/lib/app-native");
+      const problem = await signInFromApp(GOOGLE_SCOPES);
+      if (problem) setAuthError(problem);
+      else router.replace("/helm");
+      return;
+    }
     const supabase = createClient();
     await supabase.auth.signInWithOAuth({
       provider: "google",
@@ -98,6 +112,12 @@ export default function LoginPage() {
             </svg>
             <span>Continue with Google</span>
           </button>
+
+          {authError && (
+            <p role="alert" className="mt-3 text-center text-sm text-[#FCA5A5]">
+              {authError}
+            </p>
+          )}
 
           {process.env.NEXT_PUBLIC_E2E === "1" && (
             <form onSubmit={testSignIn} className="mt-7 space-y-2 border-t border-white/15 pt-5">

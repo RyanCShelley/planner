@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useSyncExternalStore } from "react";
+import { api } from "./app-shell";
 import { createClient } from "./supabase/client";
 import { addDays, toISO, weekStart } from "./dates";
 import { localTableCache, setCacheUserScope } from "./local-cache";
@@ -51,7 +52,7 @@ async function runOfflineMutation(mutation: OfflineMutation): Promise<{ ok: bool
   if (mutation.kind === "complete_item") {
     const { data } = await db().auth.getSession();
     try {
-      const res = await fetch(`/api/items/${mutation.itemId}/complete`, {
+      const res = await fetch(api(`/api/items/${mutation.itemId}/complete`), {
         method: "POST",
         headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` },
       });
@@ -299,7 +300,7 @@ export async function completeItem(id: string) {
     return { next_due: null };
   }
   const { data } = await db().auth.getSession();
-  const res = await fetch(`/api/items/${id}/complete`, {
+  const res = await fetch(api(`/api/items/${id}/complete`), {
     method: "POST",
     headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` },
   }).catch((error) => {
@@ -516,6 +517,9 @@ export const openCapture = (mode?: "text" | "voice" | "photo") =>
 export const OPEN_ASK_HELM = "helm:open-ask";
 export const openAskHelm = (prompt?: string) =>
   window.dispatchEvent(new CustomEvent(OPEN_ASK_HELM, { detail: prompt ?? "" }));
+
+export const OPEN_VOICE = "helm:open-voice";
+export const openVoiceCapture = () => window.dispatchEvent(new Event(OPEN_VOICE));
 
 // --- Instructions and context docs (Settings) -------------------------------------
 

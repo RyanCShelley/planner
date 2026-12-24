@@ -1,5 +1,6 @@
 "use client";
 
+import { api } from "./app-shell";
 import { changed, db, mutate, patchTableRows, showError } from "./data";
 import { authHeaders } from "./integrations";
 import { isBrowserOffline, offlineQueue } from "./offline-queue";
@@ -15,7 +16,7 @@ export async function fileAreas(ids: string[]): Promise<void> {
   if (!ids.length) return;
   let suggestions: { id: string; area_id?: string; area?: string; work?: boolean }[] = [];
   try {
-    const res = await fetch("/api/ai/suggest-areas", {
+    const res = await fetch(api("/api/ai/suggest-areas"), {
       method: "POST",
       headers: { ...(await authHeaders()), "Content-Type": "application/json" },
       body: JSON.stringify({ ids: ids.slice(0, 50) }),
