@@ -3469,6 +3469,7 @@ def _load_calendar_safe(token: str, day_iso: str) -> list[dict]:
 from api.chat import register_chat_routes  # noqa: E402
 from api.discuss import register_discuss_routes  # noqa: E402
 from api.morning import register_morning_routes  # noqa: E402
+from api.reflect import register_reflect_routes  # noqa: E402
 from api.wrap import register_wrap_routes  # noqa: E402
 
 register_chat_routes(
@@ -3505,6 +3506,13 @@ register_discuss_routes(
     app,
     ai_token_dep=ai_token,
     current_token_dep=current_token,
+    rest_fn=lambda token: rest(token),
+    user_guidance_fn=lambda c: user_guidance(c),
+)
+
+register_reflect_routes(
+    app,
+    ai_token_dep=ai_token,
     rest_fn=lambda token: rest(token),
     user_guidance_fn=lambda c: user_guidance(c),
 )

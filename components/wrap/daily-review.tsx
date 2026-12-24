@@ -117,6 +117,7 @@ function DailyReviewBody({ onClose }: { onClose: () => void }) {
   const [editingWin, setEditingWin] = useState(false);
   const [growthAnswers, setGrowthAnswers] = useState<string[]>(["", "", ""]);
   const [growthLoaded, setGrowthLoaded] = useState(false);
+  const [growthEdited, setGrowthEdited] = useState(false);
   const [tonightNote, setTonightNote] = useState("");
   const [editingTonight, setEditingTonight] = useState(false);
   const [tonightLoading, setTonightLoading] = useState(false);
@@ -224,9 +225,9 @@ function DailyReviewBody({ onClose }: { onClose: () => void }) {
       const finalWin = (winText.trim() || suggestedWin.trim()).slice(0, 300);
       const finalTonight = tonightNote.trim().slice(0, 400);
 
-      // Save Personal Development notebook entry if any of the 3 prompts has text (or entry exists)
-      const hasGrowth = growthAnswers.some((a) => a.trim().length > 0);
-      if (hasGrowth || todaysGrowth) {
+      // Save the Personal Development entry only if he changed an answer here: this morning's conversation may have
+      // written it, under his own prompts.
+      if (growthEdited) {
         let book = growthBook;
         if (!book) {
           await seedNotebooks();
@@ -456,6 +457,7 @@ function DailyReviewBody({ onClose }: { onClose: () => void }) {
                   placeholder={p.placeholder}
                   onChange={(e) => {
                     const val = e.target.value;
+                    setGrowthEdited(true);
                     setGrowthAnswers((prev) => prev.map((x, i) => (i === idx ? val : x)));
                   }}
                   className="mt-1.5 h-11 w-full rounded-[14px] border border-line bg-white px-3.5 text-base text-navy outline-none placeholder:text-muted/75 focus:border-primary md:text-sm"

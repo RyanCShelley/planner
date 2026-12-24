@@ -21,31 +21,45 @@ test("devotional from Start the day, coaching commitments to Tasks, notebook set
   await call(`day_checkins?day=eq.${day}`, {}, "DELETE");
   await call(`notes?entry_date=eq.${day}`, {}, "DELETE");
 
-  // Devotional notebook: ?write=devotional opens today's guided conversational flow (one question at a time).
+  // Devotional notebook: ?write=devotional opens today's conversation with Helm. Every message is kept as it is sent.
+  await page.route("**/api/reflect/turn", (route) => route.fulfill({ json: { reply: "What stuck out about the lamp?", question: 1 } }));
   await page.goto("/notebooks?write=devotional");
   await expect(page).toHaveURL(/\/notebooks$/);
-  await expect(page.getByRole("textbox", { name: "What did I just read?", exact: true })).toBeVisible();
-  await page.getByRole("textbox", { name: "What did I just read?", exact: true }).fill("Psalm 119:105. A lamp lights the next step, not the whole road.");
-  await page.getByRole("button", { name: "Next question" }).click();
-  await expect(page.getByRole("textbox", { name: "What stuck out?", exact: true })).toBeVisible();
-  await page.getByRole("textbox", { name: "What stuck out?", exact: true }).fill("Lamp to my feet.");
-  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  const talk = page.getByRole("log", { name: "Devotional conversation" });
+  const message = page.getByRole("textbox", { name: "Your message" });
+  await message.fill("Psalm 119:105. A lamp lights the next step, not the whole road.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(talk.getByText("What stuck out about the lamp?")).toBeVisible();
+  await message.fill("Lamp to my feet.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved as you go" })).toBeVisible();
   await expect.poll(async () => ((await call<Row>(`day_checkins?day=eq.${day}&select=start_done`))[0]?.start_done as string[] | undefined) ?? [])
     .toContain("devotional");
-  const [entry] = await call<Row>(`notes?entry_date=eq.${day}&select=fields,notebook_id`);
-  expect((entry.fields as { q: string; a: string }[]).map((f) => f.q)).toEqual([
-    "What did I just read?",
-    "What stuck out?",
-    "How does this apply to me?",
-    "Prayer",
+  await expect.poll(async () => (await call<Row>(`notes?entry_date=eq.${day}&select=fields`))[0]?.fields).toEqual([
+    { q: "What did I just read?", a: "Psalm 119:105. A lamp lights the next step, not the whole road." },
+    { q: "What stuck out?", a: "Lamp to my feet." },
+    { q: "How does this apply to me?", a: "" },
+    { q: "Prayer", a: "" },
   ]);
-  expect((entry.fields as { q: string; a: string }[])[1]).toEqual({ q: "What stuck out?", a: "Lamp to my feet." });
   await shot(page, info.project.name, "devotional");
 
-  // Opening today's devotional again finds the same page and resumes cleanly.
+  // Leaving before saving loses nothing: today's devotional opens on the same conversation.
   await page.goto("/notebooks?write=devotional");
-  await expect(page.getByText("Lamp to my feet.")).toBeVisible();
+  await expect(talk.getByText("Lamp to my feet.")).toBeVisible();
   expect(await call<Row>(`notes?entry_date=eq.${day}&select=id`)).toHaveLength(1);
+
+  // Save writes it up; he can edit it, and the whole conversation stays underneath.
+  await page.route("**/api/reflect/write", (route) => route.fulfill({
+    json: { answers: ["Psalm 119:105. A lamp lights the next step, not the whole road.", "It is a lamp to my feet.", "", ""] },
+  }));
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(page.getByRole("region", { name: "What stuck out?" })).toContainText("It is a lamp to my feet.");
+  await page.getByRole("button", { name: "Add Prayer" }).click();
+  await page.getByRole("textbox", { name: "Prayer" }).fill("Light my next step.");
+  await expect.poll(async () => ((await call<Row>(`notes?entry_date=eq.${day}&select=fields`))[0]?.fields as { a: string }[])[3].a).toBe("Light my next step.");
+  await page.getByText("The whole conversation").click();
+  await expect(page.getByText("What stuck out about the lamp?").first()).toBeVisible();
+  await shot(page, info.project.name, "devotional-saved");
 
   // Coaching: Helm lists commitments; only the ticked one becomes a task, dated this week.
   const task = `Draft a not-now reply ${info.project.name} ${Date.now().toString(36)}`;

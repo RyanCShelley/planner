@@ -2,7 +2,7 @@
 
 // Part 4: Morning ritual (D1-D3, D6). Five steps in order:
 // 01 Life plan (purpose, value, 3 resolutions) -> 02 Financial vision -> 03 Core 4 review ->
-// 04 Devotional ("How does this apply to me?") -> 05 Personal development (check-off) ->
+// 04 Devotional and 05 Personal development (each talked through with Helm, saved as that day's entry) ->
 // Morning preview (Helm's daily brief + Up next up to 4 tasks with Swap).
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,9 +10,11 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, Heart, Play, RefreshCw, X } from "lucide-react";
 import { HelmCompass } from "@/components/brand/helm-compass";
 import { UpNextList, fallbackUpNextIds } from "@/components/morning/up-next-list";
+import { ReflectionNote, ReflectionTalk } from "@/components/reflection/reflection-talk";
+import { useReflection } from "@/components/reflection/use-reflection";
+import { HelmWorkingLabel } from "@/components/ui/helm-working";
 import { artFor } from "@/lib/art";
 import {
-  changed,
   db,
   mutate,
   saveCheckin,
@@ -33,7 +35,7 @@ import { addDays, today } from "@/lib/dates";
 import { buildLifePlanCards, financialCardsFor, valueOfDay, type CoreLine, type LifePlanCardItem } from "@/lib/deck";
 import { fetchMorningBrief } from "@/lib/integrations";
 import { stripHtml } from "@/lib/text";
-import type { StartStep } from "@/lib/types";
+import type { Note, Notebook, StartStep } from "@/lib/types";
 
 type MorningStage = "start" | "life_plan" | "financial" | "core4" | "devotional" | "personal_dev" | "preview";
 
@@ -44,18 +46,6 @@ const STEPS: { stage: Exclude<MorningStage, "start" | "preview">; num: string; l
   { stage: "devotional", num: "04", label: "Devotional", stepKey: "devotional" },
   { stage: "personal_dev", num: "05", label: "Personal development", stepKey: "personal_dev" },
 ];
-
-export const DEVOTIONAL_PROMPTS = [
-  { q: "What did I just read?", placeholder: "Passage, title, or a few lines..." },
-  { q: "What stuck out?", placeholder: "A line or idea that stayed with me..." },
-  { q: "How does this apply to me?", placeholder: "What this means for my life right now..." },
-  { q: "Prayer", placeholder: "Write a prayer..." },
-] as const;
-
-const LEGACY_PROMPT_3 = "What do I need to change?";
-
-const titleDate = (iso: string) =>
-  new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 function stageIndex(stage: MorningStage): number {
   const idx = STEPS.findIndex((s) => s.stage === stage);
@@ -70,7 +60,6 @@ export function MorningRitual({ open, onClose }: { open: boolean; onClose: () =>
 function MorningRitualBody({ onClose }: { onClose: () => void }) {
   const day = today();
   const art = artFor(day, "morning");
-  const devArt = artFor(day, "devotional");
 
   const { cards, loading: cardsLoading } = useDeckCards();
   const { values, loading: valuesLoading } = useLifeValues();
@@ -80,7 +69,7 @@ function MorningRitualBody({ onClose }: { onClose: () => void }) {
   const { projects } = useProjects();
   const { docs } = useLifePlanDocs();
   const { notebooks, loading: booksLoading } = useNotebooks();
-  const { notes } = useNotes();
+  const { notes, loading: notesLoading } = useNotes();
   const { items } = useItems();
 
   const checkin = useMemo(() => checkins.find((c) => c.day === day) ?? null, [checkins, day]);
@@ -104,9 +93,6 @@ function MorningRitualBody({ onClose }: { onClose: () => void }) {
   const [stage, setStage] = useState<MorningStage>("start");
   const [cardIdx, setCardIdx] = useState(0);
   const [personalDevDone, setPersonalDevDone] = useState<boolean>(false);
-  const [devotionalAnswers, setDevotionalAnswers] = useState<string[]>(["", "", "", ""]);
-  const [devotionalLoaded, setDevotionalLoaded] = useState(false);
-  const [devotionalSaving, setDevotionalSaving] = useState(false);
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefText, setBriefText] = useState<string>("");
   const [upNextIds, setUpNextIds] = useState<string[]>([]);
@@ -127,27 +113,12 @@ function MorningRitualBody({ onClose }: { onClose: () => void }) {
     if (checkin.up_next_ids?.length) setUpNextIds(checkin.up_next_ids);
   }, [checkin]);
 
-  // Hydrate today's existing Devotional notebook answers if already written today.
-  const devotionalBook = useMemo(() => notebooks.find((b) => b.key === "devotional") ?? null, [notebooks]);
-  const todaysDevotional = useMemo(
-    () => (devotionalBook ? notes.find((n) => n.notebook_id === devotionalBook.id && n.entry_date === day) ?? null : null),
-    [devotionalBook, notes, day],
-  );
-  useEffect(() => {
-    if (devotionalLoaded || !todaysDevotional) return;
-    const fields = todaysDevotional.fields ?? [];
-    const lookup = (prompt: string, fallbackIndex: number) => {
-      const exact = fields.find((f) => f.q === prompt)?.a;
-      if (exact !== undefined) return exact;
-      if (fallbackIndex === 2) {
-        const legacy = fields.find((f) => f.q === LEGACY_PROMPT_3)?.a;
-        if (legacy !== undefined) return legacy;
-      }
-      return fields[fallbackIndex]?.a ?? "";
-    };
-    setDevotionalAnswers(DEVOTIONAL_PROMPTS.map((p, i) => lookup(p.q, i)));
-    setDevotionalLoaded(true);
-  }, [devotionalLoaded, todaysDevotional]);
+  /** Today's entry in a built-in notebook, or null until its conversation starts. */
+  const entryIn = (key: "devotional" | "growth") => {
+    const book = notebooks.find((b) => b.key === key) ?? null;
+    const note = book ? (notes.find((n) => n.notebook_id === book.id && n.entry_date === day) ?? null) : null;
+    return { book: notesLoading ? null : book, note };
+  };
 
   const lifePlanCards: LifePlanCardItem[] = useMemo(
     () => buildLifePlanCards({ cards, values, chosenValueId: checkin?.value_id, day }),
@@ -231,41 +202,14 @@ function MorningRitualBody({ onClose }: { onClose: () => void }) {
     setStage("devotional");
   }
 
-  async function saveDevotionalAndContinue() {
-    setDevotionalSaving(true);
-    try {
-      const hasAnyText = devotionalAnswers.some((a) => a.trim().length > 0);
-      if (hasAnyText || todaysDevotional) {
-        let book = devotionalBook;
-        if (!book) {
-          await seedNotebooks();
-          const { data } = await db().from("notebooks").select("*").eq("key", "devotional").limit(1);
-          book = (data?.[0] as typeof devotionalBook) ?? null;
-        }
-        if (book) {
-          const fields = DEVOTIONAL_PROMPTS.map((p, idx) => ({ q: p.q, a: devotionalAnswers[idx] ?? "" }));
-          if (todaysDevotional) {
-            await mutate(
-              db().from("notes").update({ fields, updated_at: new Date().toISOString() }).eq("id", todaysDevotional.id),
-              "notes",
-            );
-          } else {
-            const { error } = await db().from("notes").insert({
-              notebook_id: book.id,
-              entry_date: day,
-              title: `${book.name} · ${titleDate(day)}`,
-              body: "",
-              fields,
-            });
-            if (!error) changed("notes");
-          }
-        }
-      }
-      await markStepDone("devotional");
-    } finally {
-      setDevotionalSaving(false);
-    }
+  async function completeDevotionalStep() {
+    await markStepDone("devotional");
     setStage("personal_dev");
+  }
+
+  function setPersonalDev(checked: boolean) {
+    setPersonalDevDone(checked);
+    void saveCheckin(day, { personal_dev_done: checked });
   }
 
   async function loadBrief(refresh = false) {
@@ -744,74 +688,52 @@ function MorningRitualBody({ onClose }: { onClose: () => void }) {
           </LightStepShell>
         )}
 
-        {/* 04: Devotional */}
+        {/* 04: Devotional, talked through with Helm */}
         {stage === "devotional" && (
-          <LightStepShell
+          <TalkStep
+            {...entryIn("devotional")}
+            day={day}
             filled={4}
             stepLabel="4 of 5"
-            eyebrow="Take a moment"
             title="Devotional"
-            subtitle="Reflect before the day picks up."
-            heroArt={`/brand/today/${devArt.name}.jpg`}
             onClose={onClose}
             onJump={jumpToStep}
             closeBtnRef={closeBtnRef}
-            ctaLabel={devotionalSaving ? "Saving..." : "Continue"}
-            ctaDisabled={devotionalSaving}
-            onCta={() => void saveDevotionalAndContinue()}
-          >
-            <div className="space-y-4">
-              {DEVOTIONAL_PROMPTS.map((prompt, idx) => (
-                <label key={prompt.q} className="block">
-                  <span className="block text-[14px] font-bold text-navy">{prompt.q}</span>
-                  <textarea
-                    rows={2}
-                    aria-label={prompt.q}
-                    value={devotionalAnswers[idx] ?? ""}
-                    placeholder={prompt.placeholder}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setDevotionalAnswers((prev) => prev.map((x, i) => (i === idx ? val : x)));
-                    }}
-                    className="mt-2 block w-full resize-none rounded-[18px] border border-line bg-white px-4 py-3 text-base leading-relaxed text-navy outline-none placeholder:text-muted/75 focus:border-primary focus:ring-2 focus:ring-primary/15"
-                  />
-                </label>
-              ))}
-            </div>
-          </LightStepShell>
+            saveLabel="Save devotional"
+            ctaLabel="Continue"
+            onCta={() => void completeDevotionalStep()}
+          />
         )}
 
-        {/* 05: Personal development (check-off only in morning per D2) */}
+        {/* 05: Personal development: check it off, and talk through what he learned */}
         {stage === "personal_dev" && (
-          <LightStepShell
+          <TalkStep
+            {...entryIn("growth")}
+            day={day}
             filled={5}
             stepLabel="5 of 5"
             title="Personal development"
-            subtitle="Check off what you completed."
             onClose={onClose}
             onJump={jumpToStep}
             closeBtnRef={closeBtnRef}
+            saveLabel="Save what I learned"
             ctaLabel="Finish morning ritual"
             ctaIcon="check"
             onCta={() => void finishMorningRitual()}
+            onTalk={() => {
+              if (!personalDevDone) setPersonalDev(true);
+            }}
           >
-            <label className="flex cursor-pointer items-center gap-3.5 rounded-[20px] border border-line bg-white px-5 py-4 transition-colors hover:border-primary/40">
+            <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-[18px] border border-line bg-white px-4 transition-colors hover:border-primary/40">
               <input
                 type="checkbox"
                 checked={personalDevDone}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setPersonalDevDone(checked);
-                  void saveCheckin(day, { personal_dev_done: checked });
-                }}
+                onChange={(e) => setPersonalDev(e.target.checked)}
                 className="size-5 rounded-md border-[#9FB2C7] accent-primary"
               />
-              <span className="text-[16px] font-semibold text-navy">Reading or practice</span>
+              <span className="text-[15px] font-semibold text-navy">Reading or practice</span>
             </label>
-            <p className="px-1 text-xs text-muted">
-              Just check it off this morning. You&apos;ll capture takeaways in your evening review.
-            </p>
-          </LightStepShell>
+          </TalkStep>
         )}
 
         {/* 06: Morning preview */}
@@ -941,10 +863,8 @@ function ProgressSegments({ filled, onJump }: { filled: number; onJump: (idx: nu
 function LightStepShell({
   filled,
   stepLabel,
-  eyebrow,
   title,
   subtitle,
-  heroArt,
   onClose,
   onJump,
   closeBtnRef,
@@ -952,14 +872,13 @@ function LightStepShell({
   ctaIcon = "arrow",
   ctaDisabled,
   onCta,
+  fill = false,
   children,
 }: {
   filled: number;
   stepLabel: string;
-  eyebrow?: string;
   title: string;
-  subtitle: string;
-  heroArt?: string;
+  subtitle?: string;
   onClose: () => void;
   onJump: (idx: number) => void;
   closeBtnRef: React.RefObject<HTMLButtonElement | null>;
@@ -967,27 +886,14 @@ function LightStepShell({
   ctaIcon?: "arrow" | "check";
   ctaDisabled?: boolean;
   onCta: () => void;
+  /** A conversation: a smaller header, and children that fill the space and scroll themselves. */
+  fill?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex h-full flex-col bg-bg text-navy">
       <div className="shrink-0 px-4 pt-[max(12px,env(safe-area-inset-top))]">
-        <div className="relative isolate overflow-hidden rounded-[24px] bg-[linear-gradient(155deg,#164D8B_0%,#0D2949_52%,#08192E_100%)] px-4 pb-5 pt-3.5 text-white">
-          {heroArt && (
-            <>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={heroArt}
-                alt=""
-                draggable={false}
-                className="absolute inset-0 -z-20 size-full object-cover object-[70%_22%]"
-              />
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 -z-10 bg-[linear-gradient(95deg,rgba(14,56,112,0.92)_0%,rgba(15,54,104,0.74)_58%,rgba(8,26,48,0.52)_100%)]"
-              />
-            </>
-          )}
+        <div className={`relative isolate overflow-hidden rounded-[24px] bg-[linear-gradient(155deg,#164D8B_0%,#0D2949_52%,#08192E_100%)] px-4 pt-3.5 text-white ${fill ? "pb-4" : "pb-5"}`}>
           <ProgressSegments filled={filled} onJump={onJump} />
           <div className="mt-3 flex items-center gap-2.5">
             <span className="grid size-8 place-items-center rounded-full bg-white/15 text-white">
@@ -1006,17 +912,14 @@ function LightStepShell({
               <X className="size-4" aria-hidden="true" />
             </button>
           </div>
-          {eyebrow && (
-            <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.12em] text-[#9CCFFF]">{eyebrow}</p>
-          )}
-          <h2 className={`${eyebrow ? "mt-1" : "mt-4"} text-[30px] font-bold leading-[1.1] tracking-[-0.025em]`}>
+          <h2 className={fill ? "mt-2.5 text-[22px] font-bold leading-[1.15] tracking-[-0.02em]" : "mt-4 text-[30px] font-bold leading-[1.1] tracking-[-0.025em]"}>
             {title}
           </h2>
-          <p className="mt-1.5 text-[14px] text-white/80">{subtitle}</p>
+          {subtitle && <p className="mt-1.5 text-[14px] text-white/80">{subtitle}</p>}
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 pb-5 pt-4">{children}</div>
+      <div className={fill ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 pb-5 pt-4"}>{children}</div>
 
       <div className="shrink-0 px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-2">
         <button
@@ -1030,5 +933,56 @@ function LightStepShell({
         </button>
       </div>
     </div>
+  );
+}
+
+type TalkStepProps = Omit<React.ComponentProps<typeof LightStepShell>, "fill" | "subtitle" | "ctaDisabled" | "children"> & {
+  /** Shown above the conversation. */
+  children?: React.ReactNode;
+  book: Notebook | null;
+  note: Note | null;
+  day: string;
+  /** The main button while there is something to save. */
+  saveLabel: string;
+  /** Called with his first and every later message. */
+  onTalk?: () => void;
+};
+
+/** A step he talks through with Helm. Waits for its notebook, so an entry already written today is never missed. */
+function TalkStep({ book, ...props }: TalkStepProps) {
+  if (book) return <TalkStepBody key={book.id} book={book} {...props} />;
+  const { note: _note, day: _day, saveLabel: _saveLabel, onTalk: _onTalk, children, ...shell } = props;
+  return (
+    <LightStepShell {...shell} fill>
+      <div role="status" className="px-5 py-5 text-sm text-muted">
+        <HelmWorkingLabel label="Opening your notebook…" />
+      </div>
+    </LightStepShell>
+  );
+}
+
+function TalkStepBody({ book, note, day, saveLabel, onTalk, children, ...shell }: TalkStepProps & { book: Notebook }) {
+  const r = useReflection({ book, note, day, onTalk });
+  return (
+    <LightStepShell
+      {...shell}
+      fill
+      ctaLabel={r.busy === "saving" ? "Writing it up…" : r.unsaved ? saveLabel : shell.ctaLabel}
+      ctaIcon={r.unsaved ? "check" : shell.ctaIcon}
+      ctaDisabled={r.busy !== null}
+      onCta={r.unsaved ? () => void r.save() : shell.onCta}
+    >
+      {children && <div className="shrink-0 px-4 pt-3">{children}</div>}
+      {r.talking ? (
+        <ReflectionTalk r={r} />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3">
+          <p role="status" className="mb-3 px-1 text-[13px] font-semibold text-navy">
+            Saved to {book.name} for today
+          </p>
+          <ReflectionNote r={r} />
+        </div>
+      )}
+    </LightStepShell>
   );
 }

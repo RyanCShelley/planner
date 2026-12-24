@@ -2,7 +2,7 @@
 
 import { api } from "./app-shell";
 import { db, showError } from "./data";
-import type { ActionKind, ActionSpec, Repeat } from "./types";
+import type { ActionKind, ActionSpec, NoteField, ReflectionTurn, Repeat } from "./types";
 
 export async function authHeaders(): Promise<HeadersInit> {
   const { data } = await db().auth.getSession();
@@ -479,3 +479,28 @@ export async function fetchTonightNote(day: string, refresh = false): Promise<{ 
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
+
+// --- Devotional and Personal development, talked through with Helm (0063) ----------------------
+
+async function reflect<T>(path: "turn" | "write", notebookId: string, fields: NoteField[], chat: ReflectionTurn[], ms: number): Promise<T> {
+  const res = await fetch(api(`/api/reflect/${path}`), {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      notebook_id: notebookId,
+      fields: fields.map(({ q, a }) => ({ q, a })),
+      chat: chat.filter((t) => t.role !== "saved").map(({ role, text }) => ({ role, text })),
+    }),
+    signal: AbortSignal.timeout(ms),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+/** Helm's next line, and which of the entry's questions (0-based) it is asking about. */
+export const reflectTurn = (notebookId: string, fields: NoteField[], chat: ReflectionTurn[]) =>
+  reflect<{ reply: string; question: number | null }>("turn", notebookId, fields, chat, 25_000);
+
+/** The conversation written up as his own entry: one answer per question. */
+export const reflectWrite = (notebookId: string, fields: NoteField[], chat: ReflectionTurn[]) =>
+  reflect<{ answers: string[] }>("write", notebookId, fields, chat, 50_000).then((r) => r.answers);
