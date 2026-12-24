@@ -1,7 +1,8 @@
 "use client";
 
-import { changed, db, mutate, showError } from "./data";
+import { changed, db, mutate, patchTableRows, showError } from "./data";
 import { authHeaders } from "./integrations";
+import { isBrowserOffline, offlineQueue } from "./offline-queue";
 import { notify } from "./task-moves";
 import type { Item } from "./types";
 
@@ -67,8 +68,52 @@ export async function fileAreas(ids: string[]): Promise<void> {
   });
 }
 
-/** Insert tasks; any saved without an area is handed to Helm to file. Returns false when the write failed. */
+/** Insert tasks; any saved without an area is handed to Helm to file. Queues locally when offline. Returns false when an online write failed. */
 export async function addTasks(rows: Partial<Item> | Partial<Item>[]): Promise<boolean> {
+  if (isBrowserOffline()) {
+    const list = Array.isArray(rows) ? rows : [rows];
+    const nowIso = new Date().toISOString();
+    const optimistic: Item[] = [];
+    for (const row of list) {
+      const tempId = `offline-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      offlineQueue.enqueueCreateItem(tempId, row as Record<string, unknown>);
+      optimistic.push({
+        id: tempId,
+        title: String(row.title ?? ""),
+        notes: row.notes ?? null,
+        area_id: row.area_id ?? null,
+        role_id: row.role_id ?? null,
+        goal_id: row.goal_id ?? null,
+        project_id: row.project_id ?? null,
+        batch_id: row.batch_id ?? null,
+        chunk: row.chunk ?? null,
+        parent_id: row.parent_id ?? null,
+        due_date: row.due_date ?? null,
+        due_time: row.due_time ?? null,
+        due_window: row.due_window ?? null,
+        est_min: row.est_min ?? null,
+        block_id: row.block_id ?? null,
+        done_at: null,
+        someday: Boolean(row.someday),
+        maybe: Boolean(row.maybe),
+        idea: Boolean(row.idea),
+        must: Boolean(row.must),
+        work: Boolean(row.work),
+        repeat: row.repeat ?? "never",
+        repeat_days: row.repeat_days ?? null,
+        leverage: row.leverage ?? null,
+        priority: row.priority ?? null,
+        picked_for: row.picked_for ?? null,
+        pick_rank: row.pick_rank ?? null,
+        source: row.source ?? null,
+        attachment_count: 0,
+        created_at: nowIso,
+      });
+    }
+    patchTableRows<Item>("items", (cur) => [...cur, ...optimistic]);
+    return true;
+  }
+
   const { data, error } = await db().from("items").insert(rows).select("id, area_id");
   if (error) {
     showError(error.message);

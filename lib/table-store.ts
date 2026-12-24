@@ -1,6 +1,8 @@
 // Shared table store for Supabase lists: deduplicates queries across components, keeps one realtime
-// channel per table, drops out-of-order responses, preserves loaded rows on transient errors, and
-// supports table-scoped invalidation.
+// channel per table, hydrates instantaneously from local cache on weak signal / offline, drops
+// out-of-order responses, preserves loaded rows on transient errors, and supports optimistic patches.
+
+import type { TableCacheStorage } from "./local-cache";
 
 export type TableLoadResult<T> = {
   data: T[] | null;
@@ -12,6 +14,10 @@ export type TableStoreHost = {
   subscribeRealtime: (table: string, onEvent: () => void) => () => void;
   /** Surfaces a fetch error message to the user. */
   onError: (message: string) => void;
+  /** Optional persistent local cache (IndexedDB + memory mirror) for instant loads and offline access. */
+  storage?: TableCacheStorage;
+  /** Returns true when the browser is currently offline (suppresses redundant fetch error toasts on cached data). */
+  isOffline?: () => boolean;
 };
 
 export type QueryHandle<T> = {
@@ -25,6 +31,7 @@ type InternalStore<T> = QueryHandle<T> & {
   key: string;
   active: () => boolean;
   clear: () => void;
+  patch: (updater: (rows: T[]) => T[]) => void;
 };
 
 export class TableStoreRegistry {
@@ -65,7 +72,9 @@ export class TableStoreRegistry {
     const existing = this.stores.get(key) as InternalStore<T> | undefined;
     if (existing) return existing;
 
-    let rows: T[] | null = null;
+    // Instant warm hydration from memory mirror if available (0ms page switch).
+    let rows: T[] | null = this.host.storage?.readSync<T>(key) ?? null;
+    let hydratedFromNetwork = false;
     let asked = 0;
     let inFlight: Promise<void> | null = null;
     let dirty = false;
@@ -75,6 +84,15 @@ export class TableStoreRegistry {
 
     const emit = () => {
       listeners.forEach((l) => l());
+    };
+
+    const hydrateFromDisk = async () => {
+      if (!this.host.storage || rows !== null) return;
+      const cached = await this.host.storage.read<T>(key);
+      if (!disposed && !hydratedFromNetwork && rows === null && cached !== null) {
+        rows = cached;
+        emit();
+      }
     };
 
     const reload = (): Promise<void> => {
@@ -89,7 +107,8 @@ export class TableStoreRegistry {
           const res = await load();
           if (disposed || mine !== asked) return;
           if (res.error) {
-            this.host.onError(res.error.message);
+            const offlineWithCache = Boolean(this.host.isOffline?.()) && rows !== null;
+            if (!offlineWithCache) this.host.onError(res.error.message);
             // Preserve previously loaded rows on transient errors; only clear initial null so loading ends.
             if (rows === null) {
               rows = [];
@@ -97,11 +116,16 @@ export class TableStoreRegistry {
             }
             return;
           }
+          hydratedFromNetwork = true;
           rows = res.data ?? [];
           emit();
+          void this.host.storage?.write(key, rows);
         } catch (err) {
           if (disposed || mine !== asked) return;
-          this.host.onError(err instanceof Error ? err.message : "Could not load data.");
+          const offlineWithCache = Boolean(this.host.isOffline?.()) && rows !== null;
+          if (!offlineWithCache) {
+            this.host.onError(err instanceof Error ? err.message : "Could not load data.");
+          }
           if (rows === null) {
             rows = [];
             emit();
@@ -127,14 +151,22 @@ export class TableStoreRegistry {
       clear: () => {
         asked++;
         dirty = false;
+        hydratedFromNetwork = false;
         rows = null;
         emit();
+      },
+      patch: (updater) => {
+        const next = updater(rows ?? []);
+        rows = next;
+        emit();
+        void this.host.storage?.write(key, next);
       },
       subscribe: (listener) => {
         listeners.add(listener);
         if (!unsubTable) {
           disposed = false;
           unsubTable = this.subscribeTable(table, () => void reload());
+          void hydrateFromDisk();
           void reload();
         }
         return () => {
@@ -156,6 +188,15 @@ export class TableStoreRegistry {
     return store;
   }
 
+  /** Optimistically update all active stores for `table` (used for instant offline mutations). */
+  patchTable<T>(table: string, updater: (rows: T[]) => T[]) {
+    for (const store of this.stores.values()) {
+      if (store.table === table) {
+        (store as InternalStore<T>).patch(updater);
+      }
+    }
+  }
+
   /** Reload active queries for specific tables, or all tables when omitted. */
   invalidate(tables?: string | string[]) {
     if (!tables) {
@@ -166,9 +207,10 @@ export class TableStoreRegistry {
     for (const table of new Set(list)) this.notifyTable(table);
   }
 
-  /** Clear cached rows across all active stores (for example on sign-out). */
+  /** Clear cached rows across all active stores and persistent local cache (for example on sign-out). */
   reset() {
     for (const store of this.stores.values()) store.clear();
+    void this.host.storage?.clear();
   }
 
   /** Diagnostics for tests. */
