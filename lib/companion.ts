@@ -43,8 +43,8 @@ export const COMPANIONS: Record<CompanionRole, CompanionMeta> = {
     greeting: "Let's zoom out—what direction are we charting?",
     description:
       "Navigator keeps sight of your Life Plan, Core 4 areas, and active Projects—helping you think clearly about trade-offs and long-term direction.",
-    color: "#0F766E",
-    softBg: "#E6F6F4",
+    color: "#34526E",
+    softBg: "#E9EFF5",
     starters: [
       "Are my current projects aligned with my top outcomes this quarter?",
       "Help me think through a big decision I'm weighing.",

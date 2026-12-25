@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 // A private link: keep it out of search engines and don't leak it in the Referer header.
 export const metadata: Metadata = {
-  title: "Helm · Shared projects",
+  title: "helm. · Shared projects",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

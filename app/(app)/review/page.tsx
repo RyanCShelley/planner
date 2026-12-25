@@ -141,7 +141,7 @@ export default function ReviewPage() {
       const moved = FROM_V4[Number(v4)];
       if (moved && !window.localStorage.getItem(STORAGE_KEY)) window.localStorage.setItem(STORAGE_KEY, String(moved));
     }
-    // A link can open a given step (the Sunday needs check-in opens the scorecard).
+    // A link can open a given step (?step=1 is the scorecard).
     const asked = Number(new URLSearchParams(window.location.search).get("step"));
     const n = asked || Number(window.localStorage.getItem(STORAGE_KEY));
     if (n >= 1 && n <= STEPS.length) setStep(n);

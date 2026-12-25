@@ -19,9 +19,9 @@ const SLIDE_MS = 9000;
 const KIND_LABEL: Record<DeckCard["kind"], string> = { mission: "Mission", resolution: "Resolution", financial: "Financial Focus" };
 const BG: Record<string, string> = {
   mission: "radial-gradient(120% 80% at 20% 10%, #2D7FD3 0, #0B2436 60%)",
-  resolution: "radial-gradient(120% 80% at 85% 5%, #7B61C9 0, #2A2357 50%, #0B2436 100%)",
-  financial: "radial-gradient(120% 80% at 10% 100%, #00B3A4 0, #0B5F6E 45%, #0B2436 100%)",
-  value: "radial-gradient(120% 90% at 80% 0%, #F2B705 0, #C2552D 45%, #3A1730 100%)",
+  resolution: "radial-gradient(120% 80% at 85% 5%, #E08A5E 0, #5A5450 42%, #0B2436 100%)",
+  financial: "radial-gradient(120% 80% at 10% 100%, #5AA7E8 0, #1F5688 45%, #0B2436 100%)",
+  value: "radial-gradient(120% 90% at 80% 0%, #F2B705 0, #C2603A 45%, #14293F 100%)",
   core: "radial-gradient(120% 80% at 50% 0%, #3A6EA5 0, #0B2436 70%)",
   finish: "linear-gradient(180deg, #0B2436, #123A57)",
 };
@@ -181,7 +181,7 @@ export function LifePlanCard({ onPlay }: { onPlay: () => void }) {
 function Ring({ read, small }: { read: boolean; small?: boolean }) {
   return (
     <span className={`grid place-items-center rounded-full p-[3px] ${small ? "size-11" : "size-14"}`}
-      style={{ background: read ? "var(--line-strong)" : "conic-gradient(#E0A800, #F06A3A, #2474C6, #009E91, #E0A800)" }}>
+      style={{ background: read ? "var(--line-strong)" : "conic-gradient(#E0A800, #D9683C, #2474C6, #34526E, #E0A800)" }}>
       <span className="grid size-full place-items-center rounded-full border-[3px] border-white bg-navy text-white">
         <ShipWheel className="size-5" aria-hidden="true" />
       </span>

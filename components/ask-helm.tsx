@@ -202,7 +202,7 @@ function ProposalCard({ proposal, busy }: { proposal: ChatProposal; busy: boolea
 
   return (
     <article className="space-y-2.5 rounded-[18px] border border-line bg-white p-4 shadow-[0_1px_3px_rgba(16,35,55,0.04)]">
-      <p className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] ${isDelete ? "text-[#A12E42]" : "text-primary"}`}>
+      <p className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] ${isDelete ? "text-danger" : "text-primary"}`}>
         <Icon className="size-3.5" aria-hidden="true" />
         {eyebrow}
       </p>
@@ -223,7 +223,7 @@ function ProposalCard({ proposal, busy }: { proposal: ChatProposal; busy: boolea
           onClick={() => void approveProposal(proposal.id)}
           className={`min-h-10 rounded-full px-4 text-xs font-semibold disabled:opacity-40 ${
             isDelete
-              ? "bg-danger-bg text-danger hover:bg-[#FADCE1]"
+              ? "bg-danger-bg text-danger hover:bg-[#FADFCF]"
               : "bg-primary text-white hover:bg-primary-hover"
           }`}
         >

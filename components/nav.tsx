@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, CalendarCheck2, Compass, Flame, FolderKanban, ListChecks, Menu, MoreHorizontal, NotebookPen, PartyPopper, Settings, X, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarCheck2, Compass, Flame, FolderKanban, ListChecks, Menu, MoreHorizontal, NotebookPen, Settings, X, type LucideIcon } from "lucide-react";
 import { openAskHelm, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { moveTask, onDay, useTaskDrop } from "@/lib/task-moves";
@@ -26,14 +26,13 @@ const LIFE_PLAN: NavItem = { href: "/areas", label: "Life plan", icon: Compass }
 const NOTEBOOKS: NavItem = { href: "/notebooks", label: "Notebooks", icon: NotebookPen };
 const REVIEW: NavItem = { href: "/review", label: "Weekly review", icon: BarChart3 };
 const DISCIPLINES: NavItem = { href: "/disciplines", label: "Disciplines", icon: Flame };
-const CELEBRATE: NavItem = { href: "/celebrate", label: "Celebrate", icon: PartyPopper };
 const SETTINGS: NavItem = { href: "/settings", label: "Settings", icon: Settings };
 
 const SECTIONS: { name: string; items: NavItem[] }[] = [
   { name: "Workspace", items: [TODAY, TASKS, ASK, PROJECTS] },
-  { name: "Reflection", items: [LIFE_PLAN, NOTEBOOKS, REVIEW, DISCIPLINES, CELEBRATE] },
+  { name: "Reflection", items: [LIFE_PLAN, NOTEBOOKS, REVIEW, DISCIPLINES] },
 ];
-const RAIL = [TODAY, TASKS, ASK, PROJECTS, DISCIPLINES, CELEBRATE];
+const RAIL = [TODAY, TASKS, ASK, PROJECTS, DISCIPLINES];
 
 const OPEN_MENU = "helm:open-menu";
 

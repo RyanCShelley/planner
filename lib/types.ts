@@ -77,7 +77,7 @@ export type TaskBatch = {
 
 /** When the morning and evening prompts arrive (local time, HH:MM[:SS]) and whether they are on. */
 export type UserSettings = {
-  user_id: string; daily_prompts: boolean; morning_time: string; evening_time: string; review_time?: string; needs_push?: boolean;
+  user_id: string; daily_prompts: boolean; morning_time: string; evening_time: string; review_time?: string;
   /** His weekday first focus block, shown in Start the day. */
   first_focus?: string;
   /** Selected AI Gateway model id for Ask Helm (C5). */
@@ -407,7 +407,7 @@ export type DayCheckin = {
   closed_at: string | null;
   /** When the 4 PM Workday wrap finished (Part 5, 0060). */
   wrapped_at?: string | null;
-  /** Daily review win to celebrate (Part 5, 0060). */
+  /** Daily review win of the day (Part 5, 0060). */
   win_text?: string | null;
   /** Helm-written Tonight line from evening calendar, editable (Part 5, 0060). */
   tonight_note?: string | null;

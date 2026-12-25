@@ -1,6 +1,6 @@
 {
-  "name": "Helm",
-  "short_name": "Helm",
+  "name": "helm.",
+  "short_name": "helm.",
   "description": "Your planner, in conversation.",
   "start_url": "/helm",
   "display": "standalone",

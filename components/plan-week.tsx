@@ -21,7 +21,7 @@ const twEst = (t: TeamworkTask) => t.est_min ?? 60;
 const card = "rounded-2xl border border-[var(--line)] bg-white p-4";
 const h3 = "text-sm font-semibold text-[var(--navy)]";
 const sub = "text-xs text-[var(--muted)]";
-const TW = "#6F4BB8";
+const TW = "#34526E";
 
 /** Teamwork tasks for the week, loaded once for steps 8 to 10. */
 export function useTeamworkWeek(weekStart: string) {
@@ -39,7 +39,7 @@ function WorkTag({ item }: { item: Item }) {
   return (
     <button type="button" aria-pressed={work} aria-label={`${item.title}: ${work ? "Work" : "Personal"}`}
       onClick={(e) => { e.stopPropagation(); void mutate(db().from("items").update({ work: !work }).eq("id", item.id)); }}
-      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${work ? "bg-[#E8F0FB] text-[#1B5FA8]" : "bg-[#EEF7EA] text-[#3B7A2A]"}`}>
+      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${work ? "bg-[#E8F0FB] text-[#1B5FA8]" : "bg-[#FDF0E8] text-[#A8481F]"}`}>
       {work ? "Work" : "Personal"}
     </button>
   );

@@ -27,7 +27,7 @@ test("pages fit the screen: nothing wider than the window, so it never zooms out
   const call = await rest(context);
   await call("disciplines", { name: uid("Read"), cadence: "daily" });
   if (info.project.name === "mac") await page.setViewportSize({ width: 900, height: 900 });
-  for (const path of ["/helm", "/actions", "/review", "/projects", "/disciplines", "/celebrate", "/notebooks", "/settings"]) {
+  for (const path of ["/helm", "/actions", "/review", "/projects", "/disciplines", "/notebooks", "/settings"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     const { inner, client, scroll } = await page.evaluate(() => ({
@@ -38,10 +38,10 @@ test("pages fit the screen: nothing wider than the window, so it never zooms out
   }
 });
 
-test("Tasks, Review and Celebrate don't jump while they load", async ({ page }, info) => {
+test("Tasks and Review don't jump while they load", async ({ page }, info) => {
   test.skip(info.project.name !== "mac", "the iPhone layout is the default, so the flash was Mac only");
   await watchShifts(page);
-  for (const path of ["/actions", "/review", "/celebrate"]) {
+  for (const path of ["/actions", "/review"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(500);

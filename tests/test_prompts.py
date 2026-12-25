@@ -27,23 +27,12 @@ def test_evening_without_picks():
         "See what got done, decide the rest, and set tomorrow's first focus.")
 
 
-def test_needs_checkin_names_the_quiet_need():
-    title, body, url = prompt_message({"kind": "needs", "need": "connection", "need_days": 23})
-    assert title == "Connection is running low"
-    assert body == "Nothing in 3 weeks. Plan one thing with someone this week?"
-    assert url == "/review?step=1"
-
-
-def test_needs_checkin_for_a_need_never_fed():
-    assert prompt_message({"kind": "needs", "need": "growth", "need_days": None})[1].startswith("No celebration has fed it yet.")
-
-
 def test_no_morning_or_end_of_day_push_on_weekends():
     # 2026-12-19 is a Saturday, 2026-12-20 a Sunday, 2026-12-21 a Monday.
     assert not prompt_wanted({"kind": "morning", "day": "2026-12-19"})
     assert not prompt_wanted({"kind": "morning", "day": "2026-12-20"})
     assert prompt_wanted({"kind": "morning", "day": "2026-12-21"})
-    # End the day is weekdays only too; the Sunday needs check-in still goes out.
+    # End the day is weekdays only too. The Sunday needs check-in went with Celebrate.
     assert not prompt_wanted({"kind": "evening", "day": "2026-12-19"})
     assert prompt_wanted({"kind": "evening", "day": "2026-12-21"})
-    assert prompt_wanted({"kind": "needs", "day": "2026-12-20"})
+    assert not prompt_wanted({"kind": "needs", "day": "2026-12-20"})

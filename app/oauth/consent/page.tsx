@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { GOOGLE_SCOPES } from "@/lib/integrations";
-import { HelmLockup } from "@/components/brand/helm-logo";
+import { HelmWordmark } from "@/components/brand/helm-compass";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
@@ -69,7 +69,7 @@ function Consent() {
   return (
     <main className="grid min-h-dvh place-items-center bg-bg px-4 py-10">
       <div className="w-full max-w-md space-y-6">
-        <HelmLockup className="h-9 text-[19px]" />
+        <HelmWordmark />
         <Card className="space-y-4 p-6">
           {state.kind === "loading" && <p className="text-[14px] text-muted">Checking the request…</p>}
           {state.kind === "redirecting" && <p className="text-[14px] text-muted">Taking you back…</p>}

@@ -19,7 +19,7 @@ export function HelmWordmark({ className = "" }: { className?: string }) {
       <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-white">
         <HelmCompass className="size-5" />
       </span>
-      <span className="text-[19px] font-bold tracking-[-0.02em] text-navy">Helm</span>
+      <span className="text-[19px] font-bold tracking-[-0.02em] text-navy">helm.</span>
     </span>
   );
 }

@@ -45,17 +45,17 @@ const STORY_IMAGES = ["galilee", "david", "paul", "philosopher", "captain", "lee
 
 const SECTION_THEMES: Record<string, { ring: string; badge: string; image: string }> = {
   faith: { ring: "from-[#E0A800] via-[#F2C744] to-[#1765C0]", badge: "bg-[#E0A800]", image: "galilee" },
-  family: { ring: "from-[#8063BC] via-[#6949A1] to-[#1765C0]", badge: "bg-[#8063BC]", image: "david" },
+  family: { ring: "from-[#D9683C] via-[#A8481F] to-[#1765C0]", badge: "bg-[#D9683C]", image: "david" },
   fortitude: { ring: "from-[#2474C6] via-[#1765C0] to-[#102337]", badge: "bg-[#2474C6]", image: "lee" },
-  field: { ring: "from-[#009E91] via-[#1765C0] to-[#102337]", badge: "bg-[#009E91]", image: "captain" },
-  financial: { ring: "from-[#00786F] via-[#009E91] to-[#1765C0]", badge: "bg-[#00786F]", image: "ships" },
+  field: { ring: "from-[#34526E] via-[#1765C0] to-[#102337]", badge: "bg-[#34526E]", image: "captain" },
+  financial: { ring: "from-[#2F5D86] via-[#34526E] to-[#1765C0]", badge: "bg-[#2F5D86]", image: "ships" },
 };
 
 const FALLBACK_RESOLUTION_THEMES = [
   { ring: "from-[#E0A800] via-[#F2C744] to-[#1765C0]", badge: "bg-[#E0A800]" },
-  { ring: "from-[#8063BC] via-[#6949A1] to-[#1765C0]", badge: "bg-[#8063BC]" },
+  { ring: "from-[#D9683C] via-[#A8481F] to-[#1765C0]", badge: "bg-[#D9683C]" },
   { ring: "from-[#2474C6] via-[#1765C0] to-[#102337]", badge: "bg-[#2474C6]" },
-  { ring: "from-[#009E91] via-[#1765C0] to-[#102337]", badge: "bg-[#009E91]" },
+  { ring: "from-[#34526E] via-[#1765C0] to-[#102337]", badge: "bg-[#34526E]" },
 ];
 
 function decodeEntities(raw: string): string {
@@ -255,7 +255,7 @@ export function buildTodayStories({
     cardTitle: "Today's Focus",
     subtitle: "Daily brief",
     category: "focus",
-    ringColor: "from-[#1765C0] via-[#009E91] to-[#F2C744]",
+    ringColor: "from-[#1765C0] via-[#34526E] to-[#F2C744]",
     badgeBg: "bg-[#1765C0]",
     coverImage: `/brand/today/${artName}.jpg`,
     slides: [
@@ -336,8 +336,8 @@ export function buildTodayStories({
         cardTitle: "Bible Study",
         subtitle: `${devNotes.length} ${devNotes.length === 1 ? "highlight" : "highlights"}`,
         category: "bible",
-        ringColor: "from-[#009E91] via-[#1765C0] to-[#8063BC]",
-        badgeBg: "bg-[#00786F]",
+        ringColor: "from-[#34526E] via-[#1765C0] to-[#D9683C]",
+        badgeBg: "bg-[#2F5D86]",
         coverImage: "/brand/today/paul.jpg",
         slides: devNotes.map(({ note, summary }, i) => ({
           id: `bible-${note.id}`,
@@ -382,8 +382,8 @@ export function buildTodayStories({
         cardTitle: "Personal Dev",
         subtitle: `${growthNotes.length} ${growthNotes.length === 1 ? "takeaway" : "takeaways"}`,
         category: "growth",
-        ringColor: "from-[#1765C0] to-[#8063BC]",
-        badgeBg: "bg-[#6949A1]",
+        ringColor: "from-[#1765C0] to-[#D9683C]",
+        badgeBg: "bg-[#A8481F]",
         coverImage: "/brand/today/philosopher.jpg",
         slides: growthNotes.map(({ note, summary }, i) => ({
           id: `growth-${note.id}`,
@@ -427,8 +427,8 @@ export function buildTodayStories({
       cardTitle: "Project Focus",
       subtitle: `${activeProjects.length} active`,
       category: "projects",
-      ringColor: "from-[#009E91] to-[#1765C0]",
-      badgeBg: "bg-[#009E91]",
+      ringColor: "from-[#34526E] to-[#1765C0]",
+      badgeBg: "bg-[#34526E]",
       coverImage: "/brand/today/captain.jpg",
       slides: activeProjects.map((project, i) => {
         const areaName = areaMap.get(project.area_id) ?? "Project";

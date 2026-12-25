@@ -538,6 +538,74 @@ def is_meeting(e: dict) -> bool:
     return any(not a.get("self") and not a.get("resource") for a in attendees)
 
 
+# "This and following" gives the rest of a series a new id with this suffix; it is still the same series.
+SERIES_SPLIT = re.compile(r"_R\d{8}(T\d{6}Z?)?$")
+
+
+def bare_event_id(key: str) -> str:
+    """An event's Google id without its calendar, so a copy on another calendar matches too."""
+    return SERIES_SPLIT.sub("", key.split(":", 1)[-1])
+
+
+def calendar_choices(token: str) -> dict[str, set[str]]:
+    """What the person chose to hide or show (public.calendar_hides), by scope. Same rules as lib/calendar-hides.ts."""
+    chosen: dict[str, set[str]] = {"event": set(), "series": set(), "calendar": set(), "show": set()}
+    try:
+        with rest(token) as c:
+            r = c.get("/calendar_hides", params={"select": "scope,key"})
+            r.raise_for_status()
+            rows = r.json()
+    except httpx.HTTPError as e:
+        # Better to show an event he hid than to lose his calendar.
+        logger.warning("Could not read calendar choices (%s)", type(e).__name__)
+        return chosen
+    for row in rows:
+        key = row["key"] if row["scope"] in ("calendar", "show") else bare_event_id(row["key"])
+        chosen.setdefault(row["scope"], set()).add(key)
+    return chosen
+
+
+def is_hidden_event(event_id: str, series_id: str | None, chosen: dict[str, set[str]]) -> bool:
+    return bare_event_id(event_id) in chosen["event"] or bool(series_id and bare_event_id(series_id) in chosen["series"])
+
+
+def readable_calendars(items: list[dict]) -> list[dict]:
+    return [c for c in items if c.get("id") and not c.get("deleted") and not c.get("hidden")]
+
+
+def shown_calendars(calendars: list[dict], chosen: dict[str, set[str]]) -> list[dict]:
+    """Calendars ticked in Google (all of them when none are), plus the ones he turned on, minus the ones he turned off."""
+    ticked = {c["id"] for c in calendars if c.get("selected")} or {c["id"] for c in calendars}
+    return [c for c in calendars if c["id"] not in chosen["calendar"] and (c["id"] in ticked or c["id"] in chosen["show"])]
+
+
+def calendar_name(cal: dict) -> str:
+    return cal.get("summaryOverride") or cal.get("summary") or "Calendar"
+
+
+@app.get("/api/calendar/calendars")
+def calendar_list(token: str = Depends(current_token)) -> dict:
+    """The person's Google calendars and whether each shows in helm., for Settings."""
+    try:
+        access_token, _ = _google_session(token)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return {"connected": False, "calendars": []}
+        raise
+    r = httpx.get("https://www.googleapis.com/calendar/v3/users/me/calendarList", timeout=15,
+                  headers={"Authorization": f"Bearer {access_token}"}, params={"minAccessRole": "reader"})
+    if r.status_code == 401:
+        raise HTTPException(401, "Google Calendar authorization expired; reconnect in Helm.")
+    if not r.is_success:
+        raise HTTPException(502, "Google Calendar didn't answer. Try again.")
+    calendars = readable_calendars(r.json().get("items", []))
+    shown = {c["id"] for c in shown_calendars(calendars, calendar_choices(token))}
+    rows = [{"id": c["id"], "name": calendar_name(c), "color": c.get("backgroundColor"),
+             "primary": bool(c.get("primary")), "shown": c["id"] in shown} for c in calendars]
+    rows.sort(key=lambda c: (not c["primary"], c["name"].lower()))
+    return {"connected": True, "calendars": rows}
+
+
 @app.get("/api/calendar/events")
 def calendar_events(
     start: str = Query(..., description="ISO date YYYY-MM-DD"),
@@ -552,6 +620,7 @@ def calendar_events(
             return {"connected": False, "events": []}
         raise
     can_write = can_write_calendar(integ.get("scope"))
+    chosen = calendar_choices(token)
 
     start_dt = date.fromisoformat(start) - timedelta(days=1)
     end_dt = date.fromisoformat(end) + timedelta(days=1)
@@ -568,8 +637,7 @@ def calendar_events(
         if list_res.status_code == 401:
             raise HTTPException(401, "Google Calendar authorization expired; reconnect in Helm.")
         if list_res.is_success:
-            all_cals = [c for c in list_res.json().get("items", []) if not c.get("deleted") and not c.get("hidden")]
-            selected_cals = [c for c in all_cals if c.get("selected")] or all_cals
+            selected_cals = shown_calendars(readable_calendars(list_res.json().get("items", [])), chosen)
         else:
             selected_cals = [{"id": integ.get("calendar_id") or "primary", "summary": "Primary"}]
 
@@ -593,7 +661,7 @@ def calendar_events(
             )
             if not gr.is_success:
                 continue
-            cal_name = cal.get("summaryOverride") or cal.get("summary") or "Calendar"
+            cal_name = calendar_name(cal)
             cal_color = cal.get("backgroundColor")
             access_role = cal.get("accessRole") or ("owner" if cid == "primary" else None)
             for e in gr.json().get("items", []):
@@ -604,7 +672,8 @@ def calendar_events(
                 if e.get("eventType") == "workingLocation":
                     continue  # "Home" or "Office" says where, not what
                 eid = f"{cid}:{e.get('id')}"
-                if eid in seen:
+                series_id = f"{cid}:{e['recurringEventId']}" if e.get("recurringEventId") else None
+                if eid in seen or is_hidden_event(eid, series_id, chosen):
                     continue
                 seen.add(eid)
                 events.append(
@@ -618,7 +687,7 @@ def calendar_events(
                         "calendar_id": cid,
                         "calendar_primary": bool(cal.get("primary")) or cid == "primary",
                         # Every occurrence of a repeating event shares this, so Helm can hide the whole series.
-                        "series_id": f"{cid}:{e['recurringEventId']}" if e.get("recurringEventId") else None,
+                        "series_id": series_id,
                         "color": cal_color,
                         "meeting": is_meeting(e),
                         "declined": is_declined(e),
@@ -2122,33 +2191,18 @@ def reminder_body(delivery: dict) -> str:
     return (f"{title} · toward {goal}" if goal else title)[:200]
 
 
-NEED_LABELS = {
-    "certainty": ("Certainty", "Plan one thing that steadies you this week?"),
-    "variety": ("Variety", "Plan one new thing this week?"),
-    "significance": ("Significance", "Plan one thing that marks how far you've come?"),
-    "connection": ("Connection", "Plan one thing with someone this week?"),
-    "growth": ("Growth", "Plan one thing that stretches you this week?"),
-    "contribution": ("Contribution", "Plan one thing for someone else this week?"),
-}
-
-
 def prompt_wanted(prompt: dict) -> bool:
     """Weekdays only for the morning and End the day pushes: weekends rarely have three, and weekends are off
-    (Ryan, 2026-12-15). The Sunday needs check-in still goes out."""
+    (Ryan, 2026-12-15). The Sunday needs check-in went with Celebrate (Ryan, 2026-12-25)."""
+    if prompt.get("kind") == "needs":
+        return False
     if prompt.get("kind") not in ("morning", "evening"):
         return True
     return date.fromisoformat(str(prompt["day"])[:10]).weekday() < 5
 
 
 def prompt_message(prompt: dict) -> tuple[str, str, str]:
-    """Title, body and link for a morning or evening prompt (B6), or the Sunday needs check-in (4b)."""
-    if prompt["kind"] == "needs":
-        label, ask = NEED_LABELS.get(prompt.get("need") or "", ("A need", "Plan one thing for it this week?"))
-        days = prompt.get("need_days")
-        if days is None:
-            return f"{label} is running low", f"No celebration has fed it yet. {ask}", "/review?step=1"
-        weeks = days // 7
-        return f"{label} is running low", f"Nothing in {weeks} {'week' if weeks == 1 else 'weeks'}. {ask}", "/review?step=1"
+    """Title, body and link for a morning or evening prompt (B6)."""
     picks, done, open_today = prompt.get("picks", 0), prompt.get("picks_done", 0), prompt.get("open_today", 0)
     if prompt["kind"] == "review":
         return "Daily review", "Check in on your Core 4, capture a win, and preview tonight.", "/helm?review=1"

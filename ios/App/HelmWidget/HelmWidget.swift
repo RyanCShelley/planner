@@ -258,7 +258,7 @@ struct HelmTodayWidget: Widget {
         StaticConfiguration(kind: kind, provider: HelmProvider()) { entry in
             HelmTodayWidgetView(entry: entry)
         }
-        .configurationDisplayName("Helm Quick Access")
+        .configurationDisplayName("helm. Quick Access")
         .description("See today's focus and tasks, and jump straight into Pilot Voice, Add task, or Devotional.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
