@@ -281,11 +281,16 @@ export type Note = {
   entry_date?: string | null;
   /** Answers to the notebook's prompts, as the prompts were when written. */
   fields?: NoteField[];
+  /** The conversation with Helm behind this entry (Devotional, Personal development; 0063). */
+  chat?: ReflectionTurn[];
   created_at: string;
   updated_at: string;
 };
 
 export type NoteField = { q: string; a: string };
+
+/** One line of a notebook conversation. `q` is the prompt being discussed; "saved" marks when he saved the entry. */
+export type ReflectionTurn = { role: "helm" | "me" | "saved"; text: string; q?: string };
 
 export type NotebookKey = "devotional" | "growth" | "coaching" | "sunday";
 

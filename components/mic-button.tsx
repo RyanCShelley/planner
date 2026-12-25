@@ -6,7 +6,7 @@ import { HelmWheel } from "@/components/ui/helm-working";
 import { transcribeAudio } from "@/lib/integrations";
 
 /** Dictate into one field: tap to record, tap to stop; the words are added to the end of the field. */
-export function MicButton({ label, onText }: { label: string; onText: (text: string) => void }) {
+export function MicButton({ label, onText, size = "size-8" }: { label: string; onText: (text: string) => void; size?: string }) {
   const [state, setState] = useState<"idle" | "recording" | "working">("idle");
   const [error, setError] = useState<string | null>(null);
   const rec = useRef<MediaRecorder | null>(null);
@@ -47,7 +47,7 @@ export function MicButton({ label, onText }: { label: string; onText: (text: str
     <span className="inline-flex items-center gap-1.5">
       <button type="button" onClick={() => void toggle()} disabled={state === "working"}
         aria-label={state === "recording" ? `Stop dictating ${label}` : `Dictate ${label}`}
-        className={`grid size-8 place-items-center rounded-full border ${state === "recording" ? "border-danger bg-danger-bg text-danger" : "border-line bg-white text-primary hover:bg-primary-soft"}`}>
+        className={`grid ${size} place-items-center rounded-full border ${state === "recording" ? "border-danger bg-danger-bg text-danger" : "border-line bg-white text-primary hover:bg-primary-soft"}`}>
         {state === "recording" ? <Square className="size-3.5 fill-current" aria-hidden="true" />
           : state === "working" ? <HelmWheel className="size-4" /> : <Mic className="size-4" aria-hidden="true" />}
       </button>

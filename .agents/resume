@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Starts a local Supabase with Helm's migrations applied, and writes .env.local for the app. Safe to repeat.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.local/bin:$HOME/.helm-venv/bin:$PATH"
+
+if [ ! -d supabase ]; then
+  supabase init </dev/null
+  python3 scripts/enable-oauth-server.py supabase
+fi
+supabase status >/dev/null 2>&1 ||
+  supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta
+
+eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY|JWT_SECRET|DB_URL)=')"
+umask 077
+cat > .env.local <<ENV
+NEXT_PUBLIC_SUPABASE_URL=$API_URL
+NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY
+SUPABASE_URL=$API_URL
+SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY
+SUPABASE_JWT_SECRET=$JWT_SECRET
+NEXT_PUBLIC_E2E=1
+ENV
+DATABASE_URL="$DB_URL" node scripts/migrate.mjs

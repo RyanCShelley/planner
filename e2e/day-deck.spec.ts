@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { localToday, rest } from "./helpers";
 
 // Part 4 Morning ritual (D1-D6): draft Life Plan cards in Life Plan, walk through the 5-step Morning ritual
-// (Life plan swipe cards -> Financial vision -> Core 4 review -> Devotional -> Personal development check-off ->
+// (Life plan swipe cards -> Financial vision -> Core 4 review -> Devotional and Personal development, talked through with Helm ->
 // Morning preview with Helm daily brief and Up next Swap), then check Daily brief + Open story on Today.
 
 const DRAFT = {
@@ -96,17 +96,53 @@ test("Morning ritual: draft cards, complete 5 steps, swap Up next, open story", 
   await shot("4-core4");
   await dialog.getByRole("button", { name: "Continue" }).click();
 
-  // Step 4: Devotional with "How does this apply to me?".
+  // Step 4: Devotional is a conversation. Helm replies to what he said, and Save writes it up as today's entry.
   await expect(dialog.getByRole("heading", { name: "Devotional" })).toBeVisible();
-  await dialog.getByRole("textbox", { name: "What did I just read?", exact: true }).fill("Proverbs 16:3");
-  await dialog.getByRole("textbox", { name: "How does this apply to me?", exact: true }).fill("Commit the first hour to what matters.");
+  const turns: { fields: { q: string; a: string }[]; chat: { role: string; text: string }[] }[] = [];
+  await page.route("**/api/reflect/turn", (route) => {
+    turns.push(route.request().postDataJSON());
+    return route.fulfill({ json: { reply: "Commit your work. What would that look like in your first hour?", question: 2 } });
+  });
+  await page.route("**/api/reflect/write", (route) =>
+    route.fulfill({ json: { answers: ["Proverbs 16:3.", "", "Commit the first hour to what matters.", ""] } }),
+  );
+  const say = async (text: string) => {
+    await dialog.getByRole("textbox", { name: "Your message" }).fill(text);
+    await dialog.getByRole("button", { name: "Send" }).click();
+  };
+  const devotional = dialog.getByRole("log", { name: "Devotional conversation" });
+  await expect(devotional.getByText("What did you read today?")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Continue" })).toBeVisible(); // nothing to save yet
+  await say("Proverbs 16:3");
+  await expect(devotional.getByText("What would that look like in your first hour?")).toBeVisible();
+  await say("um, commit the first hour to what matters");
+  await expect(devotional.getByText("What would that look like in your first hour?")).toHaveCount(2);
+  // The second message was filed under the question Helm had asked.
+  expect(turns[1].fields[2]).toEqual({ q: "How does this apply to me?", a: "um, commit the first hour to what matters" });
   await shot("5-devotional");
+  await dialog.getByRole("button", { name: "Save devotional" }).click();
+  await expect(dialog.getByText("Saved to Devotional for today")).toBeVisible();
+  await expect(dialog.getByRole("region", { name: "How does this apply to me?" })).toContainText("Commit the first hour to what matters.");
+  await shot("5b-devotional-saved");
   await dialog.getByRole("button", { name: "Continue" }).click();
 
-  // Step 5: Personal development check-off.
+  // Step 5: Personal development, with Helm's AI down: he is asked his own questions and every word is kept.
+  await page.unroute("**/api/reflect/turn");
+  await page.unroute("**/api/reflect/write");
+  await page.route("**/api/reflect/*", (route) => route.fulfill({ status: 502, json: { detail: "down" } }));
   await expect(dialog.getByRole("heading", { name: "Personal development" })).toBeVisible();
-  await dialog.getByRole("checkbox", { name: "Reading or practice" }).check();
+  const done = dialog.getByRole("checkbox", { name: "Reading or practice" });
+  await expect(done).not.toBeChecked();
+  const learning = dialog.getByRole("log", { name: "Personal development conversation" });
+  await say("Chapter 3 of Deep Work");
+  await expect(done).toBeChecked(); // talking about it checks it off
+  await expect(learning.getByText("What's the key idea you want to hold on to?")).toBeVisible();
+  await expect(dialog.getByText(/Helm can't reply right now/)).toBeVisible();
   await shot("6-personal-dev");
+  // Words still in the box are saved too.
+  await dialog.getByRole("textbox", { name: "Your message" }).fill("Attention is trained");
+  await dialog.getByRole("button", { name: "Save what I learned" }).click();
+  await expect(dialog.getByRole("region", { name: "Key idea" })).toContainText("Attention is trained");
   await dialog.getByRole("button", { name: /Finish morning ritual/ }).click();
 
   // Morning preview: daily brief + Up next + Swap.
@@ -138,6 +174,15 @@ test("Morning ritual: draft cards, complete 5 steps, swap Up next, open story", 
   expect(checkin.personal_dev_done).toBe(true);
   expect(checkin.morning_completed_at).not.toBeNull();
   expect(checkin.up_next_ids).toEqual([taskB.id]);
+
+  // Both conversations are kept whole on today's entries.
+  const entries = await call<{ title: string; fields: { q: string; a: string }[]; chat: { role: string; text: string }[] }>(
+    `notes?entry_date=eq.${day}&select=title,fields,chat&order=created_at`,
+  );
+  expect(entries.map((e) => e.title.split(" · ")[0])).toEqual(["Devotional", "Personal development"]);
+  expect(entries[0].chat.map((t) => t.role)).toEqual(["helm", "me", "helm", "me", "helm", "saved"]);
+  expect(entries[1].fields.map((f) => f.a)).toEqual(["Chapter 3 of Deep Work", "Attention is trained", ""]);
+  expect(entries[1].chat.at(-1)?.role).toBe("saved");
 
   // Open story on Today: edit focus, flip to brief and Up next.
   await page.getByRole("button", { name: "Open story" }).click();

@@ -1,6 +1,6 @@
 "use client";
 
-// PR C: Calm one-question-at-a-time Guided Journals (Devotional, Personal development, Coaching, Sunday)
+// Devotional and Personal development are talked through with Helm; Coaching and custom journals go one question at a time.
 // + Obsidian/Evernote-style Notes drop space.
 
 import {
@@ -21,6 +21,8 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Commitments } from "@/components/commitments";
 import { InkEntry } from "@/components/ink-entry";
 import { MicButton } from "@/components/mic-button";
+import { ReflectionNote, ReflectionTalk } from "@/components/reflection/reflection-talk";
+import { useReflection } from "@/components/reflection/use-reflection";
 import { RichText } from "@/components/rich-text";
 import { today } from "@/lib/dates";
 import {
@@ -33,53 +35,17 @@ import {
   patchTableRows,
   saveNotebook,
   seedNotebooks,
-  tickStartStep,
   useAreas,
   useNotebooks,
   useNotes,
 } from "@/lib/data";
 import { fmtFullDate } from "@/lib/fmt";
 import { isBrowserOffline, offlineQueue } from "@/lib/offline-queue";
+import { isTalkedThrough } from "@/lib/reflect";
 import { htmlLines, stripHtml } from "@/lib/text";
 import type { Note, NoteField, NoteKind, Notebook } from "@/lib/types";
 
 const OTHER = "other";
-
-const MORNING_DEVOTIONAL_PROMPTS = [
-  "What did I just read?",
-  "What stuck out?",
-  "How does this apply to me?",
-  "Prayer",
-] as const;
-const LEGACY_DEVOTIONAL_PROMPT_3 = "What do I need to change?";
-
-/** Keep Devotional notebook entries aligned with all four Morning ritual prompts, preserving saved answers. */
-function normalizeEntryFields(existing: NoteField[] | null | undefined, book: Notebook | null): NoteField[] {
-  const saved = existing ?? [];
-  if (book?.key !== "devotional") return saved;
-  const byQ = new Map<string, string>();
-  const extras: NoteField[] = [];
-  const coreSet = new Set<string>([...MORNING_DEVOTIONAL_PROMPTS, LEGACY_DEVOTIONAL_PROMPT_3]);
-  for (const f of saved) {
-    if (f.q === LEGACY_DEVOTIONAL_PROMPT_3) {
-      if (!byQ.get("How does this apply to me?")) byQ.set("How does this apply to me?", f.a);
-    } else if (coreSet.has(f.q)) {
-      byQ.set(f.q, f.a);
-    } else if (f.q.trim()) {
-      extras.push(f);
-    }
-  }
-  const basePrompts =
-    book.prompts.length >= MORNING_DEVOTIONAL_PROMPTS.length
-      ? book.prompts.map((p) => (p === LEGACY_DEVOTIONAL_PROMPT_3 ? "How does this apply to me?" : p))
-      : [...MORNING_DEVOTIONAL_PROMPTS];
-  const ordered = basePrompts.map((q) => ({ q, a: byQ.get(q) ?? "" }));
-  const seen = new Set(ordered.map((f) => f.q));
-  for (const extra of extras) {
-    if (!seen.has(extra.q)) ordered.push(extra);
-  }
-  return ordered;
-}
 
 const shortDate = (iso: string) => {
   const d = new Date(`${iso}T12:00:00`);
@@ -337,7 +303,7 @@ function Notebooks() {
             </li>
           </ul>
           <p className="mt-4 px-2 text-xs leading-relaxed text-muted">
-            Drop thoughts, quotes, and ideas in <b>Notes</b> — or walk through a daily reflection one question at a time.
+            Drop thoughts, quotes, and ideas in <b>Notes</b> — or talk through your day&apos;s reading with Helm.
           </p>
         </div>
       </nav>
@@ -475,7 +441,9 @@ function Notebooks() {
             {detail && <InkEntry key={active.id} note={active} book={inkBook} onClose={() => setDetail(false)} />}
           </>
         ) : active ? (
-          current !== OTHER && book && (book.prompts.length > 0 || (active.fields ?? []).length > 0) ? (
+          current !== OTHER && isTalkedThrough(book) && book ? (
+            <TalkedEntry key={active.id} note={active} book={book} onBack={() => setDetail(false)} />
+          ) : current !== OTHER && book && (book.prompts.length > 0 || (active.fields ?? []).length > 0) ? (
             <GuidedEntry
               key={active.id}
               note={active}
@@ -622,7 +590,13 @@ function NotebookSettings({ book, onDeleted }: { book: Notebook; onDeleted: () =
           className="mt-1 w-full rounded-lg border border-line p-2 text-sm font-normal normal-case tracking-normal text-navy"
         />
       </label>
-      {toggle("ai_read", "Helm may read this", "Used for About me › Lately. Never sent whole.")}
+      {toggle(
+        "ai_read",
+        "Helm may read this",
+        isTalkedThrough(book)
+          ? "Helm talks each entry through with you, and uses them for About me › Lately. Off: Helm only asks your questions."
+          : "Used for About me › Lately. Never sent whole.",
+      )}
       {toggle("find_commitments", "Find commitments", "Helm lists what you committed to; you pick which become tasks.")}
       {!book.key && (
         <button
@@ -642,8 +616,104 @@ function NotebookSettings({ book, onDeleted }: { book: Notebook; onDeleted: () =
   );
 }
 
+/** Devotional and Personal development: talked through with Helm, then kept as that day's entry. */
+function TalkedEntry({ note, book, onBack }: { note: Note; book: Notebook; onBack: () => void }) {
+  const r = useReflection({ book, note, day: today() });
+  const [title, setTitle] = useState(note.title);
+  const earlier = htmlLines(note.body).trim();
+  const fullText = [...r.fields.filter((f) => f.a.trim()).map((f) => `${f.q}: ${f.a}`), earlier].filter(Boolean).join("\n");
+
+  async function remove() {
+    if (!window.confirm("Delete this entry?")) return;
+    await mutate(db().from("notes").delete().eq("id", note.id), "notes");
+    onBack();
+  }
+
+  return (
+    <div className="flex h-[calc(100dvh-56px-env(safe-area-inset-top))] flex-col bg-white max-md:-mb-[calc(6.75rem+env(safe-area-inset-bottom))] md:h-[calc(100dvh-64px)] lg:sticky lg:top-16">
+      <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2.5 lg:px-8">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex min-h-9 min-w-0 items-center gap-1 rounded-full border border-line px-3 text-xs font-semibold text-navy lg:hidden"
+        >
+          <ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">{book.name}</span>
+        </button>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => openAskHelm(`Help me reflect on my ${book.name} entry "${title}":\n${fullText}`)}
+            className="inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border border-line px-3 text-xs font-semibold text-navy hover:bg-primary-soft"
+          >
+            <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+            Ask Pilot
+          </button>
+          <button
+            type="button"
+            onClick={() => void remove()}
+            aria-label="Delete entry"
+            className="grid size-9 place-items-center rounded-full text-muted hover:bg-danger-bg hover:text-danger"
+          >
+            <Trash2 className="size-4" aria-hidden="true" />
+          </button>
+          {r.canStop && (
+            <button
+              type="button"
+              onClick={r.stopTalking}
+              className="min-h-9 whitespace-nowrap rounded-full border border-line px-4 text-xs font-semibold text-primary hover:bg-primary-soft"
+            >
+              Back to entry
+            </button>
+          )}
+          {r.unsaved && (
+            <button
+              type="button"
+              onClick={() => void r.save()}
+              disabled={r.busy !== null}
+              className="min-h-9 whitespace-nowrap rounded-full bg-primary px-4 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
+            >
+              Save entry
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="mx-auto flex min-h-0 w-full max-w-[680px] flex-1 flex-col">
+        <div className="shrink-0 px-4 pt-5">
+          <p className="text-xs font-medium text-muted">
+            {note.entry_date ? fmtFullDate(note.entry_date) : ""} · {book.icon} {book.name}
+          </p>
+          <input
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              r.rename(e.target.value.trim() || note.title);
+            }}
+            aria-label="Title"
+            placeholder="Title"
+            className="mt-1 w-full bg-transparent text-[22px] font-bold tracking-tight text-navy outline-none"
+          />
+        </div>
+        {r.talking ? (
+          <ReflectionTalk r={r} />
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4">
+            <ReflectionNote r={r} earlier={earlier} />
+            {book.find_commitments && (
+              <div className="mt-6">
+                <Commitments text={fullText} areaId={note.area_id || null} />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
- * Guided conversational journal flow (Devotional, Personal development, Coaching, etc.):
+ * Guided journal flow (Coaching and custom notebooks with prompts):
  * Walks through ONE question at a time with plenty of room to write or speak,
  * one single voice mic, no stacked form boxes, and no "More notes" clutter.
  */
@@ -657,11 +727,9 @@ function GuidedEntry({
   onBack: () => void;
 }) {
   const [title, setTitle] = useState(note.title);
-  const [fields, setFields] = useState<NoteField[]>(() => {
-    const normalized = normalizeEntryFields(note.fields, book);
-    if (normalized.length > 0) return normalized;
-    return book.prompts.map((q) => ({ q, a: "" }));
-  });
+  const [fields, setFields] = useState<NoteField[]>(() =>
+    note.fields?.length ? note.fields : book.prompts.map((q) => ({ q, a: "" })),
+  );
   const [status, setStatus] = useState<"saved" | "saving" | "offline" | null>(null);
   const dirty = useRef(false);
 
@@ -696,11 +764,9 @@ function GuidedEntry({
           .eq("id", note.id),
         "notes",
       ).then(() => setStatus("saved"));
-      const step = book.key === "devotional" || book.key === "growth" ? book.key : null;
-      if (step && note.entry_date === today() && fields.some((f) => f.a.trim())) void tickStartStep(step);
     }, 550);
     return () => clearTimeout(timer);
-  }, [title, fields, note.id, note.title, note.entry_date, book.key]);
+  }, [title, fields, note.id, note.title]);
 
   function updateAnswer(index: number, value: string) {
     dirty.current = true;
@@ -899,11 +965,7 @@ function GuidedEntry({
                 value={currentField.a}
                 onChange={(e) => updateAnswer(stepIndex, e.target.value)}
                 rows={7}
-                placeholder={
-                  stepIndex === 0 && book.key === "devotional"
-                    ? "Write the passage and what stood out — or tap the mic below to speak…"
-                    : "Take your time — write or tap the mic below to speak…"
-                }
+                placeholder="Take your time — write or tap the mic below to speak…"
                 className="mt-4 min-h-[190px] w-full flex-1 resize-y bg-transparent text-[16px] leading-relaxed text-navy outline-none placeholder:text-muted/75"
               />
 

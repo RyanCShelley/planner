@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Installs what Helm needs to run and be tested on a Polaris Machine (same versions as CI).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+npm ci --no-audit --no-fund
+
+uv venv --quiet --allow-existing --python 3.13 "$HOME/.helm-venv"
+uv pip install --quiet --python "$HOME/.helm-venv/bin/python" -r requirements.txt uvicorn pytest
+
+SUPABASE_VERSION=3.4.0 # keep in step with .github/workflows/ci.yml
+if [ "$("$HOME/.local/bin/supabase" --version 2>/dev/null || true)" != "$SUPABASE_VERSION" ]; then
+  case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+  tmp="$(mktemp -d)"
+  curl -fsSL "https://github.com/supabase/cli/releases/download/v${SUPABASE_VERSION}/supabase_linux_${arch}.tar.gz" -o "$tmp/supabase.tar.gz"
+  mkdir -p "$HOME/.local/bin"
+  tar -xzf "$tmp/supabase.tar.gz" -C "$HOME/.local/bin" supabase
+  rm -rf "$tmp"
+fi
