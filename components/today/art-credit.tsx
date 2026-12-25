@@ -4,14 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { ExternalLink, X } from "lucide-react";
 import type { TodayArt } from "@/lib/art";
 
-/** The small credit on the picture card; it opens the whole work with its story. */
-export function ArtCredit({ art }: { art: TodayArt }) {
+/** The small credit on the picture card (or light footer); it opens the whole work with its story. */
+export function ArtCredit({ art, tone = "light" }: { art: TodayArt; tone?: "light" | "muted" }) {
   const [open, setOpen] = useState(false);
+  const cls =
+    tone === "muted"
+      ? "inline-flex min-h-9 min-w-0 items-center rounded-lg px-2 text-xs font-medium text-muted underline decoration-line-strong underline-offset-2 hover:text-navy"
+      : "-my-3 -mr-1 min-h-11 min-w-0 rounded-lg px-1 text-right text-[11px] font-medium text-white/90 underline decoration-white/40 underline-offset-2 [text-shadow:0_1px_3px_rgba(11,36,54,0.9)] hover:decoration-white focus-visible:outline-2 focus-visible:outline-white";
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} aria-label={`About the art: ${art.title}`}
-        className="-my-3 -mr-1 min-h-11 min-w-0 rounded-lg px-1 text-right text-[11px] font-medium text-white/90 underline decoration-white/40 underline-offset-2 [text-shadow:0_1px_3px_rgba(11,36,54,0.9)] hover:decoration-white focus-visible:outline-2 focus-visible:outline-white">
-        <span className="block truncate">{art.title}</span>
+      <button type="button" onClick={() => setOpen(true)} aria-label={`About the art: ${art.title}`} className={cls}>
+        <span className="block truncate">{tone === "muted" ? `Today's art: ${art.title}` : art.title}</span>
       </button>
       {open && <ArtDialog art={art} onClose={() => setOpen(false)} />}
     </>

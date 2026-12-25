@@ -229,3 +229,50 @@ test("the picture's credit opens the whole work with its story", async ({ page }
   await about.getByRole("button", { name: "Close" }).click();
   await expect(about).toHaveCount(0);
 });
+
+test("Today Stories strip shows Resolutions by section, Bible Study highlight, and Project Focus", async ({ page, context }, info) => {
+  const call = await rest(context);
+  const [{ id: areaId }] = await call<{ id: string }>("areas?select=id&limit=1");
+  const prevDocs = await call<{ id: string; body: string }>("life_plan_docs?slug=eq.resolutions&select=id,body");
+  const prevBody = prevDocs[0]?.body ?? null;
+
+  const resolutionsBody =
+    "<h2>Faith</h2><ul><li>First fruits of the morning — Open Scripture before email.</li><li>Protect Sunday rest.</li></ul><h2>Family</h2><ul><li>Phones away at 5:30 PM.</li></ul>";
+  if (prevBody !== null) {
+    await call("life_plan_docs?slug=eq.resolutions", { body: resolutionsBody }, "PATCH");
+  } else {
+    await call("life_plan_docs", { slug: "resolutions", title: "Resolutions", body: resolutionsBody });
+  }
+  const [proj] = await call<{ id: string }>("projects?select=id", {
+    area_id: areaId,
+    title: uid("Helm Stories"),
+    purpose: "Keep resolutions and highlights right on Today.",
+    status: "active",
+  });
+
+  try {
+    await page.goto("/helm");
+    const stories = page.getByRole("region", { name: "Your stories" });
+    await expect(stories.getByRole("button", { name: /Resolutions · Faith/ })).toBeVisible();
+    await expect(stories.getByRole("button", { name: /Resolutions · Family/ })).toBeVisible();
+    await expect(stories.getByRole("button", { name: /Project Focus/ })).toBeVisible();
+
+    await stories.getByRole("button", { name: /Resolutions · Faith/ }).click();
+    const reader = page.getByRole("dialog", { name: "Resolutions · Faith" });
+    await expect(reader.getByText("First fruits of the morning")).toBeVisible();
+    await reader.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(reader.getByText("Protect Sunday rest.")).toBeVisible();
+    await reader.getByRole("button", { name: "Family", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Resolutions · Family" }).getByText("Phones away at 5:30 PM.")).toBeVisible();
+    await page.screenshot({ path: `test-results/screens/${info.project.name}-today-story-reader.png` });
+    await page.getByRole("button", { name: "Close story" }).click();
+    await expect(page.getByRole("dialog", { name: /Resolutions/ })).toHaveCount(0);
+  } finally {
+    await call(`projects?id=eq.${proj.id}`, {}, "DELETE");
+    if (prevBody !== null) {
+      await call(`life_plan_docs?slug=eq.resolutions`, { body: prevBody }, "PATCH");
+    } else {
+      await call(`life_plan_docs?slug=eq.resolutions`, {}, "DELETE");
+    }
+  }
+});

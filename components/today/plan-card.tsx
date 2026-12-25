@@ -1,13 +1,14 @@
 "use client";
 
-// Today's plan: Teamwork (captured for work, waiting to be moved), Personal and Calendar.
+// Today's personal feed cards: Today's Tasks (Teamwork + Personal with collapsible Late pill) and Calendar.
 
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
+import { Calendar, ChevronDown, ChevronRight, ListChecks, Plus, X } from "lucide-react";
 import { addTasks } from "@/lib/auto-area";
 import { fmtTime, toHours } from "@/lib/blocks";
-import { completeItem, db, mutate, useBatches, useGoals, useProjects, useTeamworkConnection } from "@/lib/data";
+import { completeItem, db, mutate, openAskHelm, useBatches, useGoals, useProjects, useTeamworkConnection } from "@/lib/data";
+import { replanMyDay } from "@/lib/helm-chat";
 import type { CalendarEvent } from "@/lib/integrations";
 import { fmtFullDate } from "@/lib/fmt";
 import { notify } from "@/lib/task-moves";
@@ -49,22 +50,22 @@ function TaskRow({ item, day, onOpen, subtasks = [], tag, children }: {
   return (
     <li className="border-b border-line/70 py-1 last:border-0">
       <div className="flex min-h-12 items-center gap-1.5">
-      <button type="button" role="checkbox" aria-checked={checked} aria-label={`Complete ${item.title}`} onClick={() => void finish()} className="-ml-3 grid size-11 shrink-0 place-items-center">
-        <span className={`size-[19px] rounded-full border-[1.5px] ${checked ? "border-primary bg-primary" : "border-line-strong hover:border-primary"}`} />
-      </button>
-      <div className="min-w-0 flex-1 py-1">
-      <button type="button" onClick={() => onOpen(item)} className="block w-full text-left">
-        <span className="line-clamp-3 break-words text-[13px] font-medium leading-snug text-navy md:text-sm">{item.title}</span>
-        {(tag || when) && (
-          <span className="mt-0.5 flex min-w-0 gap-1.5 text-[11px] text-muted">
-            {when && <span className={`shrink-0 ${late ? "font-semibold text-danger" : ""}`}>{when}</span>}
-            {tag && <span className="min-w-0 truncate rounded-md bg-surface-muted px-1.5">{tag}</span>}
-          </span>
-        )}
-      </button>
-      {subtasks.length > 0 && <SubtaskCount subtasks={subtasks} open={fold.open} onToggle={() => fold.setOpen(!fold.open)} title={item.title} />}
-      </div>
-      {children}
+        <button type="button" role="checkbox" aria-checked={checked} aria-label={`Complete ${item.title}`} onClick={() => void finish()} className="-ml-3 grid size-11 shrink-0 place-items-center">
+          <span className={`size-[19px] rounded-full border-[1.5px] ${checked ? "border-primary bg-primary" : "border-line-strong hover:border-primary"}`} />
+        </button>
+        <div className="min-w-0 flex-1 py-1">
+          <button type="button" onClick={() => onOpen(item)} className="block w-full text-left">
+            <span className="line-clamp-3 break-words text-[13.5px] font-medium leading-snug text-navy md:text-sm">{item.title}</span>
+            {(tag || when) && (
+              <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                {when && <span className={`shrink-0 ${late ? "font-semibold text-danger" : ""}`}>{when}</span>}
+                {tag && <span className="min-w-0 truncate rounded-md bg-surface-muted px-1.5 py-0.5 font-medium text-navy/80">{tag}</span>}
+              </span>
+            )}
+          </button>
+          {subtasks.length > 0 && <SubtaskCount subtasks={subtasks} open={fold.open} onToggle={() => fold.setOpen(!fold.open)} title={item.title} />}
+        </div>
+        {children}
       </div>
       {fold.open && <SubtaskList main={item} subtasks={subtasks} onOpen={onOpen} adding={fold.adding} onAdding={fold.setAdding} />}
     </li>
@@ -84,9 +85,22 @@ function AddTask({ day }: { day: string }) {
     if (!(await addTasks({ title: text, due_date: day }))) setTitle((now) => now || text);
   }
   if (!open)
-    return <button type="button" onClick={() => setOpen(true)} className="-ml-1 mt-1 inline-flex min-h-11 items-center gap-1.5 px-1 text-[13px] font-semibold text-primary"><Plus className="size-4" aria-hidden="true" />Add a task</button>;
+    return (
+      <div className="mt-2 flex items-center justify-between border-t border-line/70 pt-2">
+        <button type="button" onClick={() => setOpen(true)} className="-ml-1 inline-flex min-h-10 items-center gap-1.5 px-1 text-[13px] font-semibold text-primary">
+          <Plus className="size-4" aria-hidden="true" />Add a task
+        </button>
+        <button
+          type="button"
+          onClick={() => { void replanMyDay(); openAskHelm(); }}
+          className="text-xs font-medium text-muted hover:text-navy"
+        >
+          Ask Pilot to plan →
+        </button>
+      </div>
+    );
   return (
-    <form onSubmit={save} className="mt-2 flex items-center gap-2">
+    <form onSubmit={save} className="mt-2.5 flex items-center gap-2 border-t border-line/70 pt-2.5">
       <input ref={input} autoFocus value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} aria-label="New task for today" placeholder="Add a task for today"
         onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
         className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 text-base text-navy outline-none focus:border-primary md:text-sm" />
@@ -100,9 +114,9 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour:
 
 const CALENDAR_HIDDEN = "helm:today:calendar-hidden";
 
-/** `events`: null while the calendar loads. */
-export function PlanCard({ day, teamwork, personal, events, connected, counts, onOpen }: {
-  day: string; teamwork: Item[]; personal: Item[]; events: CalendarEvent[] | null; connected: boolean; counts: string; onOpen: (i: Item) => void;
+/** Feed Card 1: Today's Tasks (Teamwork queue + Personal tasks with Late pill). */
+export function PlanCard({ day, teamwork, personal, counts, onOpen }: {
+  day: string; teamwork: Item[]; personal: Item[]; counts: string; onOpen: (i: Item) => void;
 }) {
   const [moving, setMoving] = useState<Item | null>(null);
   const [showLate, setShowLate] = useState(false);
@@ -113,24 +127,30 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
   const { batches } = useBatches();
   const lateTasks = personal.filter((i) => Boolean(i.due_date) && i.due_date! < day);
   const dueToday = personal.filter((i) => !i.due_date || i.due_date >= day);
-  // Kept on this device, so a hidden calendar stays hidden tomorrow.
-  const [calendarOpen, setCalendarOpen] = useState(() => typeof window === "undefined" || window.localStorage.getItem(CALENDAR_HIDDEN) !== "1");
-  const foldCalendar = (open: boolean) => {
-    setCalendarOpen(open);
-    if (typeof window !== "undefined") window.localStorage.setItem(CALENDAR_HIDDEN, open ? "0" : "1");
-  };
   const tagOf = (item: Item) => {
     const mainTitle = mainTitles.get(item.id);
     if (mainTitle) return `Part of ${mainTitle}`;
     const pid = projectIdOf(item, goals);
     return projects.find((p) => p.id === pid)?.title ?? batches.find((b) => b.id === item.batch_id)?.name;
   };
+
   return (
-    <section aria-labelledby="today-plan" className="rounded-[18px] border border-line bg-white px-4 pb-3 pt-4 md:px-5">
-      <div className="mb-3 flex items-baseline justify-between gap-3 max-md:sr-only">
-        <h2 id="today-plan" className="text-[17px] font-bold text-navy">Today&apos;s plan</h2>
-        <span className="text-xs text-muted">{counts}</span>
+    <section aria-labelledby="today-plan" className="rounded-[18px] border border-line bg-white px-4 pb-3 pt-4 shadow-[0_1px_2px_rgba(16,35,55,0.03)] md:px-5">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+            <ListChecks className="size-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="today-plan" className="text-[14.5px] font-bold leading-tight text-navy">Today&apos;s Tasks</h2>
+            {counts && <p className="truncate text-[11.5px] text-muted">{counts}</p>}
+          </div>
+        </div>
+        <Link href="/actions" className="shrink-0 text-xs font-semibold text-primary hover:underline">
+          All tasks
+        </Link>
       </div>
+
       {teamwork.length > 0 && (
         <section aria-labelledby="plan-teamwork" className="mb-3 border-b border-line pb-2">
           <div className="flex items-baseline justify-between gap-2">
@@ -147,6 +167,7 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
           </ul>
         </section>
       )}
+
       <section aria-labelledby="plan-personal">
         <div className="flex items-center justify-between gap-2">
           <h3 id="plan-personal" className={h3}>Personal</h3>
@@ -181,29 +202,75 @@ export function PlanCard({ day, teamwork, personal, events, connected, counts, o
         )}
         <AddTask day={day} />
       </section>
-      <section aria-labelledby="plan-calendar" className="mt-2 border-t border-line pt-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 id="plan-calendar" className={h3}>Calendar</h3>
-          <button type="button" aria-expanded={calendarOpen} aria-label={calendarOpen ? "Hide the calendar" : "Show the calendar"} onClick={() => foldCalendar(!calendarOpen)}
-            className="-my-2 -mr-2 min-h-11 px-2 text-xs font-semibold text-primary hover:underline">{calendarOpen ? "Hide" : "Show"}</button>
-        </div>
-        {!calendarOpen ? null : events === null ? <p className="py-2 text-[13px] text-muted">Reading your calendar…</p>
-          : !connected ? <p className="py-2 text-[13px] text-muted"><Link href="/settings#connections" className="font-semibold text-primary underline">Connect Google Calendar</Link> to see today&apos;s events.</p>
-          : events.length === 0 ? <p className="py-2 text-[13px] text-muted">No meetings or timed events today.</p> : (
-            <ul className="py-1">
-              {events.map((e) => {
-                const past = Date.parse(e.end) < Date.now();
-                return (
-                  <li key={e.id} className={`flex min-h-9 items-baseline gap-3 py-1.5 ${past ? "opacity-55" : ""}`}>
-                    <span className="w-[62px] shrink-0 text-xs font-semibold text-primary">{clock(e.start)}</span>
-                    <span className="min-w-0 break-words text-[13px] text-navy">{e.title}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-      </section>
+
       {moving && <MoveSheet item={moving} onClose={() => setMoving(null)} />}
+    </section>
+  );
+}
+
+/** Feed Card: Today's Calendar (standalone feed card with persistent Hide/Show). */
+export function CalendarFeedCard({ events, connected }: { events: CalendarEvent[] | null; connected: boolean }) {
+  const [calendarOpen, setCalendarOpen] = useState(() => typeof window === "undefined" || window.localStorage.getItem(CALENDAR_HIDDEN) !== "1");
+  const foldCalendar = (open: boolean) => {
+    setCalendarOpen(open);
+    if (typeof window !== "undefined") window.localStorage.setItem(CALENDAR_HIDDEN, open ? "0" : "1");
+  };
+
+  return (
+    <section aria-labelledby="plan-calendar" className="rounded-[18px] border border-line bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(16,35,55,0.03)] md:px-5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-reflection-bg text-reflection">
+            <Calendar className="size-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="plan-calendar" className="text-[14.5px] font-bold leading-tight text-navy">Calendar</h2>
+            <p className="truncate text-[11.5px] text-muted">
+              {events === null
+                ? "Reading today's schedule…"
+                : !connected
+                  ? "Not connected"
+                  : events.length === 0
+                    ? "Clear schedule today"
+                    : `Today only · ${events.length} ${events.length === 1 ? "event" : "events"}`}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          aria-expanded={calendarOpen}
+          aria-label={calendarOpen ? "Hide the calendar" : "Show the calendar"}
+          onClick={() => foldCalendar(!calendarOpen)}
+          className="-my-2 -mr-2 min-h-11 px-2 text-xs font-semibold text-primary hover:underline"
+        >
+          {calendarOpen ? "Hide" : "Show"}
+        </button>
+      </div>
+
+      {!calendarOpen ? null : events === null ? (
+        <p className="mt-2 text-[13px] text-muted">Reading your calendar…</p>
+      ) : !connected ? (
+        <p className="mt-2 text-[13px] text-muted">
+          <Link href="/settings#connections" className="font-semibold text-primary underline">Connect Google Calendar</Link> to see today&apos;s events.
+        </p>
+      ) : events.length === 0 ? (
+        <p className="mt-2 text-[13px] text-muted">No meetings or timed events today.</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {events.map((e) => {
+            const past = Date.parse(e.end) < Date.now();
+            return (
+              <li
+                key={e.id}
+                className={`flex min-h-10 items-center gap-3 rounded-xl bg-bg px-3 py-2 ${past ? "opacity-55" : ""}`}
+              >
+                <span className="w-[62px] shrink-0 text-xs font-bold text-primary">{clock(e.start)}</span>
+                <span className="min-w-0 break-words text-[13.5px] font-medium text-navy">{e.title}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }
