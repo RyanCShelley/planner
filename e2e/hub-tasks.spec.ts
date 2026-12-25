@@ -34,16 +34,21 @@ test("Helm hub, Teamwork-style Tasks, capture asks when, plan the days", async (
     await expect(personal.getByText("Pick a demo weekend", { exact: true })).toBeVisible();
     await expect(personal.getByText("Call the plumber", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Daily Review" }).getByRole("button", { name: /Daily Review/ })).toBeVisible();
-    // The focus is kept on today's check-in.
-    const focus = page.getByRole("textbox", { name: "Today's focus" });
+    // The focus is edited inside the Today's Focus story card and kept on today's check-in.
+    await page.getByRole("button", { name: "Open story" }).click();
+    const story = page.getByRole("dialog", { name: "Today's story" });
+    const focus = story.getByRole("textbox", { name: "Today's focus" });
     // Unique per run: an unchanged value is not saved again (the other device project ran first today).
     const focusText = `Ship the proposal ${suffix}`;
     await focus.fill(focusText);
     const saved = page.waitForResponse((r) => r.url().includes("/rest/v1/day_checkins") && r.request().method() === "POST");
     await focus.press("Enter");
     expect((await saved).ok()).toBe(true);
+    await story.getByRole("button", { name: "Close story" }).click();
     await page.reload();
-    await expect(page.getByRole("textbox", { name: "Today's focus" })).toHaveValue(focusText);
+    await page.getByRole("button", { name: "Open story" }).click();
+    await expect(page.getByRole("dialog", { name: "Today's story" }).getByRole("textbox", { name: "Today's focus" })).toHaveValue(focusText);
+    await page.getByRole("dialog", { name: "Today's story" }).getByRole("button", { name: "Close story" }).click();
     await shot(page, info.project.name, "helm");
 
     // Tasks (Apple Reminders layout, 2026-12-23): one singular list at a time, smart filters + My Lists + Projects.
