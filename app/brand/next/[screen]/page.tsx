@@ -4,6 +4,7 @@ import { use } from "react";
 import { ProjectPage, Projects, WeeklyCheck } from "./projects";
 import { useRouter } from "next/navigation";
 import { LifePlan } from "./cards";
+import { Decks } from "./decks";
 import { SettingsScreen, Skipper, Today } from "./rest";
 import { DEVOTIONAL, Talk } from "./talk";
 import { Tasks } from "./tasks";
@@ -17,6 +18,7 @@ export default function Page({ params }: { params: Promise<{ screen: string }> }
     case "check": return <WeeklyCheck />;
     case "check-next": return <WeeklyCheck at={2} />;
     case "skipper": return <Skipper />;
+    case "decks": return <Decks />;
     case "life-plan": return <LifePlan />;
     case "life-plan-edit": return <LifePlan editing="l0" />;
     case "settings": return <SettingsScreen />;

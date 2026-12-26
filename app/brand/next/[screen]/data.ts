@@ -71,17 +71,28 @@ export const PROJECTS: Project[] = [
 // --- The cards: his words over a photo. One set, used on Today, in the morning ritual and in Life plan ---
 export type Lettering = "thin" | "bold" | "book" | "clean";
 export const PHOTOS = ["lion", "helmet", "mist", "lighthouse", "bible", "oak", "eagle", "alone", "city", "storm", "knights", "wolf", "night-sea", "climb"];
-export type CardData = { id: string; chapter: string; words: string; by?: string; body?: string; type: Lettering; photo: string | null; shade: number; today: boolean; loved?: boolean };
+export type CardData = { id: string; deck: string; chapter: string; words: string; by?: string; body?: string; type: Lettering; photo: string | null; shade: number; today: boolean; loved?: boolean };
 export const CHAPTERS = ["Purpose", "Faith", "Fortitude", "Family", "Field & Function", "Finances"];
 export const CARDS: CardData[] = [
-  { id: "l1", chapter: "Purpose", words: "Bring glory to God by accomplishing the work He has called me to do.", type: "book", photo: "mist", shade: 0.1, today: true, loved: true },
-  { id: "l0", chapter: "Faith", words: "And without faith, it is impossible to please God.", by: "Hebrews 11:6", type: "bold", photo: "lion", shade: 0.15, today: true },
-  { id: "l2", chapter: "Faith", words: "Scripture before screens", body: "I open my Bible before I open my phone. Ten minutes counts.", type: "thin", photo: "bible", shade: 0, today: true },
-  { id: "l3", chapter: "Faith", words: "I lead worship at home", body: "Ten minutes after dinner. We read, one person prays, and everyone gets a turn choosing the song.", type: "book", photo: "city", shade: 0.25, today: false },
-  { id: "l5", chapter: "Fortitude", words: "I do the hard thing first", type: "bold", photo: "helmet", shade: 0.15, today: true },
-  { id: "l4", chapter: "Fortitude", words: "I train four days a week", body: "When a week goes badly, I walk for twenty minutes and start again Monday.", type: "clean", photo: "climb", shade: 0, today: false },
-  { id: "l6", chapter: "Family", words: "Home and present by dinner", body: "The phone stays in the drawer until the kids are in bed.", type: "book", photo: "lighthouse", shade: 0.05, today: true },
-  { id: "l7", chapter: "Family", words: "One date a month", body: "It's on the calendar before the month starts, and I plan it.", type: "thin", photo: "night-sea", shade: 0, today: false },
-  { id: "l8", chapter: "Field & Function", words: "I build things that outlast me", type: "thin", photo: "oak", shade: 0.1, today: true },
-  { id: "l9", chapter: "Finances", words: "Debt-free, then generous", body: "I give first, save second and spend what's left.", type: "clean", photo: "eagle", shade: 0.15, today: false },
+  { id: "l1", deck: "life", chapter: "Purpose", words: "Bring glory to God by accomplishing the work He has called me to do.", type: "book", photo: "mist", shade: 0.1, today: true, loved: true },
+  { id: "l0", deck: "life", chapter: "Faith", words: "And without faith, it is impossible to please God.", by: "Hebrews 11:6", type: "bold", photo: "lion", shade: 0.15, today: true },
+  { id: "l2", deck: "life", chapter: "Faith", words: "Scripture before screens", body: "I open my Bible before I open my phone. Ten minutes counts.", type: "thin", photo: "bible", shade: 0, today: true },
+  { id: "l3", deck: "life", chapter: "Faith", words: "I lead worship at home", body: "Ten minutes after dinner. We read, one person prays, and everyone gets a turn choosing the song.", type: "book", photo: "city", shade: 0.25, today: false },
+  { id: "l5", deck: "life", chapter: "Fortitude", words: "I do the hard thing first", type: "bold", photo: "helmet", shade: 0.15, today: true },
+  { id: "l4", deck: "life", chapter: "Fortitude", words: "I train four days a week", body: "When a week goes badly, I walk for twenty minutes and start again Monday.", type: "clean", photo: "climb", shade: 0, today: false },
+  { id: "l6", deck: "life", chapter: "Family", words: "Home and present by dinner", body: "The phone stays in the drawer until the kids are in bed.", type: "book", photo: "lighthouse", shade: 0.05, today: true },
+  { id: "l7", deck: "life", chapter: "Family", words: "One date a month", body: "It's on the calendar before the month starts, and I plan it.", type: "thin", photo: "night-sea", shade: 0, today: false },
+  { id: "l8", deck: "life", chapter: "Field & Function", words: "I build things that outlast me", type: "thin", photo: "oak", shade: 0.1, today: true },
+  { id: "l9", deck: "life", chapter: "Finances", words: "Debt-free, then generous", body: "I give first, save second and spend what's left.", type: "clean", photo: "eagle", shade: 0.15, today: false },
+  { id: "r1", deck: "res", chapter: "", words: "I finish what I start", type: "bold", photo: "knights", shade: 0.2, today: false },
+  { id: "r2", deck: "res", chapter: "", words: "I tell the truth, even when it costs me", type: "book", photo: "storm", shade: 0.15, today: false },
+  { id: "r3", deck: "res", chapter: "", words: "My phone stays out of reach at dinner", type: "clean", photo: "city", shade: 0.3, today: false },
+  { id: "r4", deck: "res", chapter: "", words: "I read before I scroll", type: "thin", photo: "bible", shade: 0.05, today: false },
+  { id: "r5", deck: "res", chapter: "", words: "I say thank you out loud", type: "bold", photo: "oak", shade: 0.15, today: false },
+  { id: "r6", deck: "res", chapter: "", words: "I rest on Sunday", type: "book", photo: "lighthouse", shade: 0.05, today: false },
+  { id: "q1", deck: "quotes", chapter: "", words: "Iron sharpens iron", by: "Proverbs 27:17", type: "bold", photo: "helmet", shade: 0.15, today: false },
+  { id: "q2", deck: "quotes", chapter: "", words: "Our heart is restless until it rests in You.", by: "Augustine", type: "book", photo: "night-sea", shade: 0.05, today: false },
+  { id: "q3", deck: "quotes", chapter: "", words: "He is no fool who gives what he cannot keep to gain that which he cannot lose.", by: "Jim Elliot", type: "thin", photo: "climb", shade: 0.1, today: false },
+  { id: "q4", deck: "quotes", chapter: "", words: "Be strong and courageous. Do not be afraid.", by: "Joshua 1:9", type: "bold", photo: "wolf", shade: 0.15, today: false },
+  { id: "q5", deck: "quotes", chapter: "", words: "It is not the critic who counts.", by: "Theodore Roosevelt", type: "clean", photo: "eagle", shade: 0.15, today: false },
 ];

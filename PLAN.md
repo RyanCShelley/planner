@@ -18,9 +18,9 @@ Ryan's decisions, the order of work and what each build needs. Written 2026-12-2
 | # | Piece | Status |
 |---|---|---|
 | 1 | Clear-out: Celebrate gone, "helm." name, calendar switches | Live (PR #133) |
-| 2 | Quick fixes: voice capture, no coral, open on Today | Next |
+| 2 | Quick fixes: voice capture, no coral, open on Today | Started 2026-12-26 |
 | 3 | Tasks: dump, sort, catch repeats, photos and links | Approved to build after 2 |
-| 4 | Cards, decks and the morning ritual | Look approved. Decks and control are new, see below |
+| 4 | Cards, decks and the morning ritual | Mockup ready. Decks and ritual controls need Ryan's review |
 | 5 | Skipper: one assistant, talks out loud | Mockup ready |
 | 6 | Projects: goals and the weekly check | Mockup ready |
 | 7 | Before inviting other people | List below |
@@ -71,7 +71,7 @@ Tasks is where he dumps, captures and sorts. Today is where he checks off. Scree
 
 ## 4. Cards, decks and the morning ritual
 
-Screens: `lock`, `ritual1`, `core4`, `today`, `reader`, `edit2`, `life-plan`. Ryan on the first version: "They are ok. But I want control over them."
+Screens: `lock`, `ritual1`, `core4`, `today`, `reader`, `edit2`, `decks`, `new-deck`, `deck`, `order`, `read-deck`, `deck-settings`, `settings`, `life-plan`. Ryan on the first version: "They are ok. But I want control over them."
 
 **Cards**
 - A dark photo with his words centered, in varied lettering. No icons or labels. Share and heart.
@@ -83,12 +83,14 @@ Screens: `lock`, `ritual1`, `core4`, `today`, `reader`, `edit2`, `life-plan`. Ry
 - He reads a deck full screen from the first card to the last, and can see where he is in it.
 - He can build a full deck quickly by pasting a list, one quote per line, with the name after a dash. Each line becomes a card with a photo and lettering he can change.
 - He can put cards in any order and move a card to another deck.
+- In the mockup, "Decks" replaces "Life plan" in the menu (Ryan has not confirmed this).
 - The Life plan is a deck too, with its chapters, and can be read in full without entering an edit mode.
 - His existing resolutions, mission and financial cards move in with nothing lost.
 
 **Morning ritual**
 - Today stays locked until the ritual is done. One big "Start morning ritual" button. Tasks and other pages stay reachable from the menu.
 - He controls the ritual: which steps are in it, their order, which decks he reads, how many cards from each, and which days it runs.
+- In the mockup these controls are in Settings, and each deck can also be switched on from its own page. Cards a day: 1, 3 or all. Fewer than all must rotate, so he sees every card over time.
 - On a day the ritual is off, Today is simply open.
 - An outage, no connection or a failed save must never lock him out.
 - Steps in the live app now: Life plan, financial, Core 4, devotional, personal growth (`components/morning/morning-ritual.tsx`). A small text button in `components/today/stories-strip.tsx` opens it.
@@ -137,6 +139,6 @@ Housekeeping: backups haven't been checked beyond Supabase defaults, README and 
 
 ## Mockups
 
-- [Canvas with every screen from rounds 1 to 3](https://plrs.sh/app/artifacts/wa_7dbcd1dd-d967-4ae8-a81c-dd2d1755a68b)
-- Run them: check out this branch, then open `/brand/next/today`. Other screens: `tasks`, `projects`, `project`, `check`, `skipper`, `talk`, `life-plan`, `settings`.
+- [Canvas with every screen from every round](https://plrs.sh/app/artifacts/wa_7dbcd1dd-d967-4ae8-a81c-dd2d1755a68b)
+- Run them: check out this branch, then open `/brand/next/today`. Other screens: `decks`, `tasks`, `projects`, `project`, `check`, `skipper`, `talk`, `life-plan`, `settings`.
 - Card photos are public domain or CC0, listed in `public/brand/cards/credits.json`.

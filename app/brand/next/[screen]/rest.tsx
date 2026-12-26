@@ -1,22 +1,26 @@
 "use client";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { ArrowRight, Check, Hash, Plus } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Check, Hash, Plus } from "lucide-react";
 import { AreaIcon } from "@/lib/icons";
 import { buttonClass } from "@/components/ui/button";
 import { Art } from "./art";
 import { CardStrip } from "./cards";
+import { HowMany } from "./decks";
 import { MorningGate, setMorning, useMorningDone } from "./morning";
 import { AREA, type AreaKey } from "./data";
-import { ActionCheck, AreaTag, Shell, SkipperBar, SkipperMark } from "./parts";
+import { ActionCheck, AreaTag, Shell, SkipperBar, SkipperMark, Switch } from "./parts";
 import { TaskSheet, TodayRows, useTasks } from "./tasks";
 import { useProjects } from "./projects";
+import { FRIDAY, moveStep, patchStep, toggleDay, useRitual } from "./ritual";
 
 // --- Today: his cards, what is left today, and this week's goals. Shut until the morning ritual is done ---
 export function Today() {
   const done = useMorningDone();
+  const { days, steps } = useRitual();
+  const runs = days[FRIDAY] && steps.some((s) => s.on);
   if (done === null) return <div className="min-h-dvh bg-navy" />;
-  return done ? <OpenDay /> : <MorningGate />;
+  return done || !runs ? <OpenDay /> : <MorningGate />;
 }
 function OpenDay() {
   const { tasks, toast } = useTasks();
@@ -96,10 +100,27 @@ export function Skipper() {
 
 // --- Settings: just the part he asked about, which calendars show ---
 export function SettingsScreen() {
+  const { days, steps } = useRitual();
   const [on, setOn] = useState<Record<string, boolean>>({ Personal: true, Family: true, Work: true, Church: true, "Jr choir": false, "Holidays in United States": true });
   return (
     <Shell at="settings" title="Settings">
       <div className="max-w-[620px]">
+        <h2 className="mb-2.5 text-lg font-bold tracking-[-0.01em]">Morning ritual</h2>
+        <div className="mb-9 overflow-hidden rounded-[22px] border border-line bg-white">
+          <div role="group" aria-label="Days" className="flex justify-between border-b border-line px-4 py-3.5">
+            {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((d, i) => <button key={d} type="button" aria-label={d} aria-pressed={days[i]} onClick={() => toggleDay(i)} className={`grid size-11 place-items-center rounded-full text-[15px] font-bold ${days[i] ? "bg-navy text-white" : "bg-bg text-navy"}`}>{d[0]}</button>)}
+          </div>
+          <ol>
+            {steps.map((s, i) => (
+              <li key={s.id} className="border-b border-line pl-2 pr-5 last:border-0"><div className="flex items-center">
+                <button type="button" aria-label={`Move ${s.name} up`} disabled={i === 0} onClick={() => moveStep(s.id, -1)} className="grid h-12 w-9 place-items-center text-primary disabled:opacity-25"><ArrowUp className="size-[18px]" aria-hidden="true" /></button>
+                <button type="button" aria-label={`Move ${s.name} down`} disabled={i === steps.length - 1} onClick={() => moveStep(s.id, 1)} className="mr-2 grid h-12 w-9 place-items-center text-primary disabled:opacity-25"><ArrowDown className="size-[18px]" aria-hidden="true" /></button>
+                <Switch label={s.name} on={s.on} onChange={(on) => patchStep(s.id, { on })} /></div>
+                {s.kind === "deck" && s.on && <div className="-mt-2 pb-2 pl-20"><HowMany deck={s} /></div>}
+              </li>
+            ))}
+          </ol>
+        </div>
         <h2 className="mb-2.5 text-lg font-bold tracking-[-0.01em]">Show these calendars</h2>
         <ul className="overflow-hidden rounded-[22px] border border-line bg-white">
           {Object.entries(on).map(([name, shown]) => (

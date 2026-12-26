@@ -2,11 +2,13 @@
 // Prototype only. His words over a photo: how a card looks, how he reads them, and how he builds them.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Bebas_Neue, Libre_Baskerville, Oswald } from "next/font/google";
-import { Heart, ImagePlus, Pencil, Plus, Share, Trash2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { BookOpen, Heart, ImagePlus, Pencil, Plus, Share, Trash2, X } from "lucide-react";
 import { buttonClass } from "@/components/ui/button";
 import { wash } from "./art";
 import { CARDS, CHAPTERS, PHOTOS, type AreaKey, type CardData, type Lettering } from "./data";
 import { Shell } from "./parts";
+import { decksOf, useRitual } from "./ritual";
 
 const thin = Oswald({ subsets: ["latin"], weight: "300" });
 const bold = Bebas_Neue({ subsets: ["latin"], weight: "400" });
@@ -23,6 +25,10 @@ let store = CARDS;
 const subs = new Set<() => void>();
 const set = (next: CardData[]) => { store = next; subs.forEach((f) => f()); };
 export const patchCard = (id: string, p: Partial<CardData>) => set(store.map((c) => (c.id === id ? { ...c, ...p } : c)));
+export const addCards = (next: CardData[]) => set([...store, ...next]);
+export const removeDeckCards = (deck: string) => set(store.filter((c) => c.deck !== deck));
+/** Swap a card with its neighbour in the same deck. */
+export const moveCard = (id: string, d: number) => { const c = store.find((x) => x.id === id)!; const mine = store.filter((x) => x.deck === c.deck); const other = mine[mine.indexOf(c) + d]; if (other) set(store.map((x) => (x === c ? other : x === other ? c : x))); };
 export const useCards = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => store, () => CARDS);
 
 /** The words get smaller as there are more of them. `unit` is the card's width in px. */
@@ -80,6 +86,8 @@ export function Reader({ cards, start, onClose }: { cards: CardData[]; start: st
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
+  useEffect(() => { if (!c) onClose(); });
+  if (!c) return null;
   if (edit) return <CardEditor id={c.id} onClose={() => setEdit(false)} />;
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[#050B14]">
@@ -89,6 +97,7 @@ export function Reader({ cards, start, onClose }: { cards: CardData[]; start: st
         <Backdrop c={c} />
         <div className="flex items-center justify-between p-4">
           <button type="button" aria-label="Close" onClick={onClose} className="grid size-11 place-items-center rounded-full bg-black/35"><X className="size-5" aria-hidden="true" /></button>
+          <p className="text-[15px] font-semibold tabular-nums">{Math.min(i, cards.length - 1) + 1} of {cards.length}</p>
           <button type="button" aria-label="Edit this card" onClick={() => setEdit(true)} className="grid size-11 place-items-center rounded-full bg-black/35"><Pencil className="size-[18px]" aria-hidden="true" /></button>
         </div>
         <div className="grid flex-1 place-items-center px-7"><Words c={c} unit={390} body /></div>
@@ -106,6 +115,7 @@ export function Reader({ cards, start, onClose }: { cards: CardData[]; start: st
 /** Build a card: write on it, then pick the photo and the lettering. What he sees is what he gets. */
 export function CardEditor({ id, onClose }: { id: string; onClose: () => void }) {
   const c = useCards().find((x) => x.id === id);
+  const decks = decksOf(useRitual().steps);
   const file = useRef<HTMLInputElement>(null);
   const [own, setOwn] = useState<string[]>([]);
   if (!c) return null;
@@ -137,6 +147,7 @@ export function CardEditor({ id, onClose }: { id: string; onClose: () => void })
             {(Object.keys(TYPE) as Lettering[]).map((k) => <button key={k} type="button" aria-pressed={c.type === k} onClick={() => put({ type: k })} className={`h-14 rounded-2xl text-[19px] ${TYPE[k].cls} ${c.type === k ? "bg-navy text-white" : "bg-bg text-navy hover:bg-surface-muted"}`}>{TYPE[k].name}</button>)}
           </div>
           <label className="mt-6 flex min-h-11 items-center justify-between text-[15px] font-bold">Show on Today<input type="checkbox" role="switch" checked={c.today} onChange={(e) => put({ today: e.target.checked })} className="peer sr-only" /><span aria-hidden="true" className="relative h-8 w-[52px] rounded-full bg-line-strong transition-colors after:absolute after:left-1 after:top-1 after:size-6 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2" /></label>
+          <label className="mt-2 flex min-h-11 items-center justify-between gap-4 text-[15px] font-bold">Deck<select aria-label="Deck" value={c.deck} onChange={(e) => put({ deck: e.target.value, chapter: e.target.value === "life" ? c.chapter || CHAPTERS[0] : "" })} className="h-11 rounded-xl border border-line-strong bg-white px-3 text-base font-medium">{decks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
           <div className="mt-6 flex gap-2">
             <button type="button" onClick={onClose} className={buttonClass("primary", "lg", "flex-1 !rounded-full")}>Done</button>
             <button type="button" aria-label="Delete card" onClick={() => { set(store.filter((x) => x.id !== c.id)); onClose(); }} className="grid size-12 place-items-center rounded-full text-muted hover:bg-surface-muted"><Trash2 className="size-5" aria-hidden="true" /></button>
@@ -149,11 +160,14 @@ export function CardEditor({ id, onClose }: { id: string; onClose: () => void })
 
 /** Life plan: every card, by chapter. This is where he builds them. */
 export function LifePlan({ editing = null }: { editing?: string | null }) {
-  const cards = useCards();
+  const router = useRouter();
+  const cards = useCards().filter((c) => c.deck === "life");
+  const [read, setRead] = useState(false);
   const [edit, setEdit] = useState<string | null>(editing);
-  const add = (chapter: string) => { const id = `n${Date.now()}`; const last = store.map((c) => c.chapter).lastIndexOf(chapter); const next = [...store]; next.splice(last + 1, 0, { id, chapter, words: "", type: "book", photo: PHOTOS[store.length % PHOTOS.length], shade: 0.3, today: true }); set(next); setEdit(id); };
+  const add = (chapter: string) => { const id = `n${Date.now()}`; const last = store.map((c) => c.chapter).lastIndexOf(chapter); const next = [...store]; next.splice(last + 1, 0, { id, deck: "life", chapter, words: "", type: "book", photo: PHOTOS[store.length % PHOTOS.length], shade: 0.3, today: true }); set(next); setEdit(id); };
   return (
-    <Shell at="life-plan" title="Life plan">
+    <Shell at="decks" title="Life plan" sub={`${cards.length} cards`} back={() => router.push("/brand/next/decks")}
+      action={<button type="button" onClick={() => setRead(true)} className={buttonClass("primary", "lg", "!rounded-full")}><BookOpen className="size-[18px]" aria-hidden="true" />Read</button>}>
       <div className="max-w-[1180px] space-y-9">
         {CHAPTERS.map((ch) => (
           <section key={ch} aria-label={ch}>
@@ -170,6 +184,7 @@ export function LifePlan({ editing = null }: { editing?: string | null }) {
           </section>
         ))}
       </div>
+      {read && <Reader cards={cards} start={cards[0].id} onClose={() => setRead(false)} />}
       {edit && <CardEditor id={edit} onClose={() => setEdit(null)} />}
     </Shell>
   );

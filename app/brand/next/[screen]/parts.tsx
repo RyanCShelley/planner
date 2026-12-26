@@ -2,7 +2,7 @@
 // Prototype only. Built from Helm's own mark, area icons, tokens.
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowUp, BarChart3, CalendarCheck2, Check, Compass, Flame, FolderKanban, Layers, Menu, Mic, NotebookPen, Plus, Settings, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, BarChart3, CalendarCheck2, Check, Compass, Flame, FolderKanban, GalleryHorizontalEnd, Layers, Menu, Mic, NotebookPen, Plus, Settings, X } from "lucide-react";
 import { HelmCompass } from "@/components/brand/helm-compass";
 import { AreaIcon } from "@/lib/icons";
 import { AREA, type AreaKey } from "./data";
@@ -27,7 +27,7 @@ export function Wordmark() {
 
 const NAV = [
   [["today", "Today", CalendarCheck2], ["tasks", "Tasks", Layers], ["projects", "Projects", FolderKanban], ["skipper", "Skipper", Compass]],
-  [["life-plan", "Life plan", Compass], ["", "Notebooks", NotebookPen], ["", "Weekly review", BarChart3], ["", "Disciplines", Flame]],
+  [["decks", "Decks", GalleryHorizontalEnd], ["", "Notebooks", NotebookPen], ["", "Weekly review", BarChart3], ["", "Disciplines", Flame]],
 ] as const;
 
 function NavList({ at, onPick }: { at: string; onPick?: () => void }) {
@@ -49,6 +49,14 @@ function NavList({ at, onPick }: { at: string; onPick?: () => void }) {
   );
 }
 
+export function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="flex min-h-[60px] flex-1 cursor-pointer items-center justify-between gap-4 text-[16px] font-bold">{label}
+      <input type="checkbox" role="switch" checked={on} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+      <span aria-hidden="true" className="relative h-8 w-[52px] shrink-0 rounded-full bg-line-strong transition-colors after:absolute after:left-1 after:top-1 after:size-6 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2" /></label>
+  );
+}
+
 /** The menu on its own, for screens without the usual header. */
 export function MenuButton({ at, light }: { at: string; light?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -67,7 +75,7 @@ export function MenuButton({ at, light }: { at: string; light?: boolean }) {
 
 const TOPICS = ["family", "church", "leadership"];
 
-export function Shell({ at, title, sub, action, children, bar = true }: { at: string; title: string; sub?: string; action?: React.ReactNode; children: React.ReactNode; bar?: boolean }) {
+export function Shell({ at, title, sub, action, children, bar = true, back }: { at: string; title: string; back?: () => void; sub?: string; action?: React.ReactNode; children: React.ReactNode; bar?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex min-h-dvh overflow-x-clip bg-bg text-navy">
@@ -86,8 +94,9 @@ export function Shell({ at, title, sub, action, children, bar = true }: { at: st
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className={`sticky top-0 z-30 flex items-center gap-2.5 bg-bg/95 px-4 py-3 backdrop-blur xl:static xl:px-10 xl:pb-4 xl:pt-9`}>
-          <button type="button" aria-label="Menu" onClick={() => setOpen(true)} className="-ml-1 grid size-11 shrink-0 place-items-center xl:hidden">
+          <button type="button" aria-label="Menu" onClick={() => setOpen(true)} className={`-ml-1 size-11 shrink-0 place-items-center xl:hidden ${back ? "hidden" : "grid"}`}>
             <span className="grid size-[38px] place-items-center rounded-full border border-line bg-white"><Menu className="size-[18px]" aria-hidden="true" /></span></button>
+          {back && <button type="button" aria-label="Back to decks" onClick={back} className="-ml-2 grid size-11 shrink-0 place-items-center rounded-full text-primary xl:-ml-3"><ArrowLeft className="size-5" aria-hidden="true" /></button>}
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[23px] font-bold leading-7 tracking-[-0.02em] xl:text-[32px] xl:leading-9">{title}</h1>
             {sub && <p className="truncate text-[13px] text-muted xl:mt-0.5 xl:text-sm">{sub}</p>}
