@@ -64,10 +64,10 @@ type SmartMeta = {
 
 const SMART_TILES: SmartMeta[] = [
   { filter: "today", label: "Today", color: "#1765C0", icon: Calendar, empty: "Nothing due today." },
-  { filter: "scheduled", label: "Scheduled", color: "#D9683C", icon: CalendarClock, empty: "No scheduled tasks." },
+  { filter: "scheduled", label: "Scheduled", color: "#34526E", icon: CalendarClock, empty: "No scheduled tasks." },
   { filter: "all", label: "All", color: "#102337", icon: Inbox, empty: "No open tasks." },
   { filter: "flagged", label: "Flagged", color: "#E0A800", icon: Flag, empty: "No flagged tasks yet. Pin or mark a task Must do to flag it." },
-  { filter: "urgent", label: "Urgent", color: "#A8481F", icon: AlertCircle, empty: "Nothing overdue or urgent." },
+  { filter: "urgent", label: "Urgent", color: "#755700", icon: AlertCircle, empty: "Nothing overdue or urgent." },
   { filter: "recurring", label: "Recurring", color: "#5AA7E8", icon: Repeat, empty: "No recurring tasks." },
 ];
 
@@ -257,7 +257,7 @@ export default function TasksPage() {
       case "week":
         return { title: "Week board", color: "#1765C0", empty: "", addWhen: "week", initialBatch: "" };
       case "completed":
-        return { title: "Completed", color: "#D9683C", empty: "Nothing completed yet.", addWhen: "none", initialBatch: "" };
+        return { title: "Completed", color: "#34526E", empty: "Nothing completed yet.", addWhen: "none", initialBatch: "" };
     }
   };
 

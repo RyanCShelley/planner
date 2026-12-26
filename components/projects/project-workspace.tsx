@@ -20,7 +20,7 @@ import { AskChat, AskTitle } from "@/components/ask-helm";
 import { AddProjectAction } from "@/components/add-project-action";
 import { CoachShareDialog } from "@/components/coach-share";
 import { ItemSheet } from "@/components/item-sheet";
-import { MicButton } from "@/components/mic-button";
+import { MicButton, VoiceProblem } from "@/components/mic-button";
 import { EditText } from "@/components/plan-ui";
 import { ProjectActionGroups } from "@/components/project-actions";
 import { RoleSelect } from "@/components/role-ui";
@@ -34,6 +34,9 @@ import { deleteTask } from "@/lib/task-moves";
 import type { Area, ChunkOrder, Goal, Item, Milestone, Project } from "@/lib/types";
 import { useAutosave } from "@/lib/use-autosave";
 import { useDraft } from "@/lib/use-draft";
+import { useUnfinished } from "@/lib/unfinished";
+import { useVoice } from "@/lib/use-voice";
+import { transcriptLines } from "@/components/capture-panel";
 
 type Tab = "ideas" | "timeline";
 
@@ -186,6 +189,19 @@ export function ProjectWorkspace({
     }
     if (added) setIdeaText("");
   }
+
+  /** Spoken ideas are added right away. If that fails, or something is half typed, no words are lost. */
+  const voice = useVoice({
+    place: `ideas:${project.id}`,
+    shown: activeTab === "ideas",
+    onText: async (spoken) => {
+      const ideas = spoken.length > 500 ? transcriptLines(spoken) : [spoken];
+      const left: string[] = [];
+      for (const idea of ideas) if (!(await addIdea(idea))) left.push(idea);
+      if (left.length) setIdeaText((cur) => [cur.trim(), ...left].filter(Boolean).join(" "));
+    },
+  });
+  useUnfinished(activeTab === "ideas" && !!ideaText.trim());
 
   async function handleFindIdeas() {
     setFindingIdeas(true);
@@ -658,7 +674,7 @@ export function ProjectWorkspace({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <MicButton label="Voice capture" onText={(spoken) => void submitIdeas(spoken)} />
+                  <MicButton label="ideas" voice={voice} />
                   <button
                     type="button"
                     disabled={findingIdeas}
@@ -678,6 +694,8 @@ export function ProjectWorkspace({
                   </button>
                 </div>
               </div>
+
+              <VoiceProblem voice={voice} className="mt-3" />
 
               {/* Input bar */}
               <form
@@ -744,7 +762,7 @@ export function ProjectWorkspace({
                         <button
                           type="button"
                           onClick={() => void saveItem(item.id, { idea: false, maybe: true })}
-                          className="rounded-full bg-[#FEF3DC] px-2 py-0.5 text-[11px] font-semibold text-[#9A5B13] hover:bg-[#FDE6B8]"
+                          className="rounded-full bg-idea-bg px-2 py-0.5 text-[11px] font-semibold text-idea hover:bg-[#FBEBB5]"
                           aria-label={`Mark ${item.title} as Maybe`}
                         >
                           Maybe
@@ -937,7 +955,7 @@ export function ProjectWorkspace({
                             aria-label={`${batch.name}: ${batch.isMaybe ? "Maybe" : "Must"}. Switch priority`}
                             className={`rounded-full px-2.5 py-0.5 text-xs font-semibold transition ${
                               batch.isMaybe
-                                ? "bg-[#FEF3DC] text-[#9A5B13] hover:bg-[#FDE6B8]"
+                                ? "bg-idea-bg text-idea hover:bg-[#FBEBB5]"
                                 : "bg-primary-soft text-primary hover:bg-[#D8EAFC]"
                             }`}
                           >
@@ -997,7 +1015,7 @@ export function ProjectWorkspace({
                               >
                                 {item.title}
                                 {item.maybe && !batch.isMaybe && (
-                                  <span className="ml-1.5 rounded-full bg-[#FEF3DC] px-1.5 py-0.5 text-[10px] font-semibold text-[#9A5B13]">
+                                  <span className="ml-1.5 rounded-full bg-idea-bg px-1.5 py-0.5 text-[10px] font-semibold text-idea">
                                     Maybe
                                   </span>
                                 )}
@@ -1193,7 +1211,7 @@ export function ProjectWorkspace({
                             className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-bg px-3 py-2"
                           >
                             <div className="flex min-w-0 items-center gap-2">
-                              <span className="rounded-full bg-[#FEF3DC] px-2.5 py-0.5 text-xs font-semibold text-[#9A5B13]">
+                              <span className="rounded-full bg-idea-bg px-2.5 py-0.5 text-xs font-semibold text-idea">
                                 Maybe
                               </span>
                               <span className="truncate text-sm font-medium text-navy">

@@ -6,8 +6,9 @@
 import { ArrowUp, ChevronDown, MessageCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { HelmCompass } from "@/components/brand/helm-compass";
-import { MicButton } from "@/components/mic-button";
+import { MicButton, VoiceProblem } from "@/components/mic-button";
 import { HelmWorkingLabel } from "@/components/ui/helm-working";
+import { useVoice } from "@/lib/use-voice";
 import type { ReflectionTurn } from "@/lib/types";
 import type { Reflection } from "./use-reflection";
 
@@ -49,6 +50,10 @@ function Turns({ chat }: { chat: ReflectionTurn[] }) {
 export function ReflectionTalk({ r }: { r: Reflection }) {
   const log = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const voice = useVoice({
+    place: `talk:${r.book.id}`,
+    onText: (spoken) => r.setDraft((d) => (d.trim() ? `${d.trimEnd()} ${spoken}` : spoken)),
+  });
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight });
@@ -78,6 +83,7 @@ export function ReflectionTalk({ r }: { r: Reflection }) {
             {r.full ? "This conversation is full. Save it to keep it as your entry." : r.notice}
           </p>
         )}
+        <VoiceProblem voice={voice} className="mb-2" />
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -100,7 +106,7 @@ export function ReflectionTalk({ r }: { r: Reflection }) {
             placeholder="Write or speak…"
             className="min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2 text-base leading-6 text-navy outline-none placeholder:text-muted"
           />
-          <MicButton label="your message" size="size-10" onText={(spoken) => r.setDraft((d) => (d.trim() ? `${d.trimEnd()} ${spoken}` : spoken))} />
+          <MicButton label="your message" size="size-10" voice={voice} />
           <button
             type="submit"
             disabled={!r.draft.trim() || r.busy !== null || r.full}

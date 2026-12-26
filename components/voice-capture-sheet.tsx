@@ -6,10 +6,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Mic, Square, X } from "lucide-react";
-import { cleanDictation, transcribeAudio } from "@/lib/integrations";
+import { cleanDictation } from "@/lib/integrations";
+import { useUnfinished } from "@/lib/unfinished";
+import { useVoice } from "@/lib/use-voice";
+import { VoiceProblem } from "./mic-button";
 import { HelmWorkingLabel } from "./ui/helm-working";
-
-type Phase = "listening" | "processing" | "review" | "error";
 
 const BARS = [6, 8, 12, 10, 18, 28, 38, 22, 42, 30, 48, 36, 26, 40, 18, 24, 14, 10, 8, 6];
 
@@ -24,103 +25,55 @@ export function VoiceCaptureSheet({
   onClose: () => void;
   onSend: (text: string, originalTranscript: string) => void;
 }) {
-  const [phase, setPhase] = useState<Phase>("listening");
-  const [secs, setSecs] = useState(0);
   const [raw, setRaw] = useState("");
   const [clean, setClean] = useState("");
   const [draft, setDraft] = useState("");
   const [showingOriginal, setShowingOriginal] = useState(false);
-  const [errMsg, setErrMsg] = useState("");
-
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const cancelledRef = useRef(false);
+  const [review, setReview] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const opened = useRef(0);
 
-  function stopTracks() {
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-  }
+  const voice = useVoice({
+    place: "ask",
+    active: open,
+    onText: async (transcript) => {
+      const mine = opened.current;
+      setRaw(transcript);
+      const cleanedLines = await cleanDictation(transcript);
+      if (mine !== opened.current) return false; // Closed while it was being tidied: he never saw the words.
+      const cleanedText = cleanedLines?.length ? cleanedLines.join("\n").trim() : transcript;
+      setClean(cleanedText);
+      setDraft(cleanedText);
+      setShowingOriginal(false);
+      setReview(true);
+    },
+  });
+  const { secs } = voice;
+  const phase = review ? "review" : voice.state === "working" ? "processing" : voice.message ? "error" : "listening";
+  useUnfinished(open);
 
-  async function startRecording() {
-    cancelledRef.current = false;
-    setPhase("listening");
-    setSecs(0);
+  function startRecording() {
     setRaw("");
     setClean("");
     setDraft("");
     setShowingOriginal(false);
-    setErrMsg("");
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (cancelledRef.current) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      streamRef.current = stream;
-      const mr = new MediaRecorder(stream);
-      const chunks: Blob[] = [];
-      mr.ondataavailable = (e) => {
-        if (e.data.size > 0) chunks.push(e.data);
-      };
-      mr.onstop = async () => {
-        stopTracks();
-        if (cancelledRef.current) return;
-        const blob = new Blob(chunks, { type: mr.mimeType || chunks[0]?.type || "audio/webm" });
-        if (!blob.size) {
-          setErrMsg("Nothing was heard. Try speaking again.");
-          setPhase("error");
-          return;
-        }
-        setPhase("processing");
-        try {
-          const transcript = (await transcribeAudio(blob)).trim();
-          if (cancelledRef.current) return;
-          if (!transcript) {
-            setErrMsg("Nothing was heard. Try speaking again.");
-            setPhase("error");
-            return;
-          }
-          setRaw(transcript);
-          const cleanedLines = await cleanDictation(transcript);
-          if (cancelledRef.current) return;
-          const cleanedText = cleanedLines?.length ? cleanedLines.join("\n").trim() : transcript;
-          setClean(cleanedText);
-          setDraft(cleanedText);
-          setShowingOriginal(false);
-          setPhase("review");
-        } catch {
-          if (cancelledRef.current) return;
-          setErrMsg("Couldn't transcribe that. Try again, or type instead.");
-          setPhase("error");
-        }
-      };
-      recorderRef.current = mr;
-      mr.start();
-    } catch {
-      stopTracks();
-      setErrMsg("Microphone unavailable. Allow microphone access for Helm, or type instead.");
-      setPhase("error");
-    }
+    setReview(false);
+    void voice.start();
   }
 
+  // Opening starts listening, unless an earlier recording is still waiting here: that one is offered first.
   useEffect(() => {
     if (!open) return;
-    void startRecording();
+    const mine = ++opened.current;
+    setReview(false);
+    void voice.load().then((waiting) => {
+      if (mine === opened.current && !waiting.length) startRecording();
+    });
     return () => {
-      cancelledRef.current = true;
-      if (recorderRef.current?.state === "recording") recorderRef.current.stop();
-      stopTracks();
+      opened.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-
-  useEffect(() => {
-    if (!open || phase !== "listening") return;
-    const id = setInterval(() => setSecs((s) => s + 1), 1000);
-    return () => clearInterval(id);
-  }, [open, phase]);
 
   useEffect(() => {
     if (!open) return;
@@ -138,18 +91,9 @@ export function VoiceCaptureSheet({
     }
   }, [phase]);
 
-  function stopRecording() {
-    if (recorderRef.current?.state === "recording") {
-      recorderRef.current.stop();
-    }
-  }
-
+  /** Cancel throws the recording away; Close, after something went wrong, keeps it. */
   function cancel() {
-    cancelledRef.current = true;
-    if (recorderRef.current?.state === "recording") {
-      recorderRef.current.stop();
-    }
-    stopTracks();
+    if (phase !== "error") voice.cancel();
     onClose();
   }
 
@@ -177,7 +121,10 @@ export function VoiceCaptureSheet({
   return (
     <div
       className="fixed inset-0 z-[60] flex items-end justify-center bg-navy/35 md:items-center md:p-4"
-      onClick={cancel}
+      onClick={() => {
+        // A stray tap beside the sheet must never throw a recording away.
+        if (phase === "error") onClose();
+      }}
     >
       <div
         role="dialog"
@@ -192,7 +139,7 @@ export function VoiceCaptureSheet({
           <div className="space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-[22px] font-bold leading-7 tracking-[-0.02em] text-navy">Listening…</h2>
+                <h2 className="text-[22px] font-bold leading-7 tracking-[-0.02em] text-navy">{voice.state === "recording" ? "Listening…" : "Starting the microphone…"}</h2>
                 <p className="mt-1 text-[13px] text-muted">Speak naturally. Nothing sends until you review it.</p>
               </div>
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-bg px-3 py-1.5 text-xs font-semibold tabular-nums text-navy">
@@ -228,8 +175,9 @@ export function VoiceCaptureSheet({
               </button>
               <button
                 type="button"
-                onClick={stopRecording}
-                className="flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover"
+                onClick={voice.stop}
+                disabled={voice.state !== "recording"}
+                className="flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
               >
                 <Square className="size-3.5 fill-current" aria-hidden="true" />
                 Stop recording
@@ -266,9 +214,14 @@ export function VoiceCaptureSheet({
                 <h2 className="text-[22px] font-bold leading-7 tracking-[-0.02em] text-navy">Review transcript</h2>
                 <p className="mt-1 text-[13px] text-muted">Edit it before sending to Helm.</p>
               </div>
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary-soft px-3 py-1.5 text-xs font-semibold tabular-nums text-primary">
-                {fmtSecs(secs)}
-              </span>
+              <button
+                type="button"
+                onClick={cancel}
+                aria-label="Close without sending"
+                className="-mr-1 -mt-1 grid size-11 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-muted hover:text-navy"
+              >
+                <X className="size-5" aria-hidden="true" />
+              </button>
             </div>
 
             <div className="rounded-2xl border border-line bg-bg p-3.5 focus-within:border-primary">
@@ -299,7 +252,7 @@ export function VoiceCaptureSheet({
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => void startRecording()}
+                onClick={startRecording}
                 className="flex h-12 items-center justify-center gap-2 rounded-full bg-primary-soft px-4 text-sm font-semibold text-navy hover:bg-[#D8EAFC]"
               >
                 <Mic className="size-4" aria-hidden="true" />
@@ -321,9 +274,7 @@ export function VoiceCaptureSheet({
         {phase === "error" && (
           <div className="space-y-4 py-2">
             <h2 className="text-lg font-bold text-navy">Voice capture</h2>
-            <p role="alert" className="rounded-2xl bg-danger-bg px-3.5 py-3 text-sm text-danger">
-              {errMsg}
-            </p>
+            <VoiceProblem voice={voice} />
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
@@ -334,11 +285,11 @@ export function VoiceCaptureSheet({
               </button>
               <button
                 type="button"
-                onClick={() => void startRecording()}
+                onClick={startRecording}
                 className="flex h-11 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-white hover:bg-primary-hover"
               >
                 <Mic className="size-4" aria-hidden="true" />
-                Try again
+                {voice.waiting ? "Record new" : "Try again"}
               </button>
             </div>
           </div>

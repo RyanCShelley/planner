@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowUp, ChevronRight, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { HelmCompass } from "@/components/brand/helm-compass";
-import { MicButton } from "@/components/mic-button";
+import { MicButton, VoiceProblem } from "@/components/mic-button";
 import { HelmWorkingLabel } from "@/components/ui/helm-working";
 import { useProjects } from "@/lib/data";
 import { today } from "@/lib/dates";
@@ -18,6 +18,8 @@ import {
   type DiscussMessage,
   type DiscussTopic,
 } from "@/lib/discuss";
+import { useUnfinished } from "@/lib/unfinished";
+import { useVoice } from "@/lib/use-voice";
 
 export default function DiscussPage() {
   const t = today();
@@ -38,6 +40,12 @@ export default function DiscussPage() {
 
   // Message composer
   const [draft, setDraft] = useState("");
+  const voice = useVoice({
+    place: `chat:${selectedId ?? ""}`,
+    active: selectedId !== null,
+    onText: (spoken) => setDraft((cur) => (cur ? `${cur} ${spoken}` : spoken)),
+  });
+  useUnfinished(!!draft.trim());
   const [sending, setSending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -411,6 +419,7 @@ export default function DiscussPage() {
               </div>
 
               {/* Composer */}
+              <VoiceProblem voice={voice} className="mx-3 mb-2" />
               <form
                 onSubmit={(e) => void handleSend(e)}
                 className="flex items-center gap-2 border-t border-line p-3"
@@ -423,7 +432,7 @@ export default function DiscussPage() {
                   placeholder="Write to Helm about this topic…"
                   className="h-11 min-w-0 flex-1 rounded-full border border-line bg-bg px-4 text-base text-navy outline-none focus:border-primary focus:bg-white md:text-sm"
                 />
-                <MicButton label="Voice message" onText={(spoken) => setDraft((cur) => (cur ? `${cur} ${spoken}` : spoken))} />
+                <MicButton label="your message" voice={voice} />
                 <button
                   type="submit"
                   disabled={!draft.trim() || sending}

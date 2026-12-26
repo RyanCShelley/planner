@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 /* Helm design system v1.0 (HELM-DESIGN.md). Atlantic Navigator palette, light theme;
-   blue, text and lines follow the new Helm design (Ryan, 2026-12-22). Ocean and sunset only: blues, greys,
-   gold and coral. No green, red or purple (Ryan, 2026-12-25).
+   blue, text and lines follow the new Helm design (Ryan, 2026-12-22). Blues, greys, black and white,
+   with a little gold. No coral, rust, green, red or purple (Ryan, 2026-12-26).
    Old role names (bg, surface, card, line, text, muted, button, accent) are kept so existing
    classes pick up the new palette; new semantic names follow the design doc. */
 :root {
@@ -13,7 +13,6 @@
   --brand-deep: #34526E;
   --brand-sunlight: #F2C744;
   --brand-cloud: #F4F7FB;
-  --brand-coral: #D9683C;
 
   /* Semantic */
   --background: var(--brand-cloud);
@@ -32,8 +31,8 @@
   --reflection: #34526E;
   --reflection-bg: #E9EFF5;
   --info-bg: #E8F0FA;
-  --danger: #A8481F; /* Sunset rust: delete, errors, overdue */
-  --danger-bg: #FDF0E8;
+  --danger: #755700; /* Dark gold: delete, errors, late. Always with a word or an icon, never color alone */
+  --danger-bg: #FFF6D8;
   --radius-control: 8px;
   --radius-card: 12px;
   --radius-panel: 16px;
@@ -59,7 +58,7 @@
   /* Area colors (stored keys stay the same; each maps to a brand color) */
   --area-amber: #E0A800;  /* Faith: Sunlight */
   --area-terra: #2474C6;  /* Fortitude: Ocean */
-  --area-coral: #D9683C;  /* Family: Sunset coral */
+  --area-coral: #5B93C7;  /* Family: soft blue (the key keeps its old name in the database) */
   --area-teal: #34526E;   /* Field & Function: Deep water */
   --area-ink: #7A8DA0;    /* General: Mist */
 }

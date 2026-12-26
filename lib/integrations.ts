@@ -2,6 +2,7 @@
 
 import { api } from "./app-shell";
 import { db, showError } from "./data";
+import { audioFileName, problemFromResponse, VoiceError } from "./voice";
 import type { ActionKind, ActionSpec, NoteField, ReflectionTurn, Repeat } from "./types";
 
 export async function authHeaders(): Promise<HeadersInit> {
@@ -101,17 +102,25 @@ export async function createCaptureToken(label: string): Promise<{ id: string; l
   return body;
 }
 
-export async function transcribeAudio(blob: Blob, filename = "capture.webm"): Promise<string> {
+/** The words in a recording ("" when nothing was said). Throws a VoiceError naming what went wrong. */
+export async function transcribeAudio(blob: Blob): Promise<string> {
   const form = new FormData();
-  form.append("file", blob, filename);
-  const res = await fetch(api("/api/ai/transcribe"), {
-    method: "POST",
-    headers: await authHeaders(),
-    body: form,
-  });
-  if (!res.ok) throw new Error(await res.text());
-  const data = (await res.json()) as { text: string };
-  return data.text;
+  form.append("file", blob, audioFileName(blob.type));
+  let res: Response;
+  try {
+    res = await fetch(api("/api/ai/transcribe"), {
+      method: "POST",
+      headers: await authHeaders(),
+      body: form,
+      signal: AbortSignal.timeout(100_000), // Longer than the server's own two tries.
+    });
+  } catch {
+    throw new VoiceError(navigator.onLine === false ? "offline" : "service_down");
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new VoiceError(problemFromResponse(res.status, body));
+  if (typeof body?.text !== "string") throw new VoiceError("service_down");
+  return body.text;
 }
 
 export async function extractImageList(file: File): Promise<string[]> {

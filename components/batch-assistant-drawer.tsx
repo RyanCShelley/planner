@@ -21,7 +21,7 @@ type Pick = string;
 const MAX = 60; // BATCH_ASSIGN_MAX in api/index.py
 const UNBATCHED = "u";
 const LOOSE = "#526575";
-const NEW_COLORS = ["#2474C6", "#D9683C", "#E0A800", "#34526E", "#7A8DA0"];
+const NEW_COLORS = ["#2474C6", "#5B93C7", "#E0A800", "#34526E", "#7A8DA0"];
 
 /** A darker shade of a batch color for text on its own tint (amber text on a light tint is unreadable). */
 function ink(hex: string) {

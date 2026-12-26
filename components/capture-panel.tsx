@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { db, mutate, useAreas, useProjects } from "@/lib/data";
-import { cleanDictation, extractImageList, transcribeAudio } from "@/lib/integrations";
+import { db, mutate, showError, useAreas, useProjects } from "@/lib/data";
+import { cleanDictation, extractImageList } from "@/lib/integrations";
+import { useUnfinished } from "@/lib/unfinished";
+import { useVoice } from "@/lib/use-voice";
+import { VoiceError } from "@/lib/voice";
 import { fileAreas } from "@/lib/auto-area";
 import { CalendarPlus, Camera, ChevronDown, FolderKanban, Mic, Sparkles, Square, X } from "lucide-react";
 import { AreaBadge } from "./area-badge";
 import { buttonClass } from "./ui/button";
+import { VoiceProblem } from "./mic-button";
 import { RichText } from "./rich-text";
 import { SchedulePicker } from "./schedule-picker";
 import { INBOX_WHEN, onDate, whenLabel, type When } from "@/lib/when";
@@ -64,12 +68,9 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
   const [control, setControl] = useState<Control>(null);
   const [more, setMore] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [voice, setVoice] = useState<"idle" | "recording" | "transcribing" | "cleaning">("idle");
-  const [recordSecs, setRecordSecs] = useState(0);
+  const [cleaning, setCleaning] = useState(false);
   const [reading, setReading] = useState(false);
-  const [toolError, setToolError] = useState<{ tool: "voice" | "photo"; message: string } | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const voiceRef = useRef<HTMLButtonElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
@@ -78,76 +79,51 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
 
   function close() {
     if (saving) return;
-    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+    voice.stop(); // What was said still lands in the draft.
     onClose();
   }
   const { ref, error } = useMobileDialog(open, { panel: "side", onClose: close });
 
   useEffect(() => {
     if (!open) return;
-    setToolError(null);
+    setPhotoError(null);
     const target = mode === "voice" ? voiceRef.current : mode === "photo" ? photoRef.current : textRef.current;
     requestAnimationFrame(() => target?.focus());
   }, [open, mode]);
 
+  const voice = useVoice({
+    place: "capture",
+    shown: open,
+    onText: async (transcript) => {
+      const heard = transcriptLines(transcript);
+      if (!heard.length) throw new VoiceError("nothing_heard");
+      setCleaning(true);
+      try {
+        const cleaned = await cleanDictation(transcript);
+        append(cleaned ?? heard);
+        setDictation(cleaned ? { clean: cleaned.join("\n"), raw: heard.join("\n"), showing: "clean" } : null);
+      } finally {
+        setCleaning(false);
+      }
+    },
+  });
+  // Closed, the draft stays as it is wherever he goes; open, it is something he is in the middle of.
+  useUnfinished(open && (!!text.trim() || !!notes));
+  // Closing the panel ends a recording, so a failure after that has to be said somewhere he can see.
   useEffect(() => {
-    if (voice !== "recording") return;
-    setRecordSecs(0);
-    const id = setInterval(() => setRecordSecs((s) => s + 1), 1000);
-    return () => clearInterval(id);
-  }, [voice]);
+    if (!open && voice.problem && voice.message) showError(`${voice.message}${voice.waiting ? " Open Quick Capture to try again." : ""}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voice.problem]);
 
   const lines = draftLines(text);
   const area = areas.find((candidate) => candidate.id === areaId) ?? null;
-  const busy = saving || voice !== "idle" || reading;
+  const talking = voice.state !== "idle";
+  const busy = saving || talking || reading;
 
   function append(more: string[]) {
     if (!more.length) return;
     setText((prev) => [prev.trimEnd(), ...more].filter(Boolean).join("\n"));
     requestAnimationFrame(() => textRef.current?.focus());
-  }
-
-  async function toggleVoice() {
-    setToolError(null);
-    if (voice === "recording") {
-      recorderRef.current?.stop();
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      chunksRef.current = [];
-      recorder.ondataavailable = (event) => event.data.size > 0 && chunksRef.current.push(event.data);
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((track) => track.stop());
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || chunksRef.current[0]?.type });
-        if (!blob.size) return setVoice("idle");
-        setVoice("transcribing");
-        try {
-          const transcript = await transcribeAudio(blob);
-          const heard = transcriptLines(transcript);
-          if (!heard.length) {
-            setToolError({ tool: "voice", message: "Nothing was heard. Try again." });
-            return;
-          }
-          setVoice("cleaning");
-          const cleaned = await cleanDictation(transcript);
-          const lines = cleaned ?? heard;
-          append(lines);
-          setDictation(cleaned ? { clean: cleaned.join("\n"), raw: heard.join("\n"), showing: "clean" } : null);
-        } catch {
-          setToolError({ tool: "voice", message: "Couldn't transcribe. Your draft is unchanged; try again." });
-        } finally {
-          setVoice("idle");
-        }
-      };
-      recorderRef.current = recorder;
-      recorder.start();
-      setVoice("recording");
-    } catch {
-      setVoice("idle");
-      setToolError({ tool: "voice", message: "Microphone unavailable. Allow microphone access for Helm, or type instead." });
-    }
   }
 
   // Swap the dictated block between the cleaned and the raw version, as long as it is still in the draft unchanged.
@@ -163,14 +139,14 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
     const input = event.currentTarget;
     const file = input.files?.[0];
     if (!file) return;
-    setToolError(null);
+    setPhotoError(null);
     setReading(true);
     try {
       const found = (await extractImageList(file)).map((line) => line.trim()).filter(Boolean);
       if (found.length) append(found);
-      else setToolError({ tool: "photo", message: "No list was found in that photo." });
+      else setPhotoError("No list was found in that photo.");
     } catch {
-      setToolError({ tool: "photo", message: "Couldn't read the photo. Your draft is unchanged; try again." });
+      setPhotoError("Couldn't read the photo. Your draft is unchanged; try again.");
     } finally {
       input.value = "";
       setReading(false);
@@ -264,22 +240,23 @@ export function CapturePanel({ open, mode, onClose, onSaved }: {
               />
               <div className="flex items-center gap-1 pb-1 pl-3 pr-1">
                 <p id="capture-hint" className="min-w-0 flex-1 text-xs text-muted">One task per line</p>
-                <label className={`${tool} cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${reading ? `pointer-events-none ${working}` : `${toolIdle} ${saving || voice !== "idle" ? "pointer-events-none opacity-50" : ""}`}`}>
+                <label className={`${tool} cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${reading ? `pointer-events-none ${working}` : `${toolIdle} ${saving || talking ? "pointer-events-none opacity-50" : ""}`}`}>
                   {reading ? <HelmWheel className="size-4" /> : <Camera className="size-5" aria-hidden="true" />}
                   {reading && "Reading photo…"}
                   <input ref={photoRef} type="file" accept="image/*" capture="environment" onChange={readPhoto}
-                    disabled={saving || reading || voice !== "idle"} aria-label="Upload photo list" className="sr-only" />
+                    disabled={saving || reading || talking} aria-label="Upload photo list" className="sr-only" />
                 </label>
-                <button ref={voiceRef} type="button" onClick={() => void toggleVoice()} disabled={saving || reading || voice === "transcribing" || voice === "cleaning"}
-                  aria-label={voice === "recording" ? "Stop recording" : "Start voice recording"}
-                  className={`${tool} ${voice === "recording" ? "bg-danger-bg text-danger" : voice === "transcribing" || voice === "cleaning" ? working : toolIdle}`}>
-                  {voice === "recording" ? <Square className="size-4 fill-current" aria-hidden="true" />
-                    : voice === "transcribing" || voice === "cleaning" ? <HelmWheel className="size-4" /> : <Mic className="size-5" aria-hidden="true" />}
-                  {voice === "recording" ? `Stop · 0:${String(recordSecs).padStart(2, "0")}` : voice === "transcribing" ? "Transcribing…" : voice === "cleaning" ? "Cleaning up…" : null}
+                <button ref={voiceRef} type="button" onClick={voice.toggle} disabled={saving || reading || voice.state === "starting" || voice.state === "working"}
+                  aria-label={voice.state === "recording" ? "Stop recording" : "Start voice recording"}
+                  className={`${tool} ${voice.state === "recording" ? "bg-danger-bg text-danger" : voice.state === "working" ? working : toolIdle}`}>
+                  {voice.state === "recording" ? <Square className="size-4 fill-current" aria-hidden="true" />
+                    : voice.state === "working" ? <HelmWheel className="size-4" /> : <Mic className="size-5" aria-hidden="true" />}
+                  {voice.state === "recording" ? `Stop · ${Math.floor(voice.secs / 60)}:${String(voice.secs % 60).padStart(2, "0")}` : voice.state === "working" ? (cleaning ? "Cleaning up…" : "Transcribing…") : null}
                 </button>
               </div>
             </div>
-            {toolError && <p role="alert" className="px-1 pt-1 text-sm text-danger">{toolError.message}</p>}
+            <VoiceProblem voice={voice} className="mt-2" />
+            {photoError && <p role="alert" className="px-1 pt-1 text-sm text-danger">{photoError}</p>}
             {dictationShown && (
               <p className="flex items-center gap-1.5 px-1 text-xs text-muted">
                 <Sparkles className="size-3.5 text-primary" aria-hidden="true" />

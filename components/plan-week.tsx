@@ -39,7 +39,7 @@ function WorkTag({ item }: { item: Item }) {
   return (
     <button type="button" aria-pressed={work} aria-label={`${item.title}: ${work ? "Work" : "Personal"}`}
       onClick={(e) => { e.stopPropagation(); void mutate(db().from("items").update({ work: !work }).eq("id", item.id)); }}
-      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${work ? "bg-[#E8F0FB] text-[#1B5FA8]" : "bg-[#FDF0E8] text-[#A8481F]"}`}>
+      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${work ? "bg-[#E8F0FB] text-[#1B5FA8]" : "bg-reflection-bg text-reflection"}`}>
       {work ? "Work" : "Personal"}
     </button>
   );

@@ -123,8 +123,8 @@ export function Toast() {
     );
   }
   return (
-    <div role="alert" className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] mx-auto max-w-md rounded-xl border border-area-coral/50 bg-surface px-4 py-3 text-sm shadow-lg md:bottom-6">
-      <span className="text-area-coral">Something went wrong:</span> {msg}
+    <div role="alert" className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] mx-auto max-w-md rounded-xl border border-danger/50 bg-surface px-4 py-3 text-sm shadow-lg md:bottom-6">
+      <span className="font-semibold text-danger">Something went wrong:</span> {msg}
     </div>
   );
 }

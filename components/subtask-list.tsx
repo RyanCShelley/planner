@@ -45,7 +45,7 @@ function SubtaskRow({ sub, onOpen, menu }: { sub: Item; onOpen: (i: Item) => voi
       <button type="button" onClick={() => onOpen(sub)} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 py-1.5 text-left">
         <span className={`min-w-0 break-words text-sm leading-snug ${sub.done_at ? "text-muted line-through" : "text-navy"}`}>{sub.title}</span>
         {sub.due_date && !sub.done_at && (
-          <span className={`shrink-0 text-xs ${late ? "font-semibold text-danger" : "text-muted"}`}>{sub.due_window ? windowLabel(sub.due_window, sub.due_date) : dayLabel(sub.due_date)}</span>
+          <span className={`shrink-0 text-xs ${late ? "font-semibold text-danger" : "text-muted"}`}>{late && "Late · "}{sub.due_window ? windowLabel(sub.due_window, sub.due_date) : dayLabel(sub.due_date)}</span>
         )}
       </button>
       {menu && !sub.done_at && <RowMenu item={sub} phone />}

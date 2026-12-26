@@ -19,9 +19,9 @@ const SLIDE_MS = 9000;
 const KIND_LABEL: Record<DeckCard["kind"], string> = { mission: "Mission", resolution: "Resolution", financial: "Financial Focus" };
 const BG: Record<string, string> = {
   mission: "radial-gradient(120% 80% at 20% 10%, #2D7FD3 0, #0B2436 60%)",
-  resolution: "radial-gradient(120% 80% at 85% 5%, #E08A5E 0, #5A5450 42%, #0B2436 100%)",
+  resolution: "radial-gradient(120% 80% at 85% 5%, #5B93C7 0, #34526E 42%, #0B2436 100%)",
   financial: "radial-gradient(120% 80% at 10% 100%, #5AA7E8 0, #1F5688 45%, #0B2436 100%)",
-  value: "radial-gradient(120% 90% at 80% 0%, #F2B705 0, #C2603A 45%, #14293F 100%)",
+  value: "radial-gradient(120% 90% at 80% 0%, #F2B705 0, #755700 45%, #14293F 100%)",
   core: "radial-gradient(120% 80% at 50% 0%, #3A6EA5 0, #0B2436 70%)",
   finish: "linear-gradient(180deg, #0B2436, #123A57)",
 };
@@ -181,7 +181,7 @@ export function LifePlanCard({ onPlay }: { onPlay: () => void }) {
 function Ring({ read, small }: { read: boolean; small?: boolean }) {
   return (
     <span className={`grid place-items-center rounded-full p-[3px] ${small ? "size-11" : "size-14"}`}
-      style={{ background: read ? "var(--line-strong)" : "conic-gradient(#E0A800, #D9683C, #2474C6, #34526E, #E0A800)" }}>
+      style={{ background: read ? "var(--line-strong)" : "conic-gradient(#E0A800, #5B93C7, #2474C6, #34526E, #E0A800)" }}>
       <span className="grid size-full place-items-center rounded-full border-[3px] border-white bg-navy text-white">
         <ShipWheel className="size-5" aria-hidden="true" />
       </span>
@@ -354,7 +354,7 @@ function ValuePicker({ values, current, day }: { values: LifeValue[]; current: L
     <div role="group" aria-label="Today's value" className="grid flex-1 grid-cols-3 gap-1.5">
       {values.map((v) => (
         <button key={v.id} type="button" aria-pressed={v.id === current.id} onClick={() => void saveCheckin(day, { value_id: v.id })}
-          className={`rounded-lg border px-2 py-2 text-xs ${v.id === current.id ? "border-white bg-white font-bold text-[#7A3A12]" : "border-white/40 opacity-80"}`}>
+          className={`rounded-lg border px-2 py-2 text-xs ${v.id === current.id ? "border-white bg-white font-bold text-[#755700]" : "border-white/40 opacity-80"}`}>
           {v.name}
         </button>
       ))}

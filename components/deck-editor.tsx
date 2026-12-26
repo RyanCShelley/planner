@@ -138,7 +138,7 @@ function CardList({ kind, label, note, cards }: { kind: DeckCard["kind"]; label:
                 onSave={(t) => t.trim() ? void mutate(db().from("deck_cards").update({ body: t.trim().slice(0, 400) }).eq("id", c.id)) : showError("A card needs some words.")}
                 className={`${field} resize-none text-sm leading-5 text-[var(--navy)]`} />
             </div>
-            {c.saved_at && <Heart className="mt-1.5 size-4 shrink-0 text-[var(--danger)]" fill="currentColor" aria-label="Saved line" />}
+            {c.saved_at && <Heart className="mt-1.5 size-4 shrink-0 text-primary" fill="currentColor" aria-label="Saved line" />}
             <button type="button" onClick={() => void mutate(db().from("deck_cards").delete().eq("id", c.id))} aria-label={`Remove card ${c.body.slice(0, 30)}`}
               className="grid size-8 shrink-0 place-items-center rounded-md text-[var(--muted)] hover:text-[var(--danger)]"><Trash2 className="size-4" aria-hidden="true" /></button>
           </li>

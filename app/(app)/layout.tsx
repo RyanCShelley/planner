@@ -3,6 +3,7 @@ import { HelmHeader } from "@/components/helm-header";
 import { MenuDrawer, Sidebar } from "@/components/nav";
 import { OfflineBanner } from "@/components/offline-banner";
 import { PhoneAskBar } from "@/components/ask-helm";
+import { ReturnToToday } from "@/components/return-to-today";
 import { Toast } from "@/components/toast";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -18,6 +19,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <PhoneAskBar />
         <MenuDrawer />
         <Toast />
+        <ReturnToToday />
       </div>
     </AppGuard>
   );

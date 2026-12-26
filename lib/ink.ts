@@ -3,7 +3,7 @@ import type { InkPage, InkStroke } from "./types";
 
 export const INK_PAGE_W = 1000;
 export const INK_PAGE_H = 1400;
-/** Ruled line spacing in page units (28 lines a page), and the red margin. */
+/** Ruled line spacing in page units (28 lines a page), and the margin line. */
 export const INK_LINE = 50;
 export const INK_MARGIN = 80;
 

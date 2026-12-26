@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { AskChat } from "@/components/ask-helm";
 import { HelmCompass } from "@/components/brand/helm-compass";
-import { MicButton } from "@/components/mic-button";
+import { MicButton, VoiceProblem } from "@/components/mic-button";
 import { MenuButton } from "@/components/nav";
 import { HelmWorkingLabel } from "@/components/ui/helm-working";
 import {
@@ -45,6 +45,8 @@ import {
 import { useHelmChat } from "@/lib/helm-chat";
 import { isListed, withoutNested } from "@/lib/tasks-view";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useUnfinished } from "@/lib/unfinished";
+import { useVoice } from "@/lib/use-voice";
 
 type ActiveStage = { kind: "today" } | { kind: "channel"; id: string };
 
@@ -77,6 +79,12 @@ export default function CompanionPage() {
   const [messages, setMessages] = useState<DiscussMessage[]>([]);
   const [loadingThread, setLoadingThread] = useState(false);
   const [draft, setDraft] = useState("");
+  const voice = useVoice({
+    place: `chat:${activeChannel?.id ?? ""}`,
+    active: activeChannel !== null,
+    onText: (spoken) => setDraft((cur) => (cur ? `${cur} ${spoken}` : spoken)),
+  });
+  useUnfinished(!!draft.trim());
   const [sending, setSending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -791,11 +799,9 @@ export default function CompanionPage() {
                   }}
                   className="shrink-0 border-t border-line bg-white px-3 py-3 md:px-5"
                 >
+                  <VoiceProblem voice={voice} className="mx-auto mb-2 max-w-2xl" />
                   <div className="mx-auto flex max-w-2xl items-center gap-1.5 rounded-full border border-line bg-bg/50 pl-2 pr-2 py-1.5 focus-within:border-primary focus-within:bg-white">
-                    <MicButton
-                      label={`Speak to ${activeMeta.name}`}
-                      onText={(spoken) => setDraft((cur) => (cur ? `${cur} ${spoken}` : spoken))}
-                    />
+                    <MicButton label={`your message to ${activeMeta.name}`} voice={voice} />
                     <input
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}

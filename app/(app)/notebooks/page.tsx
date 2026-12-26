@@ -20,7 +20,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Commitments } from "@/components/commitments";
 import { InkEntry } from "@/components/ink-entry";
-import { MicButton } from "@/components/mic-button";
+import { MicButton, VoiceProblem } from "@/components/mic-button";
 import { ReflectionNote, ReflectionTalk } from "@/components/reflection/reflection-talk";
 import { useReflection } from "@/components/reflection/use-reflection";
 import { RichText } from "@/components/rich-text";
@@ -44,6 +44,8 @@ import { isBrowserOffline, offlineQueue } from "@/lib/offline-queue";
 import { isTalkedThrough } from "@/lib/reflect";
 import { htmlLines, stripHtml } from "@/lib/text";
 import type { Note, NoteField, NoteKind, Notebook } from "@/lib/types";
+import { useUnfinished } from "@/lib/unfinished";
+import { useVoice } from "@/lib/use-voice";
 
 const OTHER = "other";
 
@@ -630,7 +632,7 @@ function TalkedEntry({ note, book, onBack }: { note: Note; book: Notebook; onBac
   }
 
   return (
-    <div className="flex h-[calc(100dvh-56px-env(safe-area-inset-top))] flex-col bg-white max-md:-mb-[calc(6.75rem+env(safe-area-inset-bottom))] md:h-[calc(100dvh-64px)] lg:sticky lg:top-16">
+    <div data-autosaves className="flex h-[calc(100dvh-56px-env(safe-area-inset-top))] flex-col bg-white max-md:-mb-[calc(6.75rem+env(safe-area-inset-bottom))] md:h-[calc(100dvh-64px)] lg:sticky lg:top-16">
       <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2.5 lg:px-8">
         <button
           type="button"
@@ -743,9 +745,22 @@ function GuidedEntry({
   const [stepIndex, setStepIndex] = useState<number>(initialIndex === -1 ? 0 : initialIndex);
   const [reviewMode, setReviewMode] = useState<boolean>(initialIndex === -1 && fields.length > 0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [unsaved, setUnsaved] = useState(false);
+  useUnfinished(unsaved);
+  const voice = useVoice({
+    place: `answer:${note.id}:${stepIndex}`,
+    active: !reviewMode,
+    // The words go to the question they were spoken for, after whatever has been typed there since.
+    onText: (spoken, place) => {
+      const index = Number(place.slice(place.lastIndexOf(":") + 1));
+      const before = fields[index]?.a ?? "";
+      updateAnswer(index, before.trim() ? `${before.trimEnd()} ${spoken}` : spoken);
+    },
+  });
 
   useEffect(() => {
     if (!dirty.current) return;
+    setUnsaved(true);
     setStatus("saving");
     const timer = setTimeout(() => {
       const patch = { title: title.trim() || note.title, fields };
@@ -755,6 +770,7 @@ function GuidedEntry({
         );
         offlineQueue.enqueueUpdateNote(note.id, patch);
         setStatus("offline");
+        setUnsaved(false);
         return;
       }
       void mutate(
@@ -763,7 +779,10 @@ function GuidedEntry({
           .update(patch)
           .eq("id", note.id),
         "notes",
-      ).then(() => setStatus("saved"));
+      ).then((ok) => {
+        setStatus(ok ? "saved" : null); // The data layer shows the error.
+        setUnsaved(!ok);
+      });
     }, 550);
     return () => clearTimeout(timer);
   }, [title, fields, note.id, note.title]);
@@ -797,7 +816,7 @@ function GuidedEntry({
     .trim();
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div data-autosaves className="flex flex-1 flex-col">
       {/* Top toolbar */}
       <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 lg:px-8">
         <button
@@ -969,18 +988,11 @@ function GuidedEntry({
                 className="mt-4 min-h-[190px] w-full flex-1 resize-y bg-transparent text-[16px] leading-relaxed text-navy outline-none placeholder:text-muted/75"
               />
 
+              <VoiceProblem voice={voice} className="mt-3" />
               {/* Single clean footer bar: ONE voice button + Back / Next question */}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
                 <div className="flex items-center gap-2">
-                  <MicButton
-                    label={`Speak your answer for ${currentField.q}`}
-                    onText={(spoken) =>
-                      updateAnswer(
-                        stepIndex,
-                        currentField.a.trim() ? `${currentField.a.trimEnd()} ${spoken}` : spoken,
-                      )
-                    }
-                  />
+                  <MicButton label={`your answer: ${currentField.q}`} voice={voice} />
                   <span className="text-xs text-muted">Speak or type</span>
                 </div>
 
@@ -1052,9 +1064,20 @@ function NoteEntry({
   const [areaId, setAreaId] = useState(note.area_id ?? "");
   const [status, setStatus] = useState<"saved" | "saving" | "offline" | null>(null);
   const dirty = useRef(false);
+  const [unsaved, setUnsaved] = useState(false);
+  useUnfinished(unsaved);
+  const addText = useRef<((text: string) => void) | null>(null);
+  const voice = useVoice({
+    place: `note:${note.id}`,
+    onText: (spoken) => {
+      if (!addText.current) return false;
+      addText.current(spoken);
+    },
+  });
 
   useEffect(() => {
     if (!dirty.current) return;
+    setUnsaved(true);
     setStatus("saving");
     const timer = setTimeout(() => {
       const patch = { title: title.trim() || "Untitled note", body, kind, area_id: areaId || null };
@@ -1064,6 +1087,7 @@ function NoteEntry({
         );
         offlineQueue.enqueueUpdateNote(note.id, patch);
         setStatus("offline");
+        setUnsaved(false);
         return;
       }
       void mutate(
@@ -1072,7 +1096,10 @@ function NoteEntry({
           .update(patch)
           .eq("id", note.id),
         "notes",
-      ).then(() => setStatus("saved"));
+      ).then((ok) => {
+        setStatus(ok ? "saved" : null); // The data layer shows the error.
+        setUnsaved(!ok);
+      });
     }, 550);
     return () => clearTimeout(timer);
   }, [title, body, kind, areaId, note.id]);
@@ -1089,7 +1116,7 @@ function NoteEntry({
   }
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div data-autosaves className="flex flex-1 flex-col">
       {/* Slim Obsidian/Evernote top bar */}
       <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 lg:px-8">
         <button
@@ -1104,13 +1131,7 @@ function NoteEntry({
           {status === "saving" ? "Saving…" : status === "offline" ? "Saved offline" : status === "saved" ? "Saved" : ""}
         </span>
         <div className="ml-auto flex items-center gap-1.5">
-          <MicButton
-            label="Dictate into note"
-            onText={(spoken) => {
-              const p = `<p>${spoken.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`;
-              edit(setBody)(body ? `${body}${p}` : p);
-            }}
-          />
+          <MicButton label="into note" voice={voice} />
           <button
             type="button"
             onClick={() => openAskHelm(`Help me think through my note "${title}":\n${stripHtml(body)}`)}
@@ -1129,6 +1150,8 @@ function NoteEntry({
           </button>
         </div>
       </div>
+
+      <VoiceProblem voice={voice} className="mx-4 mt-3 lg:mx-8" />
 
       {/* Distraction-free note canvas */}
       <div className="mx-auto flex w-full max-w-[740px] flex-1 flex-col px-5 py-7 lg:px-10">
@@ -1199,6 +1222,8 @@ function NoteEntry({
             value={body}
             onChange={edit(setBody)}
             label="Entry text"
+            voicePlace={note.id}
+            addText={addText}
             placeholder="Start writing, drop a thought, quote, or outline…"
           />
         </div>
