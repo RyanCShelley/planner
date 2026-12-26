@@ -9,6 +9,7 @@ import { addTasks } from "@/lib/auto-area";
 import { fmtTime, toHours } from "@/lib/blocks";
 import { completeItem, db, mutate, openAskHelm, useBatches, useGoals, useProjects, useTeamworkConnection } from "@/lib/data";
 import { replanMyDay } from "@/lib/helm-chat";
+import { EventSheet } from "@/components/event-sheet";
 import type { CalendarEvent } from "@/lib/integrations";
 import { fmtFullDate } from "@/lib/fmt";
 import { notify } from "@/lib/task-moves";
@@ -210,6 +211,7 @@ export function PlanCard({ day, teamwork, personal, counts, onOpen }: {
 
 /** Feed Card: Today's Calendar (standalone feed card with persistent Hide/Show). */
 export function CalendarFeedCard({ events, connected }: { events: CalendarEvent[] | null; connected: boolean }) {
+  const [picked, setPicked] = useState<CalendarEvent | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(() => typeof window === "undefined" || window.localStorage.getItem(CALENDAR_HIDDEN) !== "1");
   const foldCalendar = (open: boolean) => {
     setCalendarOpen(open);
@@ -262,15 +264,18 @@ export function CalendarFeedCard({ events, connected }: { events: CalendarEvent[
             return (
               <li
                 key={e.id}
-                className={`flex min-h-10 items-center gap-3 rounded-xl bg-bg px-3 py-2 ${past ? "opacity-55" : ""}`}
               >
-                <span className="w-[62px] shrink-0 text-xs font-bold text-primary">{clock(e.start)}</span>
-                <span className="min-w-0 break-words text-[13.5px] font-medium text-navy">{e.title}</span>
+                <button type="button" aria-haspopup="dialog" onClick={() => setPicked(e)}
+                  className={`flex min-h-11 w-full items-center gap-3 rounded-xl bg-bg px-3 py-2 text-left hover:bg-primary-soft ${past ? "opacity-55" : ""}`}>
+                  <span className="w-[62px] shrink-0 text-xs font-bold text-primary">{clock(e.start)}</span>
+                  <span className="min-w-0 break-words text-[13.5px] font-medium text-navy">{e.title}</span>
+                </button>
               </li>
             );
           })}
         </ul>
       )}
+      <EventSheet event={picked} onClose={() => setPicked(null)} />
     </section>
   );
 }

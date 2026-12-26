@@ -1,8 +1,10 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { fetchCalendars, setCalendarShown, unhide, useCalendarHides, type CalendarChoice } from "@/lib/calendar-choices";
 import { db, mutate, useTableRows } from "@/lib/data";
 import { connectGoogleCalendar } from "@/lib/integrations";
 
@@ -43,6 +45,7 @@ export function GoogleCalendarSettings() {
                 access at <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">Google › Third-party connections</a>.
               </p>
             )}
+            <CalendarPicker />
           </>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -52,5 +55,59 @@ export function GoogleCalendarSettings() {
         )}
       </Card>
     </section>
+  );
+}
+
+/** Which calendars show, and the events he hid. */
+function CalendarPicker() {
+  const [calendars, setCalendars] = useState<CalendarChoice[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const { hides } = useCalendarHides();
+  // Hiding a calendar from an event, or on another device, moves its switch here too.
+  useEffect(() => {
+    let live = true;
+    fetchCalendars().then((c) => { if (live) { setCalendars(c); setFailed(false); } }, () => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [hides]);
+  const events = hides.filter((h) => h.scope === "event" || h.scope === "series");
+
+  async function toggle(c: CalendarChoice) {
+    const set = (shown: boolean) => setCalendars((all) => all?.map((x) => (x.id === c.id ? { ...x, shown } : x)) ?? null);
+    set(!c.shown);
+    if (!(await setCalendarShown(c, !c.shown))) set(c.shown);
+  }
+
+  return (
+    <div className="border-t border-line pt-3">
+      <h3 className="text-sm font-semibold text-navy">Show these calendars</h3>
+      {failed && !calendars ? <p role="alert" className="py-2 text-sm text-muted">Google Calendar didn&apos;t answer. Open Settings again in a minute.</p>
+        : !calendars ? <p aria-busy="true" className="py-2 text-sm text-muted">Reading your calendars…</p>
+        : (
+          <ul className="mt-1 divide-y divide-line">
+            {calendars.map((c) => (
+              <li key={c.id}>
+                <label className="flex min-h-12 cursor-pointer items-center gap-3 py-2 text-[15px] text-navy">
+                  <span className="min-w-0 flex-1 break-words">{c.name}</span>
+                  <input type="checkbox" role="switch" checked={c.shown} onChange={() => void toggle(c)} aria-label={c.name} className="peer sr-only" />
+                  <span aria-hidden="true" className="relative h-[26px] w-11 shrink-0 rounded-full bg-line-strong transition-colors after:absolute after:left-[3px] after:top-[3px] after:size-5 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-[18px] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary" />
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+      {events.length > 0 && (
+        <div className="mt-3 border-t border-line pt-3">
+          <h3 className="text-sm font-semibold text-navy">Hidden events</h3>
+          <ul className="mt-1 divide-y divide-line">
+            {events.map((h) => (
+              <li key={h.id} className="flex min-h-12 items-center justify-between gap-3 text-[15px] text-navy">
+                <span className="min-w-0 break-words py-2">{h.label ?? "An event"}{h.scope === "series" && <span className="block text-xs text-muted">Every time</span>}</span>
+                <Button size="sm" variant="ghost" aria-label={`Show ${h.label ?? "this event"} again`} onClick={() => void unhide(h)}>Show</Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }

@@ -130,7 +130,7 @@ function ProjectCard({ project: p, area, items, goal }: { project: Project; area
           {items.length > 0 && <span className="font-medium text-navy">{pct}%</span>}
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-surface-muted" role="progressbar" aria-label={`${p.title} progress`} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full rounded-full bg-teal" style={{ width: `${pct}%` }} />
+          <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
         </div>
       </div>
 

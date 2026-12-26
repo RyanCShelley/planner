@@ -18,7 +18,7 @@ export default function CoachPage() {
   return (
     <div className="min-h-dvh bg-[var(--bg)] print:bg-white">
       <div className="flex items-center justify-between gap-3 bg-[var(--navy)] px-4 py-2.5 text-xs text-white md:px-6 print:hidden">
-        <span><b className="font-semibold">Helm</b> · Shared projects · view only</span>
+        <span><b className="font-semibold">helm.</b> · Shared projects · view only</span>
         {view && <span className="opacity-80">Link works until {fmtDate(view.expires_at.slice(0, 10))}</span>}
       </div>
       <main className="mx-auto max-w-[880px] space-y-10 px-4 py-6 md:px-0">

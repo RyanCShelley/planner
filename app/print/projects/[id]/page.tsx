@@ -34,7 +34,7 @@ function PrintProject() {
       </div>
       <main className="mx-auto max-w-[880px] px-4 py-6 md:px-0">
         <p className="mb-4 text-xs text-[var(--muted)]">
-          <b className="font-semibold text-[var(--navy)]">Helm</b> · Exported {new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+          <b className="font-semibold text-[var(--navy)]">helm.</b> · Exported {new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
         </p>
         {project === undefined && <p className="text-sm text-[var(--muted)]">Loading…</p>}
         {project === null && <p className="text-sm text-[var(--danger)]">Project not found.</p>}

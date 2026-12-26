@@ -348,8 +348,8 @@ export default function CompanionPage() {
                 aria-pressed={effectiveStage?.kind === "channel" && activeCompanion === "navigator"}
                 className={`flex flex-col justify-between rounded-[18px] border p-3 text-left transition ${
                   effectiveStage?.kind === "channel" && activeCompanion === "navigator"
-                    ? "border-[#0F766E] bg-[#E6F6F4] shadow-[0_0_0_1px_#0F766E]"
-                    : "border-line bg-white hover:border-[#0F766E]/40 shadow-[0_1px_2px_rgba(16,35,55,0.03)]"
+                    ? "border-[#34526E] bg-[#E9EFF5] shadow-[0_0_0_1px_#34526E]"
+                    : "border-line bg-white hover:border-[#34526E]/40 shadow-[0_1px_2px_rgba(16,35,55,0.03)]"
                 }`}
               >
                 <div className="flex w-full items-center justify-between gap-2">

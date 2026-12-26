@@ -2,7 +2,7 @@
 
 self.addEventListener("push", (event) => {
   const data = event.data ? event.data.json() : {};
-  const title = data.title || "Helm";
+  const title = data.title || "helm.";
   const options = {
     body: data.body || "Small course corrections. A life on purpose.",
     icon: "/brand/helm-logo.png",

@@ -4,8 +4,6 @@ import { MenuDrawer, Sidebar } from "@/components/nav";
 import { OfflineBanner } from "@/components/offline-banner";
 import { PhoneAskBar } from "@/components/ask-helm";
 import { Toast } from "@/components/toast";
-import { CelebrateHost } from "@/components/celebrate-host";
-import { ResetsSheet } from "@/components/resets-sheet";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -20,8 +18,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <PhoneAskBar />
         <MenuDrawer />
         <Toast />
-        <CelebrateHost />
-        <ResetsSheet />
       </div>
     </AppGuard>
   );

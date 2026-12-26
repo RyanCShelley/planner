@@ -38,6 +38,8 @@ import {
 } from "@/lib/data";
 import { today } from "@/lib/dates";
 import { detectHolidayEvent, isDayOff } from "@/lib/days-off";
+import { useCalendarHides } from "@/lib/calendar-choices";
+import { visibleEvents } from "@/lib/calendar-hides";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
 import { countLine, headline, todayPlan, todaysEvents } from "@/lib/today";
 import { buildTodayStories } from "@/lib/today-stories";
@@ -55,6 +57,7 @@ function useTodaysCalendar(day: string) {
     events: null,
     rawEvents: [],
   });
+  const { hides } = useCalendarHides();
   useEffect(() => {
     let live = true;
     const load = () => {
@@ -70,8 +73,8 @@ function useTodaysCalendar(day: string) {
       live = false;
       document.removeEventListener("visibilitychange", load);
     };
-  }, [day]);
-  return state;
+  }, [day, hides]); // Un-hiding brings an event back from Google, so read again.
+  return useMemo(() => ({ ...state, events: state.events && visibleEvents(state.events, hides), rawEvents: visibleEvents(state.rawEvents, hides) }), [state, hides]);
 }
 
 /** The page is built ahead of time, so the date and picture wait for the browser: the build's day isn't his today. */

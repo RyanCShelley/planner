@@ -8,6 +8,7 @@ import { localTableCache, setCacheUserScope } from "./local-cache";
 import { isBrowserOffline, offlineQueue, type OfflineMutation, type OfflineSyncSnapshot } from "./offline-queue";
 import { usePendingDeletes } from "./pending-deletes";
 import { TableStoreRegistry, type TableLoadResult } from "./table-store";
+import { paletteColor } from "./palette";
 import type { Area, AreaFocus, AreaRole, Block, CaptureToken, Completion, FocusNote, Goal, GoalActivity, Milestone, Review, Item, LifePlanDoc, LifeValue, DeckCard, DayCheckin, DayOff, Note, Notebook, StartStep, AboutSection, HelmContext, Project, UserSettings, TeamworkConnection, TeamworkMove, TaskBatch } from "./types";
 
 export const db = () => createClient();
@@ -177,7 +178,7 @@ function useTable<T>(table: string, load: () => PromiseLike<{ data: T[] | null; 
   return { rows, reload };
 }
 
-/** For other modules' tables (disciplines, celebrations, subtasks). */
+/** For other modules' tables (disciplines, subtasks). */
 export const useTableRows = useTable;
 
 export function useAreas() {
@@ -624,7 +625,8 @@ export function useBatches() {
       void mutate(db().rpc("seed_task_batches"), "task_batches");
     }
   }, [rows]);
-  return { batches: rows ?? [], loading: rows === null, reload };
+  const batches = useMemo(() => (rows ?? []).map((b) => ({ ...b, color: paletteColor(b.color) })), [rows]);
+  return { batches, loading: rows === null, reload };
 }
 
 /** Add a batch (no id) or change one. */

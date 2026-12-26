@@ -4,7 +4,7 @@
 // matching Figma 08 · Daily review:
 // - Day total hero: tasks finished + Teamwork moves + disciplines (events don't count)
 // - Core 4 ratings out of 5
-// - Value check (Lived it / Try again) + Win to celebrate (persists + logs to wins)
+// - Value check (Lived it / Try again) + Win of the day
 // - Personal Development 3 questions (saves directly to today's growth notebook entry)
 // - Here's what's on tomorrow
 // - Tonight (Helm writes from evening calendar, editable by Ryan)
@@ -13,7 +13,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Moon, Pencil, Play, RefreshCw, Star, X } from "lucide-react";
 import { PromptSettings } from "@/components/prompt-settings";
 import { artFor } from "@/lib/art";
-import { recordWin } from "@/lib/celebrations";
 import {
   changed,
   db,
@@ -254,10 +253,6 @@ function DailyReviewBody({ onClose }: { onClose: () => void }) {
         }
       }
 
-      if (finalWin) {
-        void recordWin({ kind: "daily", ref_key: day, title: finalWin });
-      }
-
       await saveCheckin(day, {
         area_ratings: Object.keys(ratings).length ? ratings : checkin?.area_ratings ?? {},
         rating_scale: Object.keys(ratings).length ? 5 : checkin?.rating_scale ?? 5,
@@ -375,7 +370,7 @@ function DailyReviewBody({ onClose }: { onClose: () => void }) {
             </div>
           </section>
 
-          {/* Value check & Win to celebrate */}
+          {/* Value check & Win of the day */}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <section aria-label="Value check" className="rounded-[18px] border border-line bg-white p-3.5">
               <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted">Value check</p>
@@ -406,12 +401,12 @@ function DailyReviewBody({ onClose }: { onClose: () => void }) {
               </div>
             </section>
 
-            <section aria-label="Win to celebrate" className="rounded-[18px] border border-line bg-white p-3.5">
+            <section aria-label="Win of the day" className="rounded-[18px] border border-line bg-white p-3.5">
               <div className="flex items-center justify-between gap-1">
-                <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted">Win to celebrate</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted">Win of the day</p>
                 <button
                   type="button"
-                  aria-label="Edit win to celebrate"
+                  aria-label="Edit win of the day"
                   onClick={() => setEditingWin((v) => !v)}
                   className="grid size-7 place-items-center rounded-full text-primary hover:bg-primary-soft"
                 >
@@ -421,7 +416,7 @@ function DailyReviewBody({ onClose }: { onClose: () => void }) {
               {editingWin || !suggestedWin ? (
                 <input
                   type="text"
-                  aria-label="Win to celebrate"
+                  aria-label="Win of the day"
                   value={winText}
                   placeholder={suggestedWin || "What went well today?"}
                   onChange={(e) => setWinText(e.target.value)}

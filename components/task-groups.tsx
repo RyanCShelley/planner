@@ -101,7 +101,7 @@ function AddToBatch({ batch, hint, onAdd }: { batch: TaskBatch; hint?: string; o
 }
 
 /** Helm's palette for batches (Atlantic Navigator plus the area colors). */
-export const BATCH_COLORS = ["#009E91", "#8063BC", "#E0A800", "#2474C6", "#B42332", "#00786F", "#526575", "#0B2436"];
+export const BATCH_COLORS = ["#2474C6", "#D9683C", "#E0A800", "#34526E", "#5AA7E8", "#A8481F", "#7A8DA0", "#0B2436"];
 
 /** Add or edit a batch: name, a short subtitle, a color; an existing one can be removed (its tasks become unbatched). */
 export function BatchEditor({ batch, nextSort, onClose }: { batch: TaskBatch | "new"; nextSort: number; onClose: () => void }) {

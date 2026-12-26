@@ -128,9 +128,9 @@ export function WeekBoard({ monday: initial, items, areas, onOpen, ranks, teamwo
               </ul>
               {tw.length > 0 && <ul className="space-y-1" aria-label={`Teamwork on ${dayName(d)}`}>
                 {tw.map((x) => (
-                  <li key={x.id} className="rounded-lg border border-[#D9CCF0] bg-[#F5F0FC] px-2 py-1 text-[12px] leading-snug text-navy">
+                  <li key={x.id} className="rounded-lg border border-[#C9D6E3] bg-[#E9EFF5] px-2 py-1 text-[12px] leading-snug text-navy">
                     <a href={x.url} target="_blank" rel="noreferrer" className="hover:underline">{x.name}</a>
-                    <span className="block text-[10px] font-semibold text-[#6F4BB8]">Teamwork · {x.project}</span>
+                    <span className="block text-[10px] font-semibold text-[#34526E]">Teamwork · {x.project}</span>
                   </li>
                 ))}
               </ul>}

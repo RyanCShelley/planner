@@ -71,7 +71,7 @@ export default function LoginPage() {
       <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-6xl flex-col justify-between px-6 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(1.75rem+env(safe-area-inset-top))] md:px-12 md:py-12">
         <header className="flex items-center gap-2.5">
           <HelmCompass className="size-8 text-white" />
-          <span className="text-[25px] font-bold tracking-[-0.03em] text-white">Helm</span>
+          <span className="text-[25px] font-bold tracking-[-0.03em] text-white">helm.</span>
         </header>
 
         <section className="mt-auto w-full max-w-[390px] pt-12 md:my-auto md:pt-0">
@@ -114,7 +114,7 @@ export default function LoginPage() {
           </button>
 
           {authError && (
-            <p role="alert" className="mt-3 text-center text-sm text-[#FCA5A5]">
+            <p role="alert" className="mt-3 text-center text-sm text-[#FBC4A8]">
               {authError}
             </p>
           )}

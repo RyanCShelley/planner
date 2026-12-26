@@ -142,7 +142,7 @@ export default function AreaPage() {
 
       <div className="border-t border-line pt-6">
         {!removing ? (
-          <button onClick={() => setRemoving(true)} className="text-sm text-muted/50 hover:text-area-coral">
+          <button onClick={() => setRemoving(true)} className="text-sm text-muted/50 hover:text-danger">
             Remove this area…
           </button>
         ) : (
@@ -157,7 +157,7 @@ export default function AreaPage() {
               ))}
             </select>
             <div className="flex gap-2">
-              <button onClick={remove} disabled={!moveTo} className="rounded-lg bg-area-coral px-4 py-2 font-medium text-white disabled:opacity-30">
+              <button onClick={remove} disabled={!moveTo} className="rounded-lg bg-danger px-4 py-2 font-medium text-white disabled:opacity-30">
                 Move and remove
               </button>
               <button onClick={() => setRemoving(false)} className="rounded-lg border border-line px-4 py-2">

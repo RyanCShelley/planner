@@ -64,11 +64,11 @@ type SmartMeta = {
 
 const SMART_TILES: SmartMeta[] = [
   { filter: "today", label: "Today", color: "#1765C0", icon: Calendar, empty: "Nothing due today." },
-  { filter: "scheduled", label: "Scheduled", color: "#E04F45", icon: CalendarClock, empty: "No scheduled tasks." },
+  { filter: "scheduled", label: "Scheduled", color: "#D9683C", icon: CalendarClock, empty: "No scheduled tasks." },
   { filter: "all", label: "All", color: "#102337", icon: Inbox, empty: "No open tasks." },
-  { filter: "flagged", label: "Flagged", color: "#E0821B", icon: Flag, empty: "No flagged tasks yet. Pin or mark a task Must do to flag it." },
-  { filter: "urgent", label: "Urgent", color: "#DC2626", icon: AlertCircle, empty: "Nothing overdue or urgent." },
-  { filter: "recurring", label: "Recurring", color: "#0D9488", icon: Repeat, empty: "No recurring tasks." },
+  { filter: "flagged", label: "Flagged", color: "#E0A800", icon: Flag, empty: "No flagged tasks yet. Pin or mark a task Must do to flag it." },
+  { filter: "urgent", label: "Urgent", color: "#A8481F", icon: AlertCircle, empty: "Nothing overdue or urgent." },
+  { filter: "recurring", label: "Recurring", color: "#5AA7E8", icon: Repeat, empty: "No recurring tasks." },
 ];
 
 function sameSelection(a: TaskSelection | null, b: TaskSelection): boolean {
@@ -231,7 +231,7 @@ export default function TasksPage() {
       case "nodate":
         return { title: "No date", color: "#4D6278", empty: "Every task has a date.", addWhen: "none", initialBatch: "" };
       case "teamwork":
-        return { title: "Teamwork", color: "#4F46E5", empty: "No tasks waiting to move to Teamwork.", addWhen: "none", initialBatch: "" };
+        return { title: "Teamwork", color: "#34526E", empty: "No tasks waiting to move to Teamwork.", addWhen: "none", initialBatch: "" };
       case "unbatched":
         return { title: "Unbatched", color: "#4D6278", empty: "Every task is in a list or project.", addWhen: "none", initialBatch: "" };
       case "batch": {
@@ -257,7 +257,7 @@ export default function TasksPage() {
       case "week":
         return { title: "Week board", color: "#1765C0", empty: "", addWhen: "week", initialBatch: "" };
       case "completed":
-        return { title: "Completed", color: "#1F7A52", empty: "Nothing completed yet.", addWhen: "none", initialBatch: "" };
+        return { title: "Completed", color: "#D9683C", empty: "Nothing completed yet.", addWhen: "none", initialBatch: "" };
     }
   };
 
@@ -388,7 +388,7 @@ export default function TasksPage() {
                   {teamworkCount > 0 && (
                     <ListRow
                       icon={<Briefcase className="size-4" aria-hidden="true" />}
-                      color="#4F46E5"
+                      color="#34526E"
                       label="Teamwork"
                       count={teamworkCount}
                       active={desktop && sameSelection(effectiveSelection, { kind: "teamwork" })}

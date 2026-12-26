@@ -5,10 +5,10 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
-  title: "Helm",
+  title: "helm.",
   description: "Set your course.",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "Helm", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "helm.", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

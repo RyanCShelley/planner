@@ -243,11 +243,11 @@ function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
         <button type="button" onClick={addLink} disabled={!linkUrl.trim()}
           className="min-h-11 rounded-lg border border-line px-3 text-sm font-medium disabled:opacity-50">{s.link ? "Update link" : "Add link"}</button>
         {s.link && (
-          <button type="button" onClick={removeLink} className="min-h-11 rounded-lg px-2 text-sm text-area-coral">Remove</button>
+          <button type="button" onClick={removeLink} className="min-h-11 rounded-lg px-2 text-sm text-danger">Remove</button>
         )}
       </div>
     )}
-    {voiceError && <p role="alert" className="text-xs text-area-coral">{voiceError}</p>}
+    {voiceError && <p role="alert" className="text-xs text-danger">{voiceError}</p>}
     </>
   );
 }

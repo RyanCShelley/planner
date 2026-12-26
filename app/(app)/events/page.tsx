@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, RefreshCw } from "lucide-react";
 import { AskChat, AskTitle } from "@/components/ask-helm";
+import { EventSheet } from "@/components/event-sheet";
+import { useCalendarHides } from "@/lib/calendar-choices";
+import { visibleEvents } from "@/lib/calendar-hides";
 import { addDays, today } from "@/lib/dates";
 import { groupUpcomingEvents } from "@/lib/events";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/integrations";
@@ -25,6 +28,8 @@ function EventsView() {
     events: CalendarEvent[];
   }>({ loading: true, connected: true, events: [] });
   const [refreshing, setRefreshing] = useState(false);
+  const [picked, setPicked] = useState<CalendarEvent | null>(null);
+  const { hides } = useCalendarHides();
 
   async function load(manual = false) {
     if (manual) setRefreshing(true);
@@ -46,9 +51,9 @@ function EventsView() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, end]);
+  }, [t, end, hides]); // Un-hiding brings an event back from Google, so read again.
 
-  const groups = useMemo(() => groupUpcomingEvents(state.events, t, end, t), [state.events, t, end]);
+  const groups = useMemo(() => groupUpcomingEvents(visibleEvents(state.events, hides), t, end, t), [state.events, hides, t, end]);
 
   return (
     <div className="mx-auto max-w-3xl xl:-my-8 xl:-mr-8 xl:grid xl:max-w-none xl:grid-cols-[minmax(0,1fr)_377px] xl:gap-x-8">
@@ -121,7 +126,9 @@ function EventsView() {
 
                 <ul className="divide-y divide-line">
                   {group.events.map((ev) => (
-                    <li key={`${group.day}-${ev.id}`} className="flex items-start gap-4 py-3 first:pt-2 last:pb-1">
+                    <li key={`${group.day}-${ev.id}`}>
+                      <button type="button" aria-haspopup="dialog" onClick={() => setPicked(state.events.find((e) => e.id === ev.id) ?? null)}
+                        className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-4 rounded-xl px-2 py-3 text-left hover:bg-surface-muted">
                       <span
                         className={`w-[74px] shrink-0 pt-0.5 text-[13px] font-semibold tabular-nums ${
                           ev.allDay ? "text-primary" : "text-primary"
@@ -129,15 +136,16 @@ function EventsView() {
                       >
                         {ev.timeLabel}
                       </span>
-                      <div className="min-w-0 flex-1">
-                        <p className={`text-[15px] font-semibold leading-snug ${ev.declined ? "text-muted line-through" : "text-navy"}`}>
+                      <span className="min-w-0 flex-1">
+                        <span className={`block text-[15px] font-semibold leading-snug ${ev.declined ? "text-muted line-through" : "text-navy"}`}>
                           {ev.title}
-                        </p>
-                        <p className="mt-0.5 text-xs text-muted">
+                        </span>
+                        <span className="mt-0.5 block text-xs text-muted">
                           {ev.calendarName}
                           {ev.declined ? " · Declined" : ""}
-                        </p>
-                      </div>
+                        </span>
+                      </span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -146,6 +154,8 @@ function EventsView() {
           </div>
         )}
       </div>
+
+      <EventSheet event={picked} onClose={() => setPicked(null)} />
 
       {/* Docked Ask Helm rail on Mac (xl+) */}
       <aside
