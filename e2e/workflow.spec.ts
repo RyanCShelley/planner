@@ -116,7 +116,7 @@ test("voice adds an editable transcript to the draft, and a denied microphone ke
   await capture(page).getByRole("textbox", { name: "Notes and links" }).fill("Context from the call");
 
   await capture(page).getByRole("button", { name: "Start voice recording" }).click();
-  await expect(capture(page).getByRole("alert")).toContainText("Microphone unavailable");
+  await expect(capture(page).getByRole("alert")).toContainText("The microphone is turned off for helm.");
   await expect(draft).toHaveValue(first);
 
   await page.evaluate(() => { (window as unknown as Record<string, unknown>).__micAllowed = true; });

@@ -223,7 +223,7 @@ function ProposalCard({ proposal, busy }: { proposal: ChatProposal; busy: boolea
           onClick={() => void approveProposal(proposal.id)}
           className={`min-h-10 rounded-full px-4 text-xs font-semibold disabled:opacity-40 ${
             isDelete
-              ? "bg-danger-bg text-danger hover:bg-[#FADFCF]"
+              ? "bg-danger-bg text-danger hover:bg-[#FBEBB5]"
               : "bg-primary text-white hover:bg-primary-hover"
           }`}
         >

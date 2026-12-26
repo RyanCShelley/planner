@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { IN_APP } from "@/lib/app-shell";
 import { openCapture, openVoiceCapture, useCheckins, useItems } from "@/lib/data";
 import { today } from "@/lib/dates";
+import { noteLink } from "@/lib/return-today";
 import { createClient } from "@/lib/supabase/client";
 import { buildWidgetSnapshot, clearWidgetSnapshot, pushWidgetSnapshot } from "@/lib/widget-sync";
 
@@ -36,6 +37,7 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
     let dispose: (() => void) | null = null;
     void import("@/lib/app-native").then(({ subscribeAppDeepLinks }) =>
       subscribeAppDeepLinks((target) => {
+        noteLink(); // A widget chose this page: coming back must not move him to Today instead.
         router.push(target.route);
         if (target.action === "voice") {
           setTimeout(() => openVoiceCapture(), 180);

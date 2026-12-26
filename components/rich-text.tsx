@@ -4,7 +4,8 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
 import { useEffect, useRef, useState } from "react";
-import { transcribeAudio } from "@/lib/integrations";
+import { useVoice } from "@/lib/use-voice";
+import { VoiceProblem } from "./mic-button";
 import { HelmWorkingLabel } from "./ui/helm-working";
 
 /**
@@ -17,6 +18,8 @@ export function RichText({
   label,
   placeholder,
   minimal = false,
+  voicePlace,
+  addText,
 }: {
   value: string;
   onChange?: (html: string) => void;
@@ -24,6 +27,13 @@ export function RichText({
   placeholder?: string;
   /** Only the link tools (Quick Capture notes, where voice adds tasks instead). */
   minimal?: boolean;
+  /** Which text this is, so a recording that couldn't be written down is offered again in the same one. */
+  voicePlace?: string;
+  /**
+   * Filled in with a way to add a paragraph at the end. A new `value` is ignored while the cursor is in here (see
+   * below), so words that arrive from outside, such as dictation, must go in this way or the next key would erase them.
+   */
+  addText?: React.RefObject<((text: string) => void) | null>;
 }) {
   const editable = !!onChange;
   // The last HTML this editor reported through onChange, so its own echo isn't mistaken for new content.
@@ -49,6 +59,18 @@ export function RichText({
     },
   });
 
+  useEffect(() => {
+    if (!addText || !editor || !editable) return;
+    addText.current = (text) => {
+      const paragraph = { type: "paragraph", content: [{ type: "text", text }] };
+      if (editor.isEmpty) editor.commands.setContent(paragraph, { emitUpdate: true });
+      else editor.commands.insertContentAt(editor.state.doc.content.size, paragraph);
+    };
+    return () => {
+      addText.current = null;
+    };
+  }, [addText, editor, editable]);
+
   // Content that arrives after the editor mounted (a saved doc finishing loading, a different note picked)
   // replaces what's shown. Skipped while you're typing, so a late echo can never move the cursor or eat keys.
   useEffect(() => {
@@ -61,7 +83,7 @@ export function RichText({
 
   return (
     <div className="space-y-2">
-      {editable && editor && <Toolbar editor={editor} minimal={minimal} />}
+      {editable && editor && <Toolbar editor={editor} minimal={minimal} voicePlace={voicePlace ?? label} />}
       <EditorContent editor={editor} />
     </div>
   );
@@ -69,14 +91,15 @@ export function RichText({
 
 type Ed = NonNullable<ReturnType<typeof useEditor>>;
 
-function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
-  const [recording, setRecording] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
+function Toolbar({ editor, minimal, voicePlace }: { editor: Ed; minimal: boolean; voicePlace: string }) {
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+  const voice = useVoice({
+    place: `text:${voicePlace}`,
+    active: !minimal,
+    onText: (text) => { editor.chain().focus().insertContent({ type: "text", text: `${text} ` }).run(); },
+  });
+  const recording = voice.state === "recording";
 
   const s = useEditorState({
     editor,
@@ -143,42 +166,6 @@ function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
     if (title?.trim()) c().insertContent(` [[${title.trim()}]] `).run();
   }
 
-  async function toggleVoice() {
-    setVoiceError(null);
-    if (recording) {
-      recorderRef.current?.stop();
-      setRecording(false);
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream);
-      chunksRef.current = [];
-      mr.ondataavailable = (ev) => ev.data.size > 0 && chunksRef.current.push(ev.data);
-      mr.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
-        if (!blob.size) return;
-        setTranscribing(true);
-        try {
-          const text = await transcribeAudio(blob);
-          if (text.trim()) c().insertContent(`${text.trim()} `).run();
-          else setVoiceError("Nothing was heard. Try again.");
-        } catch {
-          setVoiceError("Couldn't transcribe. Your notes are unchanged; try again.");
-        } finally {
-          setTranscribing(false);
-        }
-      };
-      recorderRef.current = mr;
-      mr.start();
-      setRecording(true);
-    } catch {
-      setRecording(false);
-      setVoiceError("Microphone unavailable. Check the browser's microphone permission.");
-    }
-  }
-
   return (
     <>
     <div role="toolbar" aria-label="Format" className="flex flex-wrap items-center gap-0.5 border-b border-[var(--line)] pb-1.5">
@@ -216,7 +203,8 @@ function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
       {!minimal && <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
-        onClick={toggleVoice}
+        onClick={voice.toggle}
+        disabled={voice.state === "starting" || voice.state === "working"}
         aria-label={recording ? "Stop dictation" : "Dictate into notes"}
         title={recording ? "Stop dictation" : "Voice dictation"}
         className={`ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition ${
@@ -225,7 +213,7 @@ function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
             : "text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--navy)]"
         }`}
       >
-        {transcribing ? <HelmWorkingLabel label="Transcribing…" /> : <>
+        {voice.state === "working" ? <HelmWorkingLabel label="Transcribing…" /> : <>
           <span>🎤</span>
           <span>{recording ? "Stop" : "Voice"}</span>
         </>}
@@ -247,7 +235,7 @@ function Toolbar({ editor, minimal }: { editor: Ed; minimal: boolean }) {
         )}
       </div>
     )}
-    {voiceError && <p role="alert" className="text-xs text-danger">{voiceError}</p>}
+    <VoiceProblem voice={voice} />
     </>
   );
 }

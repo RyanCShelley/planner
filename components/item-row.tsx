@@ -151,7 +151,7 @@ export function ItemRow({ item, areas, onOpen, select, onSchedule, scheduleLabel
                   </span>
                 )}
                 {item.done_at && <span>Completed · {dayLabel(toISO(new Date(item.done_at)))}</span>}
-                {showDate && !item.done_at && item.due_date && <span className={overdue ? "font-medium text-danger" : "font-medium text-primary"}>{item.due_window ? windowLabel(item.due_window, item.due_date) : dayLabel(item.due_date)}</span>}
+                {showDate && !item.done_at && item.due_date && <span className={overdue ? "font-medium text-danger" : "font-medium text-primary"}>{overdue && "Late · "}{item.due_window ? windowLabel(item.due_window, item.due_date) : dayLabel(item.due_date)}</span>}
                 {!item.done_at && item.due_time && <span className="font-semibold text-primary">{fmtTime(toHours(item.due_time))}</span>}
                 {item.est_min ? <span>{fmtLen(item.est_min)}</span> : null}
                 {item.repeat !== "never" && <span title="Repeats"><span aria-hidden="true">↻</span><span className="sr-only">Repeats</span></span>}

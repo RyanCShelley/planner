@@ -76,8 +76,7 @@ private extension Color {
     static let helmNavyTop = Color(red: 17 / 255, green: 61 / 255, blue: 115 / 255)      // #113D73
     static let helmNavyBottom = Color(red: 10 / 255, green: 34 / 255, blue: 61 / 255)    // #0A223D
     static let helmSky = Color(red: 156 / 255, green: 207 / 255, blue: 255 / 255)        // #9CCFFF
-    static let helmAmber = Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255)
-    static let helmRose = Color(red: 252 / 255, green: 165 / 255, blue: 165 / 255)
+    static let helmGold = Color(red: 242 / 255, green: 199 / 255, blue: 68 / 255)        // #F2C744
 }
 
 private var helmGradient: LinearGradient {
@@ -135,7 +134,7 @@ struct HelmTodayWidgetView: View {
                 if entry.snapshot.lateCount > 0 {
                     Text("· \(entry.snapshot.lateCount) late")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.helmRose)
+                        .foregroundStyle(Color.helmGold)
                 }
             }
         }
@@ -180,7 +179,7 @@ struct HelmTodayWidgetView: View {
                             HStack(spacing: 5) {
                                 Image(systemName: task.must ? "star.fill" : "circle")
                                     .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(task.must ? Color.helmAmber : .white.opacity(0.6))
+                                    .foregroundStyle(task.must ? Color.helmGold : .white.opacity(0.6))
                                 Text(task.title)
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(.white.opacity(0.95))

@@ -114,7 +114,7 @@ export default function LoginPage() {
           </button>
 
           {authError && (
-            <p role="alert" className="mt-3 text-center text-sm text-[#FBC4A8]">
+            <p role="alert" className="mt-3 text-center text-sm text-[#F2C744]">
               {authError}
             </p>
           )}

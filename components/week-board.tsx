@@ -14,7 +14,7 @@ import { meetingCue, meetingsByDay } from "@/lib/week-board";
 import { useFinePointer } from "@/lib/use-media-query";
 import type { Area, Item } from "@/lib/types";
 
-const TONE = { open: "bg-success-bg text-success", some: "bg-[#FFF6DB] text-[#7A5B00]", busy: "bg-danger-bg text-danger" };
+const TONE = { open: "bg-success-bg text-success", some: "bg-[#FFF6DB] text-[#7A5B00]", busy: "bg-sunlight text-navy" };
 const dayName = (iso: string) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short" });

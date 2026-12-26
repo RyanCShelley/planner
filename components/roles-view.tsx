@@ -94,7 +94,7 @@ function RoleCard({ s }: { s: RoleStats }) {
   const quiet = s.sinceLast === null || s.sinceLast >= QUIET;
   const best = s.disciplines[0];
   return (
-    <li className={`flex flex-col gap-3 rounded-2xl border bg-white p-4 ${s.move.dir === "away" ? "border-[#F2C4AE]" : "border-line"}`}>
+    <li className={`flex flex-col gap-3 rounded-2xl border bg-white p-4 ${s.move.dir === "away" ? "border-[#E5CF86]" : "border-line"}`}>
       <Link href={`/roles/${s.role.id}`} className="flex items-center gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-muted">
           <AreaIcon icon={s.role.icon} color={s.area?.color} className="size-5" />

@@ -1836,24 +1836,112 @@ async def read_upload(file: UploadFile, kind: str) -> bytes:
     return data
 
 
+# --- Voice -------------------------------------------------------------------
+
+# What a recording really is, from its first bytes: (file name, media type). The transcription services go by the
+# name, and the app's can be wrong: every recording used to be called capture.webm, but an iPhone records MP4.
+AUDIO_KINDS = {
+    "webm": ("capture.webm", "audio/webm"),
+    "mp4": ("capture.m4a", "audio/mp4"),
+    "ogg": ("capture.ogg", "audio/ogg"),
+    "wav": ("capture.wav", "audio/wav"),
+    "mp3": ("capture.mp3", "audio/mpeg"),
+}
+
+
+def audio_kind(data: bytes) -> tuple[str, str] | None:
+    """File name and media type for a recording, or None when it isn't audio Helm knows."""
+    if data[:4] == b"\x1a\x45\xdf\xa3":
+        kind = "webm"
+    elif data[4:8] == b"ftyp":
+        kind = "mp4"
+    elif data[:4] == b"OggS":
+        kind = "ogg"
+    elif data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        kind = "wav"
+    elif data[:3] == b"ID3" or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE6 == 0xE2):  # tagged or bare MP3
+        kind = "mp3"
+    else:
+        return None
+    return AUDIO_KINDS[kind]
+
+
+VOICE_ERRORS = {
+    "unreadable": (415, "Helm couldn't read that recording."),
+    "too_long": (413, "That recording is too long to send."),
+    "not_set_up": (503, "Voice isn't set up: add OPENAI_API_KEY or AI_GATEWAY_API_KEY in Vercel."),
+    "service_down": (502, "The transcription service isn't answering. Try again."),
+}
+
+
+def voice_error(code: str) -> HTTPException:
+    """An error the app can explain: `code` picks its plain words (lib/voice.ts)."""
+    status, message = VOICE_ERRORS[code]
+    return HTTPException(status, {"code": code, "message": message})
+
+
+def openai_transcribe(key: str, audio: bytes, name: str, media_type: str) -> httpx.Response:
+    return httpx.post(
+        "https://api.openai.com/v1/audio/transcriptions",
+        headers={"Authorization": f"Bearer {key}"},
+        data={"model": "whisper-1"},
+        files={"file": (name, audio, media_type)},
+        timeout=40,
+    )
+
+
+def gateway_transcribe(key: str, audio: bytes, name: str, media_type: str) -> httpx.Response:
+    """Vercel AI Gateway: JSON with base64 audio, its own endpoint (https://vercel.com/docs/ai-gateway/modalities/speech-to-text)."""
+    return httpx.post(
+        "https://ai-gateway.vercel.sh/v4/ai/transcription-model",
+        headers={
+            "Authorization": f"Bearer {key}",
+            "ai-gateway-protocol-version": "0.0.1",
+            "ai-transcription-model-specification-version": "4",
+            "ai-model-id": os.environ.get("HELM_MODEL_TRANSCRIBE", "openai/gpt-transcribe"),
+        },
+        json={"audio": base64.b64encode(audio).decode("ascii"), "mediaType": media_type},
+        timeout=40,
+    )
+
+
+def transcribe(audio: bytes) -> str:
+    """The words in a recording: OpenAI when its key is set, then Vercel AI Gateway. Raises an explained error."""
+    kind = audio_kind(audio)
+    if kind is None:
+        raise voice_error("unreadable")
+    services = [
+        (name, key, call)
+        for name, env, call in (("OpenAI", "OPENAI_API_KEY", openai_transcribe), ("AI Gateway", "AI_GATEWAY_API_KEY", gateway_transcribe))
+        if (key := os.environ.get(env))
+    ]
+    failures = []
+    for name, key, call in services:
+        try:
+            r = call(key, audio, *kind)
+            if r.is_success and isinstance(text := r.json().get("text"), str):
+                return text.strip()
+            status = r.status_code
+            logger.warning("%s transcription failed %s (%s): %s", name, status, kind[1], r.text[:300])
+        except (httpx.HTTPError, ValueError, AttributeError) as e:
+            status = 0
+            logger.warning("%s transcription failed (%s): %r", name, kind[1], e)
+        # A refused key or an empty account needs Ryan; a refused recording needs a new one; the rest may pass.
+        failures.append("not_set_up" if status in (401, 402, 403) else "unreadable" if status in (400, 415, 422) else "service_down")
+    tried = [f for f in failures if f != "not_set_up"]
+    if not tried:
+        raise voice_error("not_set_up")
+    raise voice_error("unreadable" if all(f == "unreadable" for f in tried) else "service_down")
+
+
 @app.post("/api/ai/transcribe")
 async def ai_transcribe(file: UploadFile = File(...), token: str = Depends(ai_token)) -> dict:
-    """Transcribe voice capture via OpenAI Whisper."""
-    api_key = os.environ.get("OPENAI_API_KEY")
-    if not api_key:
-        raise HTTPException(503, "OPENAI_API_KEY is not configured in Vercel")
-    audio_bytes = await read_upload(file, "audio/")
-    r = httpx.post(
-        "https://api.openai.com/v1/audio/transcriptions",
-        headers={"Authorization": f"Bearer {api_key}"},
-        data={"model": "whisper-1"},
-        files={"file": (file.filename or "capture.webm", audio_bytes, file.content_type or "audio/webm")},
-        timeout=30,
-    )
-    if r.status_code >= 400:
-        logger.warning("Whisper error %s: %s", r.status_code, r.text[:300])
-        raise HTTPException(502, "Voice transcription failed. Try again.")
-    return {"text": r.json().get("text", "").strip()}
+    """Turn a voice recording into text."""
+    # The bytes say what it is (transcribe checks them), so whatever type the browser declared is ignored.
+    audio = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(audio) > MAX_UPLOAD_BYTES:
+        raise voice_error("too_long")
+    return {"text": await run_in_threadpool(transcribe, audio)}
 
 
 class DictationPayload(BaseModel):

@@ -45,7 +45,7 @@ const STORY_IMAGES = ["galilee", "david", "paul", "philosopher", "captain", "lee
 
 const SECTION_THEMES: Record<string, { ring: string; badge: string; image: string }> = {
   faith: { ring: "from-[#E0A800] via-[#F2C744] to-[#1765C0]", badge: "bg-[#E0A800]", image: "galilee" },
-  family: { ring: "from-[#D9683C] via-[#A8481F] to-[#1765C0]", badge: "bg-[#D9683C]", image: "david" },
+  family: { ring: "from-[#5B93C7] via-[#34526E] to-[#1765C0]", badge: "bg-[#5B93C7]", image: "david" },
   fortitude: { ring: "from-[#2474C6] via-[#1765C0] to-[#102337]", badge: "bg-[#2474C6]", image: "lee" },
   field: { ring: "from-[#34526E] via-[#1765C0] to-[#102337]", badge: "bg-[#34526E]", image: "captain" },
   financial: { ring: "from-[#2F5D86] via-[#34526E] to-[#1765C0]", badge: "bg-[#2F5D86]", image: "ships" },
@@ -53,7 +53,7 @@ const SECTION_THEMES: Record<string, { ring: string; badge: string; image: strin
 
 const FALLBACK_RESOLUTION_THEMES = [
   { ring: "from-[#E0A800] via-[#F2C744] to-[#1765C0]", badge: "bg-[#E0A800]" },
-  { ring: "from-[#D9683C] via-[#A8481F] to-[#1765C0]", badge: "bg-[#D9683C]" },
+  { ring: "from-[#5B93C7] via-[#34526E] to-[#1765C0]", badge: "bg-[#5B93C7]" },
   { ring: "from-[#2474C6] via-[#1765C0] to-[#102337]", badge: "bg-[#2474C6]" },
   { ring: "from-[#34526E] via-[#1765C0] to-[#102337]", badge: "bg-[#34526E]" },
 ];
@@ -336,7 +336,7 @@ export function buildTodayStories({
         cardTitle: "Bible Study",
         subtitle: `${devNotes.length} ${devNotes.length === 1 ? "highlight" : "highlights"}`,
         category: "bible",
-        ringColor: "from-[#34526E] via-[#1765C0] to-[#D9683C]",
+        ringColor: "from-[#34526E] via-[#1765C0] to-[#5B93C7]",
         badgeBg: "bg-[#2F5D86]",
         coverImage: "/brand/today/paul.jpg",
         slides: devNotes.map(({ note, summary }, i) => ({
@@ -382,8 +382,8 @@ export function buildTodayStories({
         cardTitle: "Personal Dev",
         subtitle: `${growthNotes.length} ${growthNotes.length === 1 ? "takeaway" : "takeaways"}`,
         category: "growth",
-        ringColor: "from-[#1765C0] to-[#D9683C]",
-        badgeBg: "bg-[#A8481F]",
+        ringColor: "from-[#1765C0] to-[#5B93C7]",
+        badgeBg: "bg-[#114E96]",
         coverImage: "/brand/today/philosopher.jpg",
         slides: growthNotes.map(({ note, summary }, i) => ({
           id: `growth-${note.id}`,

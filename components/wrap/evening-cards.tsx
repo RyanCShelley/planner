@@ -129,7 +129,7 @@ export function EveningRitualCards({
         aria-labelledby="daily-review"
         className={`flex min-h-14 items-center gap-3 rounded-[18px] border px-4 py-2.5 ${
           reviewDue
-            ? "border-[#F2D9A8] bg-gradient-to-r from-[#FFF6DB] to-[#FBEDE6]"
+            ? "border-[#F2D9A8] bg-gradient-to-r from-[#FFF6DB] to-[#FFFBEC]"
             : "border-line bg-white"
         }`}
       >

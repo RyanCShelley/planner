@@ -8,6 +8,7 @@ import { isBrowserOffline, offlineQueue } from "@/lib/offline-queue";
 import {
   addAnswer, answered, applyWriteUp, currentPrompt, isFull, isSaved, MAX_MESSAGE, openingChat, plainTurn, reflectionFields,
 } from "@/lib/reflect";
+import { useUnfinished } from "@/lib/unfinished";
 import type { Note, NoteField, Notebook, ReflectionTurn } from "@/lib/types";
 
 type Talk = { fields: NoteField[]; chat: ReflectionTurn[] };
@@ -59,6 +60,9 @@ export function useReflection({ book, note, day, onTalk }: { book: Notebook; not
   const [busy, setBusy] = useState<"thinking" | "saving" | null>(null);
   const [status, setStatus] = useState<"saving" | "saved" | "offline" | "unsent" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Messages save as they are sent; what is still in the box, or on its way, is not.
+  useUnfinished(!!draft.trim() || busy !== null || status === "saving");
 
   const noteId = useRef(note?.id ?? null);
   const writes = useRef<Promise<unknown>>(Promise.resolve());

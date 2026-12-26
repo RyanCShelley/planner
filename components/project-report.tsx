@@ -79,7 +79,7 @@ export function ProjectReport({ project: p }: { project: ReportProject }) {
                   <span className="min-w-[8rem] flex-1 text-sm font-semibold text-[var(--navy)]">{m.title}</span>
                   {acts.length > 0 && <span className={`${pill} ${actsDone === acts.length ? "bg-[var(--success-bg)] font-semibold text-[var(--success)]" : "bg-[var(--primary-soft)] text-[var(--muted)]"}`}>{actsDone}/{acts.length} actions</span>}
                   {m.done_at ? <span className={`${pill} bg-[var(--success-bg)] font-semibold text-[var(--success)]`}>Done {fmtDate(m.done_at.slice(0, 10))}</span>
-                    : m.due_date && <span className={`${pill} ${m.due_date < t ? "bg-[var(--danger-bg)] text-[var(--danger)]" : "bg-[var(--primary-soft)] text-[var(--muted)]"}`}>due {fmtDate(m.due_date)}</span>}
+                    : m.due_date && <span className={`${pill} ${m.due_date < t ? "bg-[var(--danger-bg)] text-[var(--danger)]" : "bg-[var(--primary-soft)] text-[var(--muted)]"}`}>due {fmtDate(m.due_date)}{m.due_date < t ? " · overdue" : ""}</span>}
                 </div>
                 {acts.length > 0 && <ul className="divide-y divide-[var(--line)]">{acts.map((a) => <ActionLine key={a.id} a={a} t={t} />)}</ul>}
               </li>

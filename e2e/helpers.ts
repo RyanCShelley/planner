@@ -89,3 +89,17 @@ export async function tasksOption(page: Page, name: string | RegExp) {
   }
   await target.first().click();
 }
+
+/** Makes a note in the Notes notebook and opens it. */
+export async function openNote(page: Page, context: BrowserContext, title: string) {
+  const call = await rest(context);
+  await page.goto("/notebooks"); // The first visit makes the notebooks.
+  await expect(page.getByRole("button", { name: /^New notebook/ }).or(page.getByRole("button", { name: /^Notes/ })).first()).toBeVisible();
+  const [book] = await call<{ id: string }>("notebooks?name=eq.Notes&select=id");
+  const [note] = await call<{ id: string }>("notes", { notebook_id: book?.id ?? null, title, body: "" });
+  await page.reload();
+  await page.getByRole("button", { name: /Notes \d+$/ }).first().click();
+  await page.getByRole("button", { name: new RegExp(title) }).first().click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(title);
+  return { call, id: note.id };
+}

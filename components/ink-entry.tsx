@@ -390,7 +390,7 @@ function InkCanvas({ page, index, tool, color, finger, onChange }: {
     <div ref={wrap} className="relative w-full overflow-hidden rounded-md bg-[#FCFCFA] shadow-[0_1px_4px_rgba(11,36,54,0.12)]"
       style={{ height: h || undefined, aspectRatio: w ? undefined : `${INK_PAGE_W} / ${INK_PAGE_H}`,
         backgroundImage: "linear-gradient(transparent calc(100% - 1px), #E3E9EF 1px)", backgroundSize: `100% ${line}px` }}>
-      <span aria-hidden="true" className="absolute inset-y-0 w-px bg-[#F3CDB9]" style={{ left: `${(INK_MARGIN / INK_PAGE_W) * 100}%` }} />
+      <span aria-hidden="true" className="absolute inset-y-0 w-px bg-[#C6DCF5]" style={{ left: `${(INK_MARGIN / INK_PAGE_W) * 100}%` }} />
       <canvas ref={canvas} aria-label={`Page ${index + 1}`} data-testid={`ink-page-${index + 1}`}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         className="absolute inset-0 size-full select-none [-webkit-touch-callout:none] [-webkit-user-select:none]"
