@@ -18,7 +18,7 @@ Ryan's decisions, the order of work and what each build needs. Written 2026-12-2
 | # | Piece | Status |
 |---|---|---|
 | 1 | Clear-out: Celebrate gone, "helm." name, calendar switches | Live (PR #133) |
-| 2 | Quick fixes: voice capture, no coral, open on Today | Started 2026-12-26 |
+| 2 | Quick fixes: voice capture, no coral, open on Today | In review: PR #134, not merged |
 | 3 | Tasks: dump, sort, catch repeats, photos and links | Approved to build after 2 |
 | 4 | Cards, decks and the morning ritual | Mockup ready. Decks and ritual controls need Ryan's review |
 | 5 | Skipper: one assistant, talks out loud | Mockup ready |
@@ -127,6 +127,11 @@ Screen: `projects`.
 5. Everyone shares one AI key: 30 requests a minute each, and no spending cap.
 
 Everyday: the morning reminder says "Pick today's three" and opens Today, not the ritual (do this with piece 4). Events and Discuss have no links to them. The suggestion, not yet decided, is to remove Discuss and link Events from Today's calendar.
+
+Bugs found while building piece 2 (reported in PR #134, not fixed there):
+- Notes: leaving a note within about half a second of the last key can lose that last edit. Fix this one first, because it loses his words.
+- Devotional: the day's entry is sometimes created twice the first time it opens.
+- Sunday notebook: the page still says "Saved" for about a second after a new pen stroke, before that stroke is saved. This also makes its browser test fail on a slow machine.
 
 Housekeeping: backups haven't been checked beyond Supabase defaults, README and HANDOFF are out of date, and old pull requests are open (8 from Dependabot, plus #22 and #12).
 
