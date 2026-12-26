@@ -106,7 +106,7 @@ function DeckPage({ deck }: { deck: Step }) {
 
 export function HowMany({ deck }: { deck: Step }) {
   return (
-    <div role="group" aria-label="Cards a day" className="flex min-h-[60px] items-center justify-between gap-4 text-[16px] font-bold"><span className="text-[15px] font-medium text-muted">Cards a day</span>
+    <div role="group" aria-label="Cards a day" className="flex min-h-[60px] items-center justify-between gap-2 text-[16px] font-bold"><span className="whitespace-nowrap text-[15px] font-medium text-muted">Cards a day</span>
       <span className="flex gap-1.5">{([1, 3, 0] as const).map((n) => <button key={n} type="button" aria-pressed={deck.count === n} onClick={() => patchStep(deck.id, { count: n })} className={`h-11 min-w-12 rounded-full px-3.5 text-[15px] ${deck.count === n ? "bg-navy text-white" : "bg-bg text-navy"}`}>{n || "All"}</button>)}</span>
     </div>
   );
